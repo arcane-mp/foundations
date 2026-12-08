@@ -11,5 +11,6 @@
   "groupPrefix": "house:",
   "allowNegativePoints": true,
   "commonRoomGroups": [],
-  "greatHallBanners": "game"
+  "greatHallBanners": "game",
+  "hourglasses": true
 }

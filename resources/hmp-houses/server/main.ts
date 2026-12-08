@@ -3,9 +3,10 @@ import repositoryModule = require("./repository");
 import schemaModule = require("./schema");
 import serviceModule = require("./service");
 import normalizeModule = require("../shared/normalize");
-import type { NativeWorldBanners, Player } from "./internal";
+import type { NativeHousePoints, NativeWorldBanners, Player } from "./internal";
 
 declare const World: NativeWorldBanners | undefined;
+declare const HousePoints: NativeHousePoints | undefined;
 
 const { loadConfig } = configModule;
 const { createRepository } = repositoryModule;
@@ -20,7 +21,11 @@ const core = Imports.get("hmp-core");
 const logger = Hmp.logger.create("hmp-houses");
 const config = loadConfig(Hmp);
 const repository = createRepository(database);
-const houses = createHousesService({ repository, core, events: Events, logger, config, migrations, world: typeof World === "undefined" ? undefined : World });
+const houses = createHousesService({
+    repository, core, events: Events, logger, config, migrations,
+    world: typeof World === "undefined" ? undefined : World,
+    housePoints: typeof HousePoints === "undefined" ? undefined : HousePoints,
+});
 
 Exports.register("membership", houses.membership);
 Exports.register("points", houses.points);
@@ -46,6 +51,8 @@ Events.on("hmp:character:unloaded", (payload: unknown) => {
 });
 Events.on("hmp:groups:changed", (change: unknown) => houses.groupsChanged(change).catch((error) => logger.warn(`Could not refresh common rooms: ${messageOf(error)}`)));
 Events.on("playerDisconnect", (player: Player) => houses.disconnect(player));
+// Each client reports its game's own awards, so with the hourglasses showing the ledger none of them may count.
+if (config.hourglasses) Events.on("housePointsRequest", () => false);
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-houses") houses.stop().catch((error) => logger.error(`Shutdown failed: ${messageOf(error)}`));
 });

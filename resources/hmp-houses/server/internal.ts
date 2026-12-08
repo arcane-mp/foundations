@@ -28,6 +28,13 @@ export interface HouseConfig {
     commonRoomGroups: Array<{ key: string; minimumGrade: number }>;
     /** "game" leaves the Great Hall's banners alone; "leader" hangs the House Cup leader's. */
     greatHallBanners: HmpHouseId | "none" | "game" | "leader";
+    /** Shows the House Cup standings on the Reception Hall hourglasses and refuses the game's own awards. */
+    hourglasses: boolean;
+}
+
+/** The host's house standings behind the Reception Hall hourglasses; absent on a host without HousePoints. */
+export interface NativeHousePoints {
+    setAll?(points: Partial<Record<Exclude<HmpNativeHouse, "Unaffiliated">, number>>): boolean;
 }
 
 /** The host's Great Hall banners; absent on a host older than World.setGreatHallBanners. */
@@ -86,6 +93,7 @@ export interface HousesDependencies {
     migrations: HmpMySQLMigration[];
     /** Absent where the host has no server `World` builtin. */
     world?: NativeWorldBanners;
+    housePoints?: NativeHousePoints;
     now?: () => number;
 }
 
