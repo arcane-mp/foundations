@@ -36,6 +36,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   reads them from the host's authoritative inventory, but only custom item changes sent it a new model,
   so a potion drunk from the screen kept its old count until the screen was closed and opened again.
   `playerInventoryUpdated` now refreshes an open screen too, folded into one read like any other refresh.
+- `hmp-worldstate` keeps `broadcast: false` systems out of the snapshot a client gets when it joins.
+  Changes and clears to those systems were never sent, but the snapshot carried every system, so each
+  joining client received the racing tracks and records, expeditions and their records, the gauntlet
+  board and the common room holds, data the README says is never pushed to clients.
 
 ## [0.13.0] - 2026-12-04
 

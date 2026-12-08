@@ -63,9 +63,10 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
         for (const player of dependencies.players()) player.emit("hmp-worldstate:change", raw);
     }
 
+    // A joining client gets what every change and clear would have sent it, so broadcast:false systems stay out.
     function snapshot(): SyncPayload {
         const out: SyncPayload = { systems: {} };
-        for (const [name, record] of systems) out.systems[name] = [...record.entries.values()].map((entry) => [entry.key, entry.value] as [string, string]);
+        for (const [name, record] of systems) if (record.options.broadcast !== false) out.systems[name] = [...record.entries.values()].map((entry) => [entry.key, entry.value] as [string, string]);
         return out;
     }
 
