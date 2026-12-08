@@ -10,6 +10,25 @@ import type {
     HmpInteractVector3,
 } from "../types";
 
+/** Every text this resource shows a player itself. */
+export interface InteractMessages {
+    /** The prompt while seated. */
+    standUp: string;
+    seatTaken: string;
+    /** An `exclusive` interaction someone else is running. */
+    inUse: string;
+    /** Takes {seconds}. */
+    cooldown: string;
+    characterRequired: string;
+    groupRequired: string;
+    /** Takes {amount} and {item}. */
+    itemRequired: string;
+    /** `requirements.allow` refused without a reason of its own. */
+    unavailable: string;
+    /** The handler threw. */
+    failed: string;
+}
+
 export interface InteractConfig {
     /** Registers the closed-test command that toggles a player's zone outlines. */
     enableCommands: boolean;
@@ -20,6 +39,7 @@ export interface InteractConfig {
     entityScanMs: number;
     /** Takes F from the game while a prompt of this resource offers it (ArcaneMP 1.16 or newer). */
     swallowKey: boolean;
+    messages: InteractMessages;
 }
 
 export interface InteractLogger {
@@ -101,6 +121,8 @@ export interface InteractDependencies<P extends HmpInteractPlayer> {
     timers?: InteractTimers;
     /** Default on: each client takes F from the game while one of these prompts offers it. */
     swallowKey?: boolean;
+    /** Player-facing texts; any left out stays English. */
+    messages?: Partial<InteractMessages>;
     logger: InteractLogger;
     now?: () => number;
 }

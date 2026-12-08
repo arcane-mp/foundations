@@ -2,12 +2,14 @@ import assert = require("node:assert");
 import { test } from "node:test";
 import normalizeModule = require("../shared/normalize");
 import configModule = require("../server/config");
+import messagesModule = require("../server/messages");
 import serviceModule = require("../server/service");
 import clientModule = require("../client/interact");
 import type { HmpInteractPlayer, HmpInteractionDefinition } from "../types";
 
 const { normalizeInteraction } = normalizeModule;
 const { loadConfig } = configModule;
+const { DEFAULT_MESSAGES, fillMessage, normalizeMessages } = messagesModule;
 const { createInteractService } = serviceModule;
 const { createInteractClient } = clientModule;
 
@@ -449,8 +451,8 @@ test("the outline command is off unless configured, and outlines reach only the 
         },
         text: { clean: (value: unknown, maximum = 120) => String(value ?? "").trim().slice(0, maximum) },
     }) as unknown as Parameters<typeof loadConfig>[0];
-    assert.deepStrictEqual(loadConfig(Hmp({}), { env: {} }), { enableCommands: false, command: "interact", entityPrompts: true, entityScanMs: 250, swallowKey: true });
-    assert.deepStrictEqual(loadConfig(Hmp({ enableCommands: true, command: "Zones" }), { env: {} }), { enableCommands: true, command: "zones", entityPrompts: true, entityScanMs: 250, swallowKey: true });
+    assert.deepStrictEqual(loadConfig(Hmp({}), { env: {} }), { enableCommands: false, command: "interact", entityPrompts: true, entityScanMs: 250, swallowKey: true, messages: DEFAULT_MESSAGES });
+    assert.deepStrictEqual(loadConfig(Hmp({ enableCommands: true, command: "Zones" }), { env: {} }), { enableCommands: true, command: "zones", entityPrompts: true, entityScanMs: 250, swallowKey: true, messages: DEFAULT_MESSAGES });
     assert.strictEqual(loadConfig(Hmp({ swallowKey: false }), { env: {} }).swallowKey, false);
     assert.strictEqual(loadConfig(Hmp({}), { env: { HMP_INTERACT_SWALLOW_KEY: "false" } }).swallowKey, false);
     assert.deepStrictEqual(loadConfig(Hmp({ entityPrompts: false, entityScanMs: 500 }), { env: {} }).entityPrompts, false);
@@ -458,6 +460,7 @@ test("the outline command is off unless configured, and outlines reach only the 
     assert.strictEqual(loadConfig(Hmp({}), { env: { HMP_INTERACT_ENTITY_PROMPTS: "false", HMP_INTERACT_ENTITY_SCAN_MS: "1000" } }).entityPrompts, false);
     assert.strictEqual(loadConfig(Hmp({}), { env: { HMP_INTERACT_ENTITY_SCAN_MS: "1000" } }).entityScanMs, 1000);
     assert.strictEqual(loadConfig(Hmp({ enableCommands: true }), { env: { HMP_INTERACT_COMMANDS: "false" } }).enableCommands, false);
+    assert.deepStrictEqual(loadConfig(Hmp({ messages: { standUp: "Aufstehen" } }), { env: {} }).messages, { ...DEFAULT_MESSAGES, standUp: "Aufstehen" });
     assert.throws(() => loadConfig(Hmp({ command: "zones!" }), { env: {} }), /unsupported characters/);
 
     const state = setup();
@@ -552,6 +555,11 @@ test("client sits on the server's seat, stands up on F and hands back a seat it 
     handlers.get("hmp-interact:seat")?.(JSON.stringify({ id: "bench", position: { x: 0, y: 56, z: -90 }, yaw: 180, clip: "/Game/Sit.Sit", exit: { x: 0, y: 120, z: -90 } }));
     assert.deepStrictEqual(calls, [["anchor", { x: 0, y: 56, z: -90, yaw: 180, camera: true, seated: true }], ["clip", "/Game/Sit.Sit", { loop: false, hold: true }]]);
     assert.strictEqual(client.status().active, "bench", "a seated player's prompt stays on their seat over a higher priority zone");
+    assert.deepStrictEqual(prompts.at(-1), ["F", "Stand up", 0, 0, 50]);
+    const other = { ...bench, id: "other", label: "Other", priority: 5 };
+    client.receiveSnapshot({ revision: 1, standUp: "Aufstehen", interactions: [bench, other] });
+    assert.deepStrictEqual(prompts.at(-1), ["F", "Aufstehen", 0, 0, 50], "a seated prompt takes the server's text");
+    client.receiveSnapshot({ revision: 1, interactions: [bench, other] });
     assert.deepStrictEqual(prompts.at(-1), ["F", "Stand up", 0, 0, 50]);
     press();
     assert.deepStrictEqual(calls.slice(2), [["release", { x: 0, y: 120, z: -90 }], ["clip", ""]]);
@@ -865,4 +873,59 @@ test("the server tells clients when it keeps F with the game", () => {
     assert.strictEqual("swallowKey" in JSON.parse(String(player.messages.at(-1)?.payload)), false);
     service(false).sync(player);
     assert.strictEqual(JSON.parse(String(player.messages.at(-1)?.payload)).swallowKey, false);
+});
+
+test("configured messages replace the English ones text by text", () => {
+    assert.deepStrictEqual(normalizeMessages(undefined), DEFAULT_MESSAGES);
+    assert.deepStrictEqual(
+        normalizeMessages({ seatTaken: "  Hier sitzt\nschon jemand. ", inUse: "  ", failed: 5, unknown: "x" }),
+        { ...DEFAULT_MESSAGES, seatTaken: "Hier sitzt schon jemand." },
+    );
+    assert.strictEqual(normalizeMessages({ failed: "x".repeat(500) }).failed.length, 160);
+    assert.strictEqual(fillMessage("{item}: {amount} {other}", { amount: 2, item: "$& wand" }), "$& wand: 2 {other}");
+});
+
+test("players get the configured messages, and the stand-up text travels only when it is changed", async () => {
+    const make = (messages?: Record<string, string>) => {
+        const notices: string[] = [];
+        const player: TestPlayer = { id: 1, position: { x: 0, y: 0, z: 0 }, messages: [], emit(event, payload) { this.messages.push({ event, payload }); } };
+        let clock = 1000;
+        const service = createInteractService<TestPlayer>({
+            core: { characters: { active: () => null }, groups: { has: async () => false } } as never,
+            inventory: { inventory: { has: async () => false } } as never,
+            ui: { notify: (_player: TestPlayer, value: { description: string }) => { notices.push(value.description); return true; } } as never,
+            players: () => [player],
+            events: { emit() {} },
+            messages,
+            logger: { info() {}, warn() {}, error() {} },
+            now: () => clock,
+        });
+        const use = async (definition: Partial<HmpInteractionDefinition<TestPlayer>>, times = 1) => {
+            service.register({ id: "zone", resource: "test", label: "Zone", position: { x: 0, y: 0, z: 0 }, handler() {}, ...definition });
+            for (let index = 0; index < times; index++) {
+                clock += 1000;
+                await service.trigger(player, "zone");
+            }
+            return notices.at(-1);
+        };
+        service.sync(player);
+        return { use, snapshot: JSON.parse(String(player.messages.at(-1)?.payload)) };
+    };
+    const english = make();
+    assert.strictEqual("standUp" in english.snapshot, false);
+    assert.strictEqual(await english.use({ requirements: { items: [{ name: "wand", amount: 2 }] } }), "You need 2 wand.");
+    assert.strictEqual(await english.use({ cooldownMs: 5000 }, 2), "Try again in 4s.");
+
+    const german = make({
+        standUp: "Aufstehen", cooldown: "Noch {seconds} Sekunden.", characterRequired: "Charakter fehlt.", groupRequired: "Kein Zugang.",
+        itemRequired: "{item} fehlt ({amount}).", unavailable: "Nicht möglich.", failed: "Fehlgeschlagen.",
+    });
+    assert.strictEqual(german.snapshot.standUp, "Aufstehen");
+    assert.strictEqual(await german.use({ requirements: { character: true } }), "Charakter fehlt.");
+    assert.strictEqual(await german.use({ requirements: { groups: [{ key: "staff" }] } }), "Kein Zugang.");
+    assert.strictEqual(await german.use({ requirements: { items: [{ name: "wand", amount: 2 }] } }), "wand fehlt (2).");
+    assert.strictEqual(await german.use({ requirements: { allow: () => false } }), "Nicht möglich.");
+    assert.strictEqual(await german.use({ requirements: { allow: () => "Own reason" } }), "Own reason");
+    assert.strictEqual(await german.use({ handler() { throw new Error("broken"); } }), "Fehlgeschlagen.");
+    assert.strictEqual(await german.use({ cooldownMs: 5000 }, 2), "Noch 4 Sekunden.");
 });

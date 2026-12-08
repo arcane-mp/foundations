@@ -43,6 +43,7 @@ const interact = createInteractService<HmpInteractPlayer>({
     entityPrompts: config.entityPrompts,
     entityScanMs: config.entityScanMs,
     swallowKey: config.swallowKey,
+    messages: config.messages,
     timers: { setInterval, clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>) },
     logger,
 });

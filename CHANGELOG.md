@@ -20,6 +20,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `voiceVolume.enabled: false` turns the feature off for the whole server: no keys are sent or bound.
   A key the host does not know is skipped with a warning, the other still works; a host without `Voice`,
   `Web` or `Key` leaves it off.
+- `hmp-interact` takes its player-facing texts from `messages` in `data/hmp-interact.json`, so a server can
+  translate them: the **Stand up** prompt, the notices for a taken seat, an interaction in use, a cooldown
+  (`{seconds}`), a missing character, group or item (`{amount}`, `{item}`), and an unavailable or failed
+  interaction. A text left out or empty stays English, so a server that sets none sees no change.
 - `hmp-houses` can show the House Cup on the Reception Hall hourglasses. The host keeps one set of house
   standings for every player and fills the hourglasses to it, but `hmp-houses` never set it, so the
   hourglasses showed whatever the game's own class and quest awards had added, as each client reported
@@ -27,6 +31,18 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   it sets the standings to the ledger at start and after every completed or recovered transaction, clamped
   to the host's `-1000000` to `1000000`, and refuses the game's awards. Off, nothing changes; a host without
   `HousePoints` skips it. The hourglasses keep the last ledger standings after `hmp-houses` stops.
+
+### Fixed
+
+- `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
+  the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
+  and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
+  "That slot is empty", native potions included. The handler now reads an object as it is and still
+  parses a string.
+- `hmp-inventory` refreshes an open inventory screen when the player's native rows change. The screen
+  reads them from the host's authoritative inventory, but only custom item changes sent it a new model,
+  so a potion drunk from the screen kept its old count until the screen was closed and opened again.
+  `playerInventoryUpdated` now refreshes an open screen too, folded into one read like any other refresh.
 
 ## [0.13.0] - 2026-12-04
 

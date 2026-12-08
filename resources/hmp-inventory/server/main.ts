@@ -56,7 +56,11 @@ Events.on("hmp:character:loaded", (payload: unknown) => {
 });
 Events.on("hmp:character:deleted", (payload: unknown) => startingItems.deleted(payload as CharacterPayload));
 Events.on("hmp:session:ended", (session: unknown) => resource.disconnect((session as HmpCoreSession<Player>).player));
-Events.on("playerInventoryUpdated", (player: unknown, rows: unknown) => resource.onNativeUpdated(player as Player, rows).catch((error: unknown) => logger.warn(`Could not persist native inventory: ${messageOf(error)}`)));
+Events.on("playerInventoryUpdated", (player: unknown, rows: unknown) => {
+    const updated = player as Player;
+    resource.onNativeUpdated(updated, rows).catch((error: unknown) => logger.warn(`Could not persist native inventory: ${messageOf(error)}`));
+    if (updated && resource.ui.isOpen(updated)) resource.ui.refresh(updated).catch((error: unknown) => logger.warn(`Could not refresh inventory: ${messageOf(error)}`));
+});
 Events.on("playerInventoryChanged", (player: unknown) => resource.onNativeChanged(player as Player).catch((error: unknown) => logger.warn(`Could not persist native inventory: ${messageOf(error)}`)));
 Events.on("hmp:inventory:changed", (payload: unknown) => {
     const player = payload && typeof payload === "object" && "player" in payload ? payload.player as Player : null;
@@ -71,8 +75,8 @@ Events.onClient("hmp-inventory:refresh", (player) => {
 });
 Events.onClient("hmp-inventory:use", (player, raw) => {
     if (!actions.allow(player.id)) return;
-    let payload: unknown = {};
-    try { payload = JSON.parse((raw || "{}") as string) as unknown; } catch (_) {}
+    let payload: unknown = raw;
+    if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch (_) { payload = {}; } }
     const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
     const target: number | HmpInventoryUseTarget = value.source === "native"
         ? { source: "native", itemId: String(value.itemId || ""), variation: String(value.variation || "") }

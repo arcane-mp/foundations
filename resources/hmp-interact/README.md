@@ -327,6 +327,36 @@ works as before. A seated player's **Stand up** prompt holds the key too.
 game. Swallowing needs ArcaneMP `1.16` or newer; on an older client the game still sees F, so a press next
 to one of its chairs can both run an interaction and sit the player down.
 
+## Player-facing texts
+
+The texts `hmp-interact` shows itself can be changed under `messages` in `data/hmp-interact.json`, to
+translate them or reword them. Any text left out or empty stays English:
+
+```json
+{
+  "messages": {
+    "standUp": "Aufstehen",
+    "cooldown": "Versuche es in {seconds} s erneut."
+  }
+}
+```
+
+| Key | Default |
+| --- | --- |
+| `standUp` | Stand up |
+| `seatTaken` | Someone is already sitting there. |
+| `inUse` | Someone else is using that right now. |
+| `cooldown` | Try again in {seconds}s. |
+| `characterRequired` | Select a character first. |
+| `groupRequired` | You do not have the required group access. |
+| `itemRequired` | You need {amount} {item}. |
+| `unavailable` | That interaction is unavailable. |
+| `failed` | That interaction could not be completed. |
+
+`{item}` is the item's name as the requirement gives it. A text is cut at 160 characters. One set of texts
+serves the whole server. Labels, and a reason returned by `requirements.allow`, stay with the resource that
+registers the interaction; the closed-test command is not translated.
+
 ## Security contract
 
 The client sends only the displayed interaction ID. The server then:

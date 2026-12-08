@@ -3,5 +3,16 @@
   "enableCommands": true,
   "entityPrompts": true,
   "entityScanMs": 250,
-  "swallowKey": true
+  "swallowKey": true,
+  "messages": {
+    "standUp": "Stand up",
+    "seatTaken": "Someone is already sitting there.",
+    "inUse": "Someone else is using that right now.",
+    "cooldown": "Try again in {seconds}s.",
+    "characterRequired": "Select a character first.",
+    "groupRequired": "You do not have the required group access.",
+    "itemRequired": "You need {amount} {item}.",
+    "unavailable": "That interaction is unavailable.",
+    "failed": "That interaction could not be completed."
+  }
 }

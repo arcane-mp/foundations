@@ -15,12 +15,14 @@ const database = {
     migrate: async () => ({ applied: [1] }),
     transaction: async (work) => work(database),
     query: async () => [],
-    single: async () => null,
+    single: async (sql, params) => (String(sql).includes("FROM hmp_inventory_containers") && params[0] === "character:90"
+        ? { id: 1, container_key: "character:90", owner_character_id: 90, label: "Inventory", slots: 36, max_weight: 60, metadata_json: "{}" }
+        : null),
     scalar: async () => null,
     insert: async () => 1,
     update: async () => 1,
 };
-const core = { characters: { active: () => null } };
+const core = { characters: { active: (player) => (player && player.id === 9 ? { id: 90, accountId: 1, name: "Potion Tester" } : null) } };
 
 global.Exports = { register: (name, value) => exportsSeen.set(name, value) };
 global.Imports = {
@@ -71,6 +73,21 @@ assert.strictEqual(intervals.length, 1);
 assert.strictEqual(intervals[0].hasRef(), true);
 serverHandlers.get("resourceStop")("hmp-inventory");
 assert.ok(serverHandlers.has("client:hmp-inventory:use"));
+const nativeUses = [];
+const usePlayer = {
+    id: 9,
+    emit() {},
+    inventory: { use: (itemId, _options, done) => { nativeUses.push(itemId); done({ message: "stopped by the test" }, null); } },
+};
+serverHandlers.get("client:hmp-inventory:use")(usePlayer, { source: "native", itemId: "WoundCleaning" });
+serverHandlers.get("client:hmp-inventory:use")(usePlayer, JSON.stringify({ source: "native", itemId: "WoundCleaning" }));
+const screenPlayer = { id: 9, sent: [], emit(name) { this.sent.push(name); }, inventory: { list: () => [] } };
+serverHandlers.get("client:hmp-inventory:ready")(screenPlayer);
+const screenRefreshed = exportsSeen.get("ui").open(screenPlayer).then(() => {
+    screenPlayer.sent.length = 0;
+    serverHandlers.get("playerInventoryUpdated")(screenPlayer, [], 2);
+    return new Promise((resolve) => setImmediate(resolve));
+}).then(() => screenPlayer.sent.includes("hmp-inventory:model"));
 assert.strictEqual(exportsSeen.get("items").get("native:galleons").nativeId, "Knuts");
 assert.strictEqual(exportsSeen.get("items").get("native:knuts").name, "native:galleons");
 assert.strictEqual(exportsSeen.get("items").fromNative("Knuts").name, "native:galleons");
@@ -109,4 +126,8 @@ assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "index.html")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "icons", "potion.svg")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Cinzel-Variable.ttf")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Spectral-Regular.ttf")));
-console.log("hmp-inventory bundle contract passed");
+Promise.all([screenRefreshed, new Promise((resolve) => setImmediate(resolve))]).then(([refreshed]) => {
+    assert.deepStrictEqual(nativeUses, ["WoundCleaning", "WoundCleaning"], "a use payload reaches the item whether the host parsed it or not");
+    assert.strictEqual(refreshed, true, "an open screen is sent a new model when the authoritative native rows change");
+    console.log("hmp-inventory bundle contract passed");
+});
