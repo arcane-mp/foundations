@@ -21,6 +21,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   A key the host does not know is skipped with a warning, the other still works; a host without `Voice`,
   `Web` or `Key` leaves it off.
 
+### Fixed
+
+- `hmp-inventory` refreshes an open inventory screen when the player's native rows change. The screen
+  reads them from the host's authoritative inventory, but only custom item changes sent it a new model,
+  so a potion drunk from the screen kept its old count until the screen was closed and opened again.
+  `playerInventoryUpdated` now refreshes an open screen too, folded into one read like any other refresh.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added
