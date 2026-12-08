@@ -24,6 +24,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   translate them: the **Stand up** prompt, the notices for a taken seat, an interaction in use, a cooldown
   (`{seconds}`), a missing character, group or item (`{amount}`, `{item}`), and an unavailable or failed
   interaction. A text left out or empty stays English, so a server that sets none sees no change.
+- `hmp-houses` can show the House Cup on the Reception Hall hourglasses. The host keeps one set of house
+  standings for every player and fills the hourglasses to it, but `hmp-houses` never set it, so the
+  hourglasses showed whatever the game's own class and quest awards had added, as each client reported
+  them, and none of the ledger. `hourglasses` (off by default, `HMP_HOUSES_HOURGLASSES`) is opt-in: when on
+  it sets the standings to the ledger at start and after every completed or recovered transaction, clamped
+  to the host's `-1000000` to `1000000`, and refuses the game's awards. Off, nothing changes; a host without
+  `HousePoints` skips it. The hourglasses keep the last ledger standings after `hmp-houses` stops.
 
 ### Fixed
 
@@ -36,6 +43,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   reads them from the host's authoritative inventory, but only custom item changes sent it a new model,
   so a potion drunk from the screen kept its old count until the screen was closed and opened again.
   `playerInventoryUpdated` now refreshes an open screen too, folded into one read like any other refresh.
+- `hmp-worldstate` keeps `broadcast: false` systems out of the snapshot a client gets when it joins.
+  Changes and clears to those systems were never sent, but the snapshot carried every system, so each
+  joining client received the racing tracks and records, expeditions and their records, the gauntlet
+  board and the common room holds, data the README says is never pushed to clients.
 - `hmp-core` raises `hmp:groups:changed` only when a group set changes something. `hmp-houses` and
   `hmp-jobs` set a character's groups again on every load, and each set wrote the row and raised the
   event even when the grade and metadata were already the same. `hmp-doors` and `hmp-spells` answer the

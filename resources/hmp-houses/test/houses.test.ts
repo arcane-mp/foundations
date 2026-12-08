@@ -32,6 +32,8 @@ async function run(): Promise<void> {
     assert.strictEqual(configFrom({ greatHallBanners: "RAVENCLAW" }).greatHallBanners, "ravenclaw");
     assert.strictEqual(configFrom({ greatHallBanners: "none" }).greatHallBanners, "none");
     assert.throws(() => configFrom({ greatHallBanners: "durmstrang" }), /greatHallBanners must be game, none, leader/);
+    assert.strictEqual(configFrom({}).hourglasses, false, "the hourglasses are left to the game by default");
+    assert.strictEqual(configFrom({ hourglasses: true }).hourglasses, true);
 
     const standing = (house: HmpHouseId, points: number): HmpHouseStanding => ({ house, points, updatedAt: now() });
     assert.strictEqual(leader([standing("gryffindor", 10), standing("slytherin", 5), standing("ravenclaw", 0), standing("hufflepuff", 0)]), "gryffindor");
@@ -123,7 +125,7 @@ async function run(): Promise<void> {
             removeCharacter: async (_id: number, key: string) => groups.delete(key),
         },
     };
-    const baseConfig = { enableCommands: true, houseCommand: "house", pointsCommand: "points", adminGroups: [], groupPrefix: "house:", allowNegativePoints: true, commonRoomGroups: [], greatHallBanners: "game" as const };
+    const baseConfig = { enableCommands: true, houseCommand: "house", pointsCommand: "points", adminGroups: [], groupPrefix: "house:", allowNegativePoints: true, commonRoomGroups: [], greatHallBanners: "game" as const, hourglasses: false };
     const service = createHousesService({
         repository, core: core as never, events: { emit: (name, payload) => { emitted.push({ name, payload }); } },
         logger: { info: () => true, warn: () => true, error: () => true },
@@ -274,6 +276,30 @@ async function run(): Promise<void> {
     await bannerless.stop();
     assert.strictEqual(warnings.length, 1);
     assert.match(warnings[0], /greatHallBanners needs a HogwartsMP host with World.setGreatHallBanners/);
+
+    // The hourglasses show the ledger from start, follow every completed change, and stay inside the host's range.
+    const filled: Array<Record<string, number>> = [];
+    const housePoints = { setAll: (points: Record<string, number>) => { filled.push(points); return true; } };
+    const hourglasses = createHousesService({ repository, core: core as never, events: { emit: () => undefined }, logger, config: { ...baseConfig, hourglasses: true }, migrations: [], housePoints });
+    await hourglasses.start();
+    const shown = Object.fromEntries((await hourglasses.points.standings()).map((row) => [nativeHouse(row.house), row.points]));
+    assert.deepStrictEqual(filled, [shown]);
+    await hourglasses.points.award("ravenclaw", 5, { reference: "hourglasses:award", resource: "test" });
+    assert.strictEqual(filled.at(-1)?.Ravenclaw, shown.Ravenclaw + 5);
+    await hourglasses.points.award("hufflepuff", 2_000_000, { reference: "hourglasses:limit", resource: "test" });
+    assert.strictEqual(filled.at(-1)?.Hufflepuff, 1_000_000);
+    await hourglasses.stop();
+    // Turned off, or on a host without HousePoints, nothing is filled and nothing is warned.
+    const count = filled.length;
+    warnings.length = 0;
+    for (const options of [{ config: baseConfig, housePoints }, { config: { ...baseConfig, hourglasses: true }, housePoints: {} }]) {
+        const quiet = createHousesService({ repository, core: core as never, events: { emit: () => undefined }, logger, migrations: [], ...options });
+        await quiet.start();
+        await quiet.points.award("slytherin", 1, { reference: `hourglasses:quiet:${options.config.hourglasses}`, resource: "test" });
+        await quiet.stop();
+    }
+    assert.strictEqual(filled.length, count);
+    assert.deepStrictEqual(warnings, []);
 }
 
 run().then(() => console.log("hmp-houses tests passed"));

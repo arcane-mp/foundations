@@ -5,6 +5,7 @@ import type { HousesDependencies, HousesService, Player, PointDraft, PointFilter
 
 const { HOUSES, house: normalizeHouse, nativeHouse, clean, positiveId, limit, signedAmount, metadata } = normalizeModule;
 const COMMON_ROOMS_KEY = "hmp-houses:commonRooms";
+const HOURGLASS_LIMIT = 1_000_000;
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -35,6 +36,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
     let warnedBanners = false;
     let hungBanners: HmpHouseId | "none" | null = null;
     let bannerQueue = Promise.resolve();
+    let hourglassQueue = Promise.resolve();
 
     function start(): Promise<void> {
         if (state === "stopped") return Promise.reject(new Error("hmp-houses is stopped"));
@@ -45,6 +47,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
             state = "ready";
             lastError = "";
             await queueBanners();
+            await queueHourglasses();
         }).catch((error) => {
             state = "degraded";
             lastError = messageOf(error).slice(0, 191);
@@ -201,6 +204,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         if (shouldEmit) {
             events.emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house) });
             await followLeader();
+            await queueHourglasses();
         }
         return transaction;
     }
@@ -217,6 +221,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         if (shouldEmit) {
             events.emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house), recovered: true });
             await followLeader();
+            await queueHourglasses();
         }
         return transaction;
     }
@@ -244,6 +249,19 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         const banners = config.greatHallBanners === "leader" ? leader(await repository.standings()) : config.greatHallBanners;
         if (!banners || banners === hungBanners || state === "stopped") return;
         if (world.setGreatHallBanners(banners === "none" ? "none" : nativeHouse(banners))) hungBanners = banners;
+    }
+
+    // The hourglasses are server-wide too, so filling them queues behind any earlier fill and reads the latest standings.
+    function queueHourglasses(): Promise<void> {
+        if (!config.hourglasses || typeof dependencies.housePoints?.setAll !== "function") return Promise.resolve();
+        hourglassQueue = hourglassQueue.then(fillHourglasses).catch((error) => { logger.warn(`[hmp-houses] could not fill the Reception Hall hourglasses: ${messageOf(error)}`); });
+        return hourglassQueue;
+    }
+
+    async function fillHourglasses(): Promise<void> {
+        const standings = await repository.standings();
+        if (state === "stopped") return;
+        dependencies.housePoints?.setAll?.(Object.fromEntries(standings.map((row) => [nativeHouse(row.house), Math.max(-HOURGLASS_LIMIT, Math.min(HOURGLASS_LIMIT, row.points))])));
     }
 
     function releaseBanners(): void {

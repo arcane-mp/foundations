@@ -58,6 +58,28 @@ void (async () => {
     await handlers.get("resourceStart")("hmp-houses");
     assert.deepStrictEqual(warnings, [], "the game's own banners need no host support");
 
+    // The hourglasses and the game's own awards stay with the game by default; hourglasses: true shows the ledger and refuses the awards.
+    assert.strictEqual(handlers.has("housePointsRequest"), false);
+    const filled = [];
+    global.HousePoints = { setAll: (points) => { filled.push(points); return true; } };
+    configFile = { hourglasses: true };
+    handlers.clear();
+    delete require.cache[serverBundle];
+    require(serverBundle);
+    await handlers.get("resourceStart")("hmp-houses");
+    assert.strictEqual(handlers.get("housePointsRequest")(player, { house: "Slytherin", delta: 100, source: "award" }), false);
+    assert.strictEqual(filled.length, 1);
+    handlers.get("resourceStop")("hmp-houses");
+    configFile = {};
+    handlers.clear();
+    delete require.cache[serverBundle];
+    require(serverBundle);
+    await handlers.get("resourceStart")("hmp-houses");
+    assert.strictEqual(handlers.has("housePointsRequest"), false);
+    assert.strictEqual(filled.length, 1);
+    handlers.get("resourceStop")("hmp-houses");
+    delete global.HousePoints;
+
     // Pinned banners hang once the ledger is ready, and "game" comes back at stop.
     const hung = [];
     configFile = { greatHallBanners: "Hufflepuff" };

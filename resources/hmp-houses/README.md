@@ -121,6 +121,22 @@ A change unfurls the new house's banners in place. Stopping `hmp-houses` hands t
 game. The banners need HogwartsMP `1.11` or newer for `World.setGreatHallBanners`; on an older host the
 setting does nothing and `hmp-houses` logs a warning at startup.
 
+## Reception Hall hourglasses
+
+The host keeps one set of house standings for every player, and the four hourglasses in the Reception Hall
+fill to them. `hourglasses` is off by default, which leaves the hourglasses and the game's own class and
+quest awards to the host. With `"hourglasses": true`, or `HMP_HOUSES_HOURGLASSES=true`, `hmp-houses` sets
+them to the House Cup ledger when it starts and again after every completed or recovered point transaction,
+so `/points`, `points.adjust` and `points.award` show in the hourglasses. A standing beyond the host's range
+of `-1000000` to `1000000` is shown at that limit; the ledger keeps the real value.
+
+The game still awards points for classes and quests, and each client reports those awards itself. With the
+hourglasses showing the ledger, `hmp-houses` refuses every one of them, so a client cannot fill an hourglass
+on its own. A host without `HousePoints` skips the feature without a warning. While the hourglasses are on,
+`hmp-houses` owns the standings: a value another resource sets with `HousePoints` lasts until the next point
+transaction or restart. Unlike the Great Hall banners, the hourglasses are not handed back when `hmp-houses`
+stops; they keep the last ledger standings until something sets them again.
+
 ## Events
 
 - `hmp:houses:changed` follows a successful membership transition and includes the online player when
