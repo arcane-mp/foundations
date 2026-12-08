@@ -177,7 +177,9 @@ overrides.
 The resource emits `hmp:session:ready`, `hmp:session:ended`, `hmp:character:created`,
 `hmp:character:loading`, `hmp:character:loaded`, `hmp:character:unloading`,
 `hmp:character:unloaded`, `hmp:character:deleted`, `hmp:groups:changed` and
-`hmp:metadata:changed` for other server resources.
+`hmp:metadata:changed` for other server resources. `hmp:groups:changed` follows only a set or remove that
+changes something: setting a group to the grade and metadata it already has writes nothing and raises
+nothing.
 
 A session loads one character at a time. `characters.select` of another character while one is loading
 rejects with `HMP_CORE_CHARACTER_LOADING`; a second select of the same character shares the first one's

@@ -227,6 +227,23 @@ test("manages character slots, scoped groups and JSON metadata", async () => {
     assert.strictEqual((await core.groups.effective(connectedPlayer))[0].grade, 3);
     assert.strictEqual(await core.groups.has(connectedPlayer, "STAFF", 2), true);
 
+    // Groups are projected again on every character load; one that is already so writes and raises nothing.
+    const groupChanges = () => emitted.filter((event) => event.name === "hmp:groups:changed").length;
+    const changesBefore = groupChanges();
+    await core.groups.setCharacter(first.id, "staff", 3, { title: "admin" });
+    await core.groups.setCharacter(first.id, "STAFF", 3, { title: "admin" });
+    await core.groups.setAccount(session.account.id, "staff", 1, { title: "helper" });
+    assert.strictEqual(groupChanges(), changesBefore, "an unchanged group raised hmp:groups:changed");
+    await core.groups.setCharacter(first.id, "staff", 3, { title: "admin", since: 1 });
+    await core.groups.setCharacter(first.id, "staff", 2, { title: "admin", since: 1 });
+    await core.groups.setCharacter(first.id, "house:ravenclaw", 0, { house: "ravenclaw", source: "hmp-houses" });
+    assert.strictEqual(groupChanges(), changesBefore + 3, "every real change still raises it");
+    await core.groups.setCharacter(first.id, "house:ravenclaw", 0, { source: "hmp-houses", house: "ravenclaw" });
+    assert.strictEqual(groupChanges(), changesBefore + 3, "metadata in another key order is the same group");
+    assert.strictEqual(await core.groups.removeCharacter(first.id, "house:ravenclaw"), true);
+    await core.groups.setCharacter(first.id, "house:ravenclaw", 0, { house: "ravenclaw", source: "hmp-houses" });
+    assert.strictEqual(groupChanges(), changesBefore + 5, "a removed group set again is a change");
+
     await core.metadata.setCharacter(first.id, "appearance", { robe: "blue" });
     assert.deepStrictEqual(await core.metadata.getCharacter(first.id, "appearance"), { robe: "blue" });
     await assert.rejects(() => core.metadata.setAccount(session.account.id, "bad", undefined), (error) => hasCode(error, "HMP_CORE_INVALID_METADATA"));

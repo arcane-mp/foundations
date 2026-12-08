@@ -74,6 +74,13 @@ function normalizeKey(value: unknown, label = "key"): string {
     return key;
 }
 
+// The same metadata may be built with its keys in another order, so it is compared by content.
+function canonicalJson(value: unknown): string {
+    return JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
+        ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        : item);
+}
+
 function normalizePrincipal(value: unknown, fallbackTrust = "asserted"): HmpCorePrincipal {
     if (!value || typeof value !== "object") throw fail("HMP_CORE_INVALID_IDENTITY", "Identity provider returned an invalid principal");
     const record = value as Record<string, unknown>;
@@ -480,7 +487,13 @@ function createCore(options: CoreOptions) {
 
     async function setGroup(scope: Scope, ownerId: number, key: string, grade: number, metadata?: Record<string, unknown>): Promise<HmpCoreGroup> {
         const normalized = normalizeGroup(grade, metadata);
-        const group = await repository.setGroup(scope, positiveId(ownerId, `${scope}Id`), normalizeKey(key, "group key"), normalized.grade, normalized.metadata);
+        const id = positiveId(ownerId, `${scope}Id`);
+        const groupKey = normalizeKey(key, "group key");
+        // Resources project their groups again on every character load, and every hmp:groups:changed makes listeners
+        // re-read all online players, so a set that changes nothing neither writes nor raises it.
+        const current = (await (scope === "account" ? repository.listAccountGroups(id) : repository.listCharacterGroups(id))).find((group) => group.key === groupKey);
+        if (current && current.grade === normalized.grade && canonicalJson(current.metadata) === canonicalJson(normalized.metadata)) return current;
+        const group = await repository.setGroup(scope, id, groupKey, normalized.grade, normalized.metadata);
         await emit("hmp:groups:changed", { action: "set", ownerId: Number(ownerId), group });
         return group;
     }
