@@ -20,13 +20,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `voiceVolume.enabled: false` turns the feature off for the whole server: no keys are sent or bound.
   A key the host does not know is skipped with a warning, the other still works; a host without `Voice`,
   `Web` or `Key` leaves it off.
-- `hmp-houses` shows the House Cup on the Reception Hall hourglasses. The host keeps one set of house
+- `hmp-houses` can show the House Cup on the Reception Hall hourglasses. The host keeps one set of house
   standings for every player and fills the hourglasses to it, but `hmp-houses` never set it, so the
   hourglasses showed whatever the game's own class and quest awards had added, as each client reported
-  them, and none of the ledger. `hourglasses` (on by default, `HMP_HOUSES_HOURGLASSES`) sets the standings
-  to the ledger at start and after every completed or recovered transaction, clamped to the host's
-  `-1000000` to `1000000`, and refuses the game's awards. `"hourglasses": false` keeps the old behaviour; a
-  host without `HousePoints` skips it.
+  them, and none of the ledger. `hourglasses` (off by default, `HMP_HOUSES_HOURGLASSES`) is opt-in: when on
+  it sets the standings to the ledger at start and after every completed or recovered transaction, clamped
+  to the host's `-1000000` to `1000000`, and refuses the game's awards. Off, nothing changes; a host without
+  `HousePoints` skips it. The hourglasses keep the last ledger standings after `hmp-houses` stops.
 
 ## [0.13.0] - 2026-12-04
 

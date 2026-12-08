@@ -12,5 +12,5 @@
   "allowNegativePoints": true,
   "commonRoomGroups": [],
   "greatHallBanners": "game",
-  "hourglasses": true
+  "hourglasses": false
 }

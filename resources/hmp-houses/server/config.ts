@@ -31,7 +31,7 @@ function loadConfig(Hmp: HmpLibServer<HmpHousePlayer>, options: { env?: NodeJS.P
         allowNegativePoints: true,
         commonRoomGroups: [],
         greatHallBanners: "game",
-        hourglasses: true,
+        hourglasses: false,
     };
     const loaded = Hmp.config.load<HouseConfig & Record<string, unknown>>(env.HMP_HOUSES_CONFIG || "data/hmp-houses.json", {
         cwd: options.cwd || process.cwd(), defaults: defaults as HouseConfig & Record<string, unknown>,
@@ -48,7 +48,7 @@ function loadConfig(Hmp: HmpLibServer<HmpHousePlayer>, options: { env?: NodeJS.P
         allowNegativePoints: env.HMP_HOUSES_ALLOW_NEGATIVE === undefined ? loaded.allowNegativePoints !== false : Hmp.config.env.boolean(env.HMP_HOUSES_ALLOW_NEGATIVE, true),
         commonRoomGroups: groups(loaded.commonRoomGroups, "commonRoomGroups"),
         greatHallBanners: greatHallBanners as HouseConfig["greatHallBanners"],
-        hourglasses: env.HMP_HOUSES_HOURGLASSES === undefined ? loaded.hourglasses !== false : Hmp.config.env.boolean(env.HMP_HOUSES_HOURGLASSES, true),
+        hourglasses: env.HMP_HOUSES_HOURGLASSES === undefined ? loaded.hourglasses === true : Hmp.config.env.boolean(env.HMP_HOUSES_HOURGLASSES, false),
     };
 }
 
