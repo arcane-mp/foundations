@@ -20,9 +20,18 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `voiceVolume.enabled: false` turns the feature off for the whole server: no keys are sent or bound.
   A key the host does not know is skipped with a warning, the other still works; a host without `Voice`,
   `Web` or `Key` leaves it off.
+- `hmp-interact` takes its player-facing texts from `messages` in `data/hmp-interact.json`, so a server can
+  translate them: the **Stand up** prompt, the notices for a taken seat, an interaction in use, a cooldown
+  (`{seconds}`), a missing character, group or item (`{amount}`, `{item}`), and an unavailable or failed
+  interaction. A text left out or empty stays English, so a server that sets none sees no change.
 
 ### Fixed
 
+- `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
+  the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
+  and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
+  "That slot is empty", native potions included. The handler now reads an object as it is and still
+  parses a string.
 - `hmp-inventory` refreshes an open inventory screen when the player's native rows change. The screen
   reads them from the host's authoritative inventory, but only custom item changes sent it a new model,
   so a potion drunk from the screen kept its old count until the screen was closed and opened again.

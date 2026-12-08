@@ -75,8 +75,8 @@ Events.onClient("hmp-inventory:refresh", (player) => {
 });
 Events.onClient("hmp-inventory:use", (player, raw) => {
     if (!actions.allow(player.id)) return;
-    let payload: unknown = {};
-    try { payload = JSON.parse((raw || "{}") as string) as unknown; } catch (_) {}
+    let payload: unknown = raw;
+    if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch (_) { payload = {}; } }
     const value = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
     const target: number | HmpInventoryUseTarget = value.source === "native"
         ? { source: "native", itemId: String(value.itemId || ""), variation: String(value.variation || "") }

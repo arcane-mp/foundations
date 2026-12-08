@@ -1,4 +1,5 @@
 import normalizeModule = require("../shared/normalize");
+import messagesModule = require("./messages");
 import type {
     HmpInteractPlayer,
     HmpInteractionContext,
@@ -9,6 +10,7 @@ import type {
 import type { InteractCharacter, InteractCharacters, InteractDependencies, InteractEntities, InteractService } from "./internal";
 
 const { clean, normalizeInteraction, publicZone } = normalizeModule;
+const { DEFAULT_MESSAGES, fillMessage, normalizeMessages } = messagesModule;
 
 interface GateResult {
     ok: boolean;
@@ -51,6 +53,7 @@ function hold(handle: InteractCharacter, character: InteractionCharacter): void 
 }
 
 function createInteractService<P extends HmpInteractPlayer>(dependencies: InteractDependencies<P>): InteractService<P> {
+    const messages = normalizeMessages(dependencies.messages);
     const { core, inventory, ui, events, logger } = dependencies;
     const now = dependencies.now || Date.now;
     const startedAt = now();
@@ -134,6 +137,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             revision,
             ...(outlines ? { outlines } : {}),
             ...(dependencies.swallowKey === false ? { swallowKey: false } : {}),
+            ...(messages.standUp === DEFAULT_MESSAGES.standUp ? {} : { standUp: messages.standUp }),
             interactions: [...interactions.values()]
                 .filter((definition) => definition.virtualWorld === undefined || definition.virtualWorld === virtualWorld)
                 .filter((definition) => followable(definition) && matchesContext(player, definition))
@@ -279,21 +283,21 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
 
     async function gate(requirements: HmpInteractionRequirements<P> | undefined, context: HmpInteractionContext<P>): Promise<GateResult> {
         if (!requirements) return { ok: true, reason: "" };
-        if (requirements.character && !context.character) return { ok: false, reason: "Select a character first." };
+        if (requirements.character && !context.character) return { ok: false, reason: messages.characterRequired };
         const groups = requirements.groups || [];
         if (groups.length) {
             const results = await Promise.all(groups.map((entry) => core.groups.has(context.player, entry.key, entry.minimumGrade || 0)));
             const allowed = requirements.groupMode === "any" ? results.some(Boolean) : results.every(Boolean);
-            if (!allowed) return { ok: false, reason: "You do not have the required group access." };
+            if (!allowed) return { ok: false, reason: messages.groupRequired };
         }
         for (const item of requirements.items || []) {
             if (!await inventory.inventory.has(context.player, item.name, item.amount || 1, { metadata: item.metadata })) {
-                return { ok: false, reason: `You need ${item.amount || 1} ${item.name}.` };
+                return { ok: false, reason: fillMessage(messages.itemRequired, { amount: item.amount || 1, item: item.name }) };
             }
         }
         if (requirements.allow) {
             const result = await requirements.allow(context);
-            if (result !== true) return { ok: false, reason: typeof result === "string" ? clean(result, 160) || "That interaction is unavailable." : "That interaction is unavailable." };
+            if (result !== true) return { ok: false, reason: typeof result === "string" ? clean(result, 160) || messages.unavailable : messages.unavailable };
         }
         return { ok: true, reason: "" };
     }
@@ -316,7 +320,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     function seatTaken(player: P, definition: HmpInteractionDefinition<P>): boolean {
         const occupant = seats.get(definition.id);
         if (occupant === undefined || occupant === playerId(player)) return false;
-        ui.notify(player, { description: "Someone is already sitting there.", tone: "warning" });
+        ui.notify(player, { description: messages.seatTaken, tone: "warning" });
         return true;
     }
 
@@ -350,12 +354,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         const key = cooldownKey(owner, definition, option);
         const remaining = (cooldowns.get(key) || 0) - now();
         if (remaining > 0) {
-            ui.notify(player, { description: `Try again in ${Math.max(1, Math.ceil(remaining / 1000))}s.`, tone: "warning" });
+            ui.notify(player, { description: fillMessage(messages.cooldown, { seconds: Math.max(1, Math.ceil(remaining / 1000)) }), tone: "warning" });
             return false;
         }
         if (definition.seat && seatTaken(player, definition)) return false;
         if (definition.exclusive && lockedInteractions.has(definition.id)) {
-            ui.notify(player, { description: "Someone else is using that right now.", tone: "warning" });
+            ui.notify(player, { description: messages.inUse, tone: "warning" });
             return false;
         }
         if (definition.exclusive) lockedInteractions.add(definition.id);
@@ -382,7 +386,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             return true;
         } catch (error) {
             logger.error(`[hmp-interact] '${definition.id}' handler failed`, error);
-            ui.notify(player, { description: "That interaction could not be completed.", tone: "error" });
+            ui.notify(player, { description: messages.failed, tone: "error" });
             return false;
         } finally {
             if (definition.exclusive) lockedInteractions.delete(definition.id);

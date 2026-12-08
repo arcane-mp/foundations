@@ -154,6 +154,8 @@ function createInteractClient(options: {
     let warnedShapes = false;
     /** The server's `swallowKey`: whether F is taken from the game while a prompt here offers it. */
     let swallowWanted = true;
+    /** The prompt while seated, in the server's words when it sends any. */
+    let standUpLabel = "Stand up";
     /** The physical key this resource holds from the game now, or null. */
     let swallowed: string | null = null;
     /** Shape key -> what it was drawn as, so a resent snapshot redraws only what changed. */
@@ -237,7 +239,7 @@ function createInteractClient(options: {
         const seated = seat && zones.get(seat.id);
         if (seated) {
             active = seated;
-            show(seated, "Stand up");
+            show(seated, standUpLabel);
             swallow(true);
             return active;
         }
@@ -365,6 +367,7 @@ function createInteractClient(options: {
         revision = nextRevision;
         ready = true;
         swallowWanted = value.swallowKey !== false;
+        standUpLabel = typeof value.standUp === "string" && value.standUp ? value.standUp : "Stand up";
         // The seat's interaction went away, or the player left its world or area.
         if (seat && !zones.has(seat.id)) standUp();
         outlines = value.outlines === true;
