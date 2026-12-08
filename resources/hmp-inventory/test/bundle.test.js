@@ -20,7 +20,7 @@ const database = {
     insert: async () => 1,
     update: async () => 1,
 };
-const core = { characters: { active: () => null } };
+const core = { characters: { active: (player) => (player && player.id === 9 ? { id: 90, accountId: 1, name: "Potion Tester" } : null) } };
 
 global.Exports = { register: (name, value) => exportsSeen.set(name, value) };
 global.Imports = {
@@ -71,6 +71,14 @@ assert.strictEqual(intervals.length, 1);
 assert.strictEqual(intervals[0].hasRef(), true);
 serverHandlers.get("resourceStop")("hmp-inventory");
 assert.ok(serverHandlers.has("client:hmp-inventory:use"));
+const nativeUses = [];
+const usePlayer = {
+    id: 9,
+    emit() {},
+    inventory: { use: (itemId, _options, done) => { nativeUses.push(itemId); done({ message: "stopped by the test" }, null); } },
+};
+serverHandlers.get("client:hmp-inventory:use")(usePlayer, { source: "native", itemId: "WoundCleaning" });
+serverHandlers.get("client:hmp-inventory:use")(usePlayer, JSON.stringify({ source: "native", itemId: "WoundCleaning" }));
 assert.strictEqual(exportsSeen.get("items").get("native:galleons").nativeId, "Knuts");
 assert.strictEqual(exportsSeen.get("items").get("native:knuts").name, "native:galleons");
 assert.strictEqual(exportsSeen.get("items").fromNative("Knuts").name, "native:galleons");
@@ -109,4 +117,7 @@ assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "index.html")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "icons", "potion.svg")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Cinzel-Variable.ttf")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Spectral-Regular.ttf")));
-console.log("hmp-inventory bundle contract passed");
+setImmediate(() => {
+    assert.deepStrictEqual(nativeUses, ["WoundCleaning", "WoundCleaning"], "a use payload reaches the item whether the host parsed it or not");
+    console.log("hmp-inventory bundle contract passed");
+});

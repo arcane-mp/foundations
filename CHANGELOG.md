@@ -21,6 +21,14 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   A key the host does not know is skipped with a warning, the other still works; a host without `Voice`,
   `Web` or `Key` leaves it off.
 
+### Fixed
+
+- `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
+  the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
+  and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
+  "That slot is empty", native potions included. The handler now reads an object as it is and still
+  parses a string.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added
