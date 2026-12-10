@@ -66,7 +66,6 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   into a limited one with an empty shelf, and a manager's price from `offers.setPrices` or the `ui.manage`
   menu was refused because the service read the flag the offer already had as the manager turning it on.
   The screen now keeps the flag for a manager, and the service refuses only a manager who turns it on.
-
 - `hmp-spawn` takes a destination only from a selector it opened for the player, and once per opening. The
   selection event was accepted at any time, so a client could land its character on any offered
   destination in the middle of play. A pick that fails still leaves the selector open, and `Spawn.spawn`
