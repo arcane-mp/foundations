@@ -4,6 +4,7 @@ import configModule = require("../server/config");
 import commandsModule = require("../server/commands");
 import normalizeModule = require("../shared/normalize");
 import serviceModule = require("../server/service");
+import screenModule = require("../server/screen");
 import type { HmpShopCurrencyProvider, HmpShopDefinition } from "../../hmp-shops/types";
 import type { HmpBusiness, HmpBusinessAuditEntry, HmpBusinessOffer, HmpBusinessShop } from "../types";
 import type { AuditDraft, BusinessRepository, BusinessService, CommandConfig, Core, Logger, Player } from "../server/internal";
@@ -13,6 +14,7 @@ const { normalizeConfig } = configModule;
 const { registerCommands } = commandsModule;
 const { normalizeBusiness, normalizeShop, normalizeOffer, shopKey } = normalizeModule;
 const { createBusinessService, compactReference } = serviceModule;
+const { createBusinessScreen } = screenModule;
 
 test("opens the business console from the bare command while keeping fallbacks administrator-only", async () => {
     let guard: ((context: HmpCommandContext<Player>) => unknown) | null = null;
@@ -374,6 +376,36 @@ test("enforces shop.manage, administrator-only placement and price bounds, and a
     assert.strictEqual(state.registrations.get(key)!.interaction?.character, undefined, "kiosks never show a vendor body");
     assert.deepStrictEqual((await state.service.businesses.managed(state.josh)).map((business) => business.id), ["pippins"]);
     assert.deepStrictEqual(await state.service.businesses.managed(state.clerk), []);
+});
+
+test("keeps an administrator's unlimited offer unlimited when a manager edits it", async () => {
+    const state = setup();
+    await pippins(state);
+    await state.service.offers.set("pippins", "hogsmeade", { id: "edurus", item: "native:edurus_potion", buyPrice: 40, unlimited: true }, { actor: state.josh, admin: true });
+    const repriced = await state.service.offers.setPrices("pippins", "hogsmeade", "edurus", { buyPrice: 45 }, { actor: state.josh });
+    assert.strictEqual(repriced.buyPrice, 45);
+    assert.strictEqual(repriced.unlimited, true);
+
+    const errors: string[] = [];
+    const manager = { ...state.josh, emit: (name: string, payload: string) => { if (name === "hmp-business:error") errors.push(JSON.parse(payload).message); } } as Player;
+    const screen = createBusinessScreen({
+        service: state.service,
+        core: { characters: { active: () => ({ id: 12 }) }, groups: { has: async () => false } } as never,
+        inventory: { items: { list: () => [] } } as never,
+        banking: { currencies: { get: () => null, list: () => [] } } as never,
+        jobs: { jobs: { get: () => null, list: () => [] }, employment: { employees: async () => [] }, duty: { list: () => [] } } as never,
+        prices: { floor: 1, ceiling: 100000, ceilings: {}, buybacks: { enabled: false, maxRatio: 0.5, referenceValues: {} } },
+        adminGroups: [],
+        logger: { info() {}, warn() {}, error() {} } as never,
+    });
+    assert.strictEqual(await screen.show(manager), true);
+    assert.strictEqual(await screen.perform(manager, { action: "set-offer", shopId: "hogsmeade", offerId: "edurus", buyPrice: 50, buybackRatio: null, maxQuantity: 10 }), true, errors.join("; "));
+    assert.strictEqual(state.service.offers.get("pippins", "hogsmeade", "edurus")!.unlimited, true);
+    assert.strictEqual(state.service.offers.get("pippins", "hogsmeade", "edurus")!.buyPrice, 50);
+
+    assert.strictEqual(await screen.perform(manager, { action: "set-offer", shopId: "hogsmeade", offerId: "wiggenweld", buyPrice: 26, buybackRatio: 0.4, maxQuantity: 6, unlimited: true }), true, errors.join("; "));
+    assert.strictEqual(state.service.offers.get("pippins", "hogsmeade", "wiggenweld")!.unlimited, false);
+    await assert.rejects(state.service.offers.set("pippins", "hogsmeade", { id: "wiggenweld", item: "native:wiggenweld_potion", buyPrice: 25, unlimited: true }, { actor: state.josh }), /unlimited/);
 });
 
 test("restocks from inventory and compensates a failed shelf write", async () => {

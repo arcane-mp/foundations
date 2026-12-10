@@ -205,7 +205,7 @@ function createBusinessScreen(dependencies: ScreenDependencies) {
                         buyPrice: payload.buyPrice === "" || payload.buyPrice === null ? null : number(payload.buyPrice),
                         buybackRatio: payload.buybackRatio === "" || payload.buybackRatio === null ? null : number(payload.buybackRatio),
                         maxQuantity: number(payload.maxQuantity, current?.maxQuantity || 10),
-                        unlimited: access.admin && boolean(payload.unlimited), enabled: payload.enabled === undefined ? true : boolean(payload.enabled),
+                        unlimited: access.admin ? boolean(payload.unlimited) : Boolean(current?.unlimited), enabled: payload.enabled === undefined ? true : boolean(payload.enabled),
                         ...(!current && access.admin && payload.stock !== undefined ? { stock: number(payload.stock) } : {}),
                     };
                     await service.offers.set(business.id, shopId, input, options);

@@ -57,6 +57,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   queries per online player and a full server rejoining after a restart grew with the square of the
   player count. A set that matches the stored group now writes nothing and raises nothing.
 
+- `hmp-business` keeps an administrator's unlimited offer unlimited when a manager edits it. The business
+  screen sent `unlimited: false` for every edit a manager saved, so a new price or label turned the offer
+  into a limited one with an empty shelf, and a manager's price from `offers.setPrices` or the `ui.manage`
+  menu was refused because the service read the flag the offer already had as the manager turning it on.
+  The screen now keeps the flag for a manager, and the service refuses only a manager who turns it on.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added
