@@ -57,6 +57,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   queries per online player and a full server rejoining after a restart grew with the square of the
   player count. A set that matches the stored group now writes nothing and raises nothing.
 
+- `hmp-spawn` takes a destination only from a selector it opened for the player, and once per opening. The
+  selection event was accepted at any time, so a client could land its character on any offered
+  destination in the middle of play. A pick that fails still leaves the selector open, and `Spawn.spawn`
+  and `ui.open` work as before.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

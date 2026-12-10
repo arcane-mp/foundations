@@ -282,10 +282,32 @@ test("automatic spawn releases the faded screen and opens the selector when its 
     }
 });
 
+test("takes a pick only from a selector opened for the player, once, and hands it back when the pick fails", async () => {
+    const { flow, player } = setup({ locations: SCOPED_HOGWARTS });
+    player.location = () => overlandLocation(player);
+    await assert.rejects(flow.select(player, "hogwarts"), (error: Error & { code?: string }) => error.code === "HMP_SPAWN_NOT_OFFERED");
+    assert.strictEqual(player.teleported, undefined);
+
+    await flow.ui.open(player);
+    const picks = await Promise.allSettled([flow.select(player, "hogwarts"), flow.select(player, "hogwarts")]);
+    assert.deepStrictEqual(picks.map((pick) => pick.status), ["fulfilled", "rejected"]);
+    assert.strictEqual(flow.status().pending, 1);
+    await assert.rejects(flow.select(player, "hogwarts"), /No spawn selection is open/);
+
+    const next = setup({ locations: SCOPED_HOGWARTS });
+    next.player.location = () => ({ ...overlandLocation(next.player), areaId: "Gringotts" });
+    await next.flow.ui.open(next.player);
+    await assert.rejects(next.flow.select(next.player, "hogwarts"), /different game area/);
+    next.player.location = () => overlandLocation(next.player);
+    assert.strictEqual(await next.flow.select(next.player, "hogwarts"), 40);
+});
+
 test("a rejected teleport is reported to the client once, and only after its transition", async () => {
     const { flow, player, clientEvents } = setup({ locations: SCOPED_HOGWARTS });
     player.location = () => overlandLocation(player);
     player.teleport = () => 0;
+    await flow.ui.open(player);
+    clientEvents.length = 0;
     const rejected = await flow.select(player, "hogwarts").catch((error: unknown) => error);
     assert.match(String(rejected), /not accepted/);
     assert.strictEqual(spawnModule.clientNotified(rejected), true);
@@ -316,6 +338,7 @@ test("a teleport that never completes times out on a referenced timer and reopen
 
 test("uses streamed teleport completion before releasing the player", async () => {
     const { flow, player, character, metadata, timers, clientEvents, emitted } = setup();
+    await flow.ui.open(player);
     const requestId = await flow.select(player, "hogwarts");
     assert.strictEqual(requestId, 40);
     assert.deepStrictEqual(player.teleported, { x: 366784, y: -461527, z: -82610 });
@@ -389,7 +412,7 @@ test("worldSpawn on a host without World.setSpawn warns and leaves the teleport 
     for (const world of [null, {}]) {
         const { flow, player, warnings } = setup({ worldSpawn: "hogwarts" }, world);
         assert.match(warnings.join("\n"), /needs a HogwartsMP host with World\.setSpawn/);
-        assert.strictEqual(await flow.select(player, "hogwarts"), 40);
+        assert.strictEqual(await flow.spawn(player, "hogwarts"), 40);
         flow.stop();
     }
 });
@@ -405,7 +428,7 @@ test("respawnAtSpawn makes the character's Overland landing where they respawn, 
     player.setSpawn = (spawn) => { spawns.push(spawn); };
     const land = async (key: string, areaId = "Overland") => {
         player.location = () => ({ ...overlandLocation(player), areaId });
-        const requestId = await flow.select(player, key);
+        const requestId = await flow.spawn(player, key);
         assert.strictEqual(await flow.complete(player, requestId, 0, teleportCompletion(requestId, 0, { ...player.position, yaw: 87 })), true);
     };
     await land("hogwarts");
@@ -435,7 +458,7 @@ test("respawnAtSpawn is off by default, and a host without player.setSpawn still
         const spawns: unknown[] = [];
         if (!respawnAtSpawn) player.setSpawn = (spawn) => { spawns.push(spawn); };
         player.location = () => overlandLocation(player);
-        const requestId = await flow.select(player, "hogwarts");
+        const requestId = await flow.spawn(player, "hogwarts");
         assert.strictEqual(await flow.complete(player, requestId, 0, teleportCompletion(requestId, 0, { ...player.position, yaw: 0 })), true);
         assert.deepStrictEqual(spawns, []);
     }

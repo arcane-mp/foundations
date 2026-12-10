@@ -403,8 +403,18 @@ function createSpawnFlow(options: SpawnFlowOptions) {
         return true;
     }
 
+    // A pick is taken once, and only from a selector opened for this player. The offer is claimed before any await
+    // so two quick picks cannot both pass; a pick that fails hands it back, since the client shows the selector again.
     async function select(player: Player, key: unknown): Promise<number> {
-        return spawn(player, String(key || ""));
+        const playerId = idOf(player);
+        const offer = selectorRequests.get(playerId);
+        if (!offer) throw spawnError("HMP_SPAWN_NOT_OFFERED", "No spawn selection is open");
+        selectorRequests.delete(playerId);
+        try { return await spawn(player, String(key || "")); }
+        catch (error) {
+            if (!selectorRequests.has(playerId) && !pendingByPlayer.has(playerId) && core.sessions.get(player)) selectorRequests.set(playerId, offer);
+            throw error;
+        }
     }
 
     // Without a selector nothing else can land the character: the saved location when it fits the live area,

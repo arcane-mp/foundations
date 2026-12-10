@@ -70,6 +70,8 @@ world travel, `playerLocationChanged` supplies the last valid snapshot before lo
 `areaId` is the game's world/map name: the castle grounds use `Overland`, not `Hogwarts`.
 The selector refreshes when location context arrives or changes. While context is unavailable it
 shows a waiting message; if the current area has no destinations it explains that none are configured.
+The server takes a destination only from a selector it opened for that player, and once per opening; a pick
+that fails leaves the selector open for another. `Spawn.spawn` and `ui.open` are unaffected.
 
 ## Spawn points
 

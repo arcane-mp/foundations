@@ -66,6 +66,7 @@ async function spawnPointsFollowConfig() {
     const character = { id: 9, name: "Poppy" };
     core.sessions.get = (candidate) => (candidate === player || candidate === 5 ? { player, character } : null);
     core.characters.active = () => character;
+    await exportsSeen.get("ui").open(player);
     serverHandlers.get("client:hmp-spawn:select")(player, { key: "hogwarts" });
     await new Promise((resolve) => setTimeout(resolve, 10));
     const destination = { x: 366790, y: -461520, z: -82600, yaw: 45 };
@@ -92,6 +93,8 @@ async function rejectedSelectionReportsOnce() {
         const character = { id: 9, name: "Poppy" };
         core.sessions.get = (candidate) => (candidate === player || candidate === 4 ? { player, character } : null);
         core.characters.active = () => character;
+        await exportsSeen.get("ui").open(player);
+        sent.length = 0;
         serverHandlers.get("client:hmp-spawn:select")(player, { key: "hogwarts" });
         await new Promise((resolve) => setTimeout(resolve, 10));
         assert.deepStrictEqual(sent.map((event) => event.name), ["hmp-spawn:transition", "hmp-spawn:failed"]);
