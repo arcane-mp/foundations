@@ -222,6 +222,24 @@ test("usable custom items are consumed only after an accepted server handler", a
     assert.ok(emitted.some((event) => event.name === "hmp:inventory:used"));
 });
 
+test("a character uses one item at a time, so a second pick cannot run an effect again", async () => {
+    const { inventory, registry, player } = setup();
+    let uses = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    registry.register({ name: "tonic", maxStack: 4, consumable: true, resource: "test", use: async () => { uses++; await held; } });
+    await inventory.add(player, "tonic", 1);
+    const picks = Promise.allSettled([inventory.use(player, 1), inventory.use(player, 1)]);
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    const [first, second] = await picks;
+    assert.deepStrictEqual(first, { status: "fulfilled", value: true });
+    assert.strictEqual(second.status === "rejected" && (second.reason as { code?: string }).code, "HMP_INVENTORY_BUSY");
+    assert.strictEqual(uses, 1);
+    assert.strictEqual(await inventory.count(player, "tonic"), 0);
+    await assert.rejects(inventory.use(player, 1), /That slot is empty/);
+});
+
 test("slot moves swap occupied custom slots without touching native rows", async () => {
     const { inventory, registry, player } = setup();
     registry.register({ name: "letter", maxStack: 1, resource: "test" });

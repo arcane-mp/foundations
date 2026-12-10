@@ -238,8 +238,17 @@ function createInventory(options: {
         return true;
     }
 
+    const using = new Set<number>();
+
     async function use(player: Player, target: number | HmpInventoryUseTarget): Promise<boolean> {
         const { character } = characterFor(player);
+        if (using.has(character.id)) throw inventoryError("HMP_INVENTORY_BUSY", "Another item is still being used");
+        using.add(character.id);
+        try { return await useTarget(player, character, target); }
+        finally { using.delete(character.id); }
+    }
+
+    async function useTarget(player: Player, character: Character, target: number | HmpInventoryUseTarget): Promise<boolean> {
         if (target && typeof target === "object" && target.source === "native") {
             const itemId = String(target.itemId || "").trim();
             const definition = registry.fromNative(itemId);

@@ -80,7 +80,10 @@ const usePlayer = {
     inventory: { use: (itemId, _options, done) => { nativeUses.push(itemId); done({ message: "stopped by the test" }, null); } },
 };
 serverHandlers.get("client:hmp-inventory:use")(usePlayer, { source: "native", itemId: "WoundCleaning" });
-serverHandlers.get("client:hmp-inventory:use")(usePlayer, JSON.stringify({ source: "native", itemId: "WoundCleaning" }));
+const usedAsText = new Promise((resolve) => setImmediate(resolve)).then(() => {
+    serverHandlers.get("client:hmp-inventory:use")(usePlayer, JSON.stringify({ source: "native", itemId: "WoundCleaning" }));
+    return new Promise((resolve) => setImmediate(resolve));
+});
 const screenPlayer = { id: 9, sent: [], emit(name) { this.sent.push(name); }, inventory: { list: () => [] } };
 serverHandlers.get("client:hmp-inventory:ready")(screenPlayer);
 const screenRefreshed = exportsSeen.get("ui").open(screenPlayer).then(() => {
@@ -126,7 +129,7 @@ assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "index.html")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "icons", "potion.svg")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Cinzel-Variable.ttf")));
 assert.ok(fs.existsSync(path.resolve(__dirname, "..", "dist", "arcanum", "fonts", "Spectral-Regular.ttf")));
-Promise.all([screenRefreshed, new Promise((resolve) => setImmediate(resolve))]).then(([refreshed]) => {
+Promise.all([screenRefreshed, usedAsText]).then(([refreshed]) => {
     assert.deepStrictEqual(nativeUses, ["WoundCleaning", "WoundCleaning"], "a use payload reaches the item whether the host parsed it or not");
     assert.strictEqual(refreshed, true, "an open screen is sent a new model when the authoritative native rows change");
     console.log("hmp-inventory bundle contract passed");

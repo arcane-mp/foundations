@@ -71,6 +71,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   destination in the middle of play. A pick that fails still leaves the selector open, and `Spawn.spawn`
   and `ui.open` work as before.
 
+- `hmp-inventory` uses one item at a time per character. A use reads the slot, runs the item's handler and
+  only then removes the item, so a second use of the same slot that arrived while the first was still in
+  its handler found the item too and ran the effect again: one item, two effects. A use that arrives
+  while another is running now rejects with `HMP_INVENTORY_BUSY`.
+
 ## [0.13.0] - 2026-12-04
 
 ### Added

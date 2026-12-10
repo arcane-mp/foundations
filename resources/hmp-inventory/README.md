@@ -148,6 +148,7 @@ hmpInventory.items.register({
 ```
 
 The handler runs on the server. A consumable is removed only after the handler and `hmp:inventory:using` listeners accept the use.
+A character uses one item at a time: `use()` rejects with `HMP_INVENTORY_BUSY` while an earlier use is still running.
 
 ## Native items
 
