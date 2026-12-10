@@ -56,7 +56,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   event by resolving every online player again (three and four queries each), so every join cost a few
   queries per online player and a full server rejoining after a restart grew with the square of the
   player count. A set that matches the stored group now writes nothing and raises nothing.
-
+- `hmp-business` runs the actions picked in the business screen. The host hands `onClient` handlers the
+  payload already parsed, and the action handler parsed it again as JSON text, which failed on the object
+  and left no action: every button answered with an error instead of setting an offer, restocking, paying
+  out or managing staff, so a manager who is not an administrator could not run their business at all.
+  The handler now reads an object as it is and still parses a string.
 - `hmp-business` keeps an administrator's unlimited offer unlimited when a manager edits it. The business
   screen sent `unlimited: false` for every edit a manager saved, so a new price or label turned the offer
   into a limited one with an empty shelf, and a manager's price from `offers.setPrices` or the `ui.manage`

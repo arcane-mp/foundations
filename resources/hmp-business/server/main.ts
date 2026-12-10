@@ -45,8 +45,8 @@ Events.onClient("hmp-business:close", (player: Player) => screen.hide(player));
 Events.onClient("hmp-business:refresh", (player: Player) => { if (screenActions.allow(player.id)) screen.refresh(player).catch((error) => player.emit("hmp-business:error", JSON.stringify({ message: messageOf(error) }))); });
 Events.onClient("hmp-business:action", (player: Player, raw: unknown) => {
     if (!screenActions.allow(player.id)) { player.emit("hmp-business:error", JSON.stringify({ message: "Please slow down." })); return; }
-    let payload: unknown = {};
-    try { payload = JSON.parse(String(raw || "{}")) as unknown; } catch (_) {}
+    let payload: unknown = raw;
+    if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch (_) { payload = {}; } }
     screen.perform(player, payload);
 });
 Events.on("resourceStop", (name?: string) => {
