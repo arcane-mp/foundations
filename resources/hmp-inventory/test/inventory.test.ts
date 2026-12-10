@@ -8,7 +8,7 @@ import catalogModule = require("../server/native-catalog");
 import resourceModule = require("../server/resource");
 import configModule = require("../server/config");
 import type { HmpNativeInventoryRow } from "../types";
-import type { Core, Database, InventoryConfig, InventoryContainer, NativeBridge, Player, Repository } from "../server/internal";
+import type { CharacterPayload, Core, Database, InventoryConfig, InventoryContainer, NativeBridge, Player, Repository } from "../server/internal";
 
 const { createItemRegistry } = registryModule;
 const { createInventory } = inventoryModule;
@@ -34,7 +34,7 @@ function catalogOf(definitions: HogwartsMpInventoryCatalogDefinition[]): Hogwart
     };
 }
 
-function setup() {
+function setup(options: { useTimeoutMs?: number } = {}) {
     const stores = new Map<string, InventoryContainer>();
     let nextId = 1;
     const repository: Repository = {
@@ -112,7 +112,7 @@ function setup() {
         gearCapacity: null,
         ui: { url: "fw://resources/hmp-inventory/dist/index.html" },
     };
-    const service = createInventory({ repository, registry, native, core, events, config });
+    const service = createInventory({ repository, registry, native, core, events, config, useTimeoutMs: options.useTimeoutMs });
     const transfers = createTransferService({ repository, registry, core, events, config });
     return { inventory: service.api, service, transfers, repository, registry, native, nativeRows, nativeUses, stores, player, character, core, events, config, emitted, clientEvents };
 }
@@ -238,6 +238,43 @@ test("a character uses one item at a time, so a second pick cannot run an effect
     assert.strictEqual(uses, 1);
     assert.strictEqual(await inventory.count(player, "tonic"), 0);
     await assert.rejects(inventory.use(player, 1), /That slot is empty/);
+});
+
+test("a use that never settles stops holding the character once the timeout passes", async () => {
+    const { inventory, registry, player } = setup({ useTimeoutMs: 20 });
+    const gates: Array<() => void> = [];
+    registry.register({ name: "tonic", maxStack: 4, resource: "test", use: () => new Promise<void>((resolve) => { gates.push(resolve); }) });
+    await inventory.add(player, "tonic", 1);
+    const first = inventory.use(player, 1);
+    await assert.rejects(inventory.use(player, 1), (error) => hasCode(error, "HMP_INVENTORY_BUSY"));
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const second = inventory.use(player, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    gates[0]();
+    assert.strictEqual(await first, true);
+    await assert.rejects(inventory.use(player, 1), (error) => hasCode(error, "HMP_INVENTORY_BUSY"));
+    gates[1]();
+    assert.strictEqual(await second, true);
+});
+
+test("a player who unloads or leaves during a use does not keep the character's lock", async () => {
+    const { service, transfers, repository, registry, native, player, character, core, events, config } = setup({ useTimeoutMs: 1000 });
+    const database = { ready: async () => true, migrate: async () => ({ applied: [] }) } as unknown as Database;
+    const resource = createInventoryResource({
+        database, repository, registry, inventory: service, transfers, native, core, events, config,
+        migrations: [], logger: { info: () => true, warn: () => true, error: () => true }, listPlayers: () => [player],
+    });
+    let hang = true;
+    registry.register({ name: "tonic", maxStack: 4, resource: "test", use: async () => { if (hang) await new Promise<void>(() => {}); } });
+    await service.api.add(player, "tonic", 1);
+    void service.api.use(player, 1);
+    await assert.rejects(service.api.use(player, 1), (error) => hasCode(error, "HMP_INVENTORY_BUSY"));
+    await resource.onCharacterUnloading({ session: { player }, character } as unknown as CharacterPayload);
+    void service.api.use(player, 1);
+    await assert.rejects(service.api.use(player, 1), (error) => hasCode(error, "HMP_INVENTORY_BUSY"));
+    resource.disconnect(player);
+    hang = false;
+    assert.strictEqual(await service.api.use(player, 1), true);
 });
 
 test("slot moves swap occupied custom slots without touching native rows", async () => {

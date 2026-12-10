@@ -139,6 +139,8 @@ export interface InventoryService {
     ensureCharacter(character: Character): Promise<InventoryContainer>;
     enrichNative(row: HmpNativeInventoryRow): unknown;
     characterKey(id: number): string;
+    /** Drops the item use locks this player holds, so a use that never settles does not block the character. */
+    releaseUses(player: Player | null | undefined): void;
 }
 
 export interface InventoryEvents {

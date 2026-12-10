@@ -43,8 +43,9 @@ function createInventory(options: {
     core: Core;
     events: InventoryEvents;
     config: InventoryConfig;
+    useTimeoutMs?: number;
 }): InventoryService {
-    const { repository, registry, native, core, events, config } = options;
+    const { repository, registry, native, core, events, config, useTimeoutMs = 5000 } = options;
     const characterKey = (id: number) => `character:${Number(id)}`;
 
     function characterFor(target: Player | number): { character: Character; player: Player | null } {
@@ -238,14 +239,25 @@ function createInventory(options: {
         return true;
     }
 
-    const using = new Set<number>();
+    // A use holds its character until it settles, the timeout passes, or the player unloads or leaves; a use that
+    // settles after its lock was dropped leaves a newer lock alone.
+    const using = new Map<number, { playerId: number }>();
 
     async function use(player: Player, target: number | HmpInventoryUseTarget): Promise<boolean> {
         const { character } = characterFor(player);
-        if (using.has(character.id)) throw inventoryError("HMP_INVENTORY_BUSY", "Another item is still being used");
-        using.add(character.id);
+        const id = Number(character.id);
+        if (using.has(id)) throw inventoryError("HMP_INVENTORY_BUSY", "Another item is still being used");
+        const lock = { playerId: player.id };
+        using.set(id, lock);
+        const drop = () => { if (using.get(id) === lock) using.delete(id); };
+        const timer = setTimeout(drop, useTimeoutMs);
         try { return await useTarget(player, character, target); }
-        finally { using.delete(character.id); }
+        finally { clearTimeout(timer); drop(); }
+    }
+
+    function releaseUses(player: Player | null | undefined): void {
+        if (!player) return;
+        for (const [id, lock] of using) if (lock.playerId === player.id) using.delete(id);
     }
 
     async function useTarget(player: Player, character: Character, target: number | HmpInventoryUseTarget): Promise<boolean> {
@@ -300,7 +312,7 @@ function createInventory(options: {
         move,
         use,
     });
-    return { api, ensureCharacter, enrichNative, characterKey };
+    return { api, ensureCharacter, enrichNative, characterKey, releaseUses };
 }
 
 export = { createInventory, stableJson };

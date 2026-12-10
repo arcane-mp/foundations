@@ -70,11 +70,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   selection event was accepted at any time, so a client could land its character on any offered
   destination in the middle of play. A pick that fails still leaves the selector open, and `Spawn.spawn`
   and `ui.open` work as before.
-
 - `hmp-inventory` uses one item at a time per character. A use reads the slot, runs the item's handler and
   only then removes the item, so a second use of the same slot that arrived while the first was still in
   its handler found the item too and ran the effect again: one item, two effects. A use that arrives
-  while another is running now rejects with `HMP_INVENTORY_BUSY`.
+  while another is running now rejects with `HMP_INVENTORY_BUSY`. The hold ends when the use settles,
+  after 5 seconds, or when the character unloads or the player leaves, so a native use the host never
+  answers or a handler that never resolves cannot block the character's items until a restart.
 
 ## [0.13.0] - 2026-12-04
 

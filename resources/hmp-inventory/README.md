@@ -148,7 +148,7 @@ hmpInventory.items.register({
 ```
 
 The handler runs on the server. A consumable is removed only after the handler and `hmp:inventory:using` listeners accept the use.
-A character uses one item at a time: `use()` rejects with `HMP_INVENTORY_BUSY` while an earlier use is still running.
+A character uses one item at a time: `use()` rejects with `HMP_INVENTORY_BUSY` while an earlier use is still running. The hold ends when that use settles, after 5 seconds, or when the character unloads or the player leaves, whichever comes first, so a use that never settles does not block the character.
 
 ## Native items
 

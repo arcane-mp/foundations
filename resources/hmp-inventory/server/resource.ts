@@ -123,6 +123,7 @@ function createInventoryResource(options: InventoryResourceOptions) {
     }
 
     async function onCharacterUnloading(payload: CharacterPayload): Promise<void> {
+        inventory.releaseUses(payload.session.player);
         await native.save(payload.session.player, payload.character);
         open.delete(payload.session.player.id);
         payload.session.player.emit("hmp-inventory:close", "{}");
@@ -132,6 +133,7 @@ function createInventoryResource(options: InventoryResourceOptions) {
     function disconnect(player?: Player | null): void {
         clients.delete(player?.id);
         open.delete(player?.id);
+        inventory.releaseUses(player);
         native.detach(player);
     }
 
