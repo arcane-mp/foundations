@@ -604,9 +604,9 @@ function createBusinessService(dependencies: BusinessDependencies): BusinessServ
         const { actorCharacterId: actor, trusted } = await authorize(record, options);
         const { offer, stock } = normalizeOffer(record.business.id, shop.id, raw, boundsFor(record.business.currency));
         if (!inventory.items.get(offer.item)) throw businessError("HMP_BUSINESS_ITEM", `Item '${offer.item}' does not exist.`);
-        if (offer.unlimited && !trusted) throw businessError("HMP_BUSINESS_ADMIN", "Only an administrator can offer unlimited stock.");
-        if (offer.sellPrice !== undefined && !trusted) throw businessError("HMP_BUSINESS_BUYBACK", "Buyback prices derive from the item's reference value; set a buyback ratio instead.");
         const before = record.offers.get(offerKey(shop.id, offer.id)) || null;
+        if (offer.unlimited && !before?.unlimited && !trusted) throw businessError("HMP_BUSINESS_ADMIN", "Only an administrator can offer unlimited stock.");
+        if (offer.sellPrice !== undefined && !trusted) throw businessError("HMP_BUSINESS_BUYBACK", "Buyback prices derive from the item's reference value; set a buyback ratio instead.");
         if (offer.buybackRatio !== null && offer.buybackRatio !== (before?.buybackRatio ?? null)) {
             if (!buybacks.enabled && !trusted) throw businessError("HMP_BUSINESS_BUYBACK", "Buybacks are disabled on this server.");
             if (offer.buybackRatio > buybacks.maxRatio) throw businessError("HMP_BUSINESS_BUYBACK", `The buyback ratio may not exceed ${buybacks.maxRatio}.`);
