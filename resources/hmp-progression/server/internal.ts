@@ -52,6 +52,13 @@ export interface TalentMutation {
     reason: string;
 }
 
+/** One row of the game's misc save data, as playerSaveDataWritten reports it and player.setSaveData writes it. */
+export interface GameSaveRow {
+    owner: string;
+    name: string;
+    value: string;
+}
+
 export interface ProgressionRepository {
     migrate(migrations: HmpMySQLMigration[]): Promise<unknown>;
     profile(characterId: number, tx?: HmpMySQLTransaction, lock?: boolean): Promise<HmpProgressionProfile>;
@@ -73,6 +80,14 @@ export interface ProgressionRepository {
     dimFlooFlames(characterId: number, ids: string[]): Promise<number>;
     fieldGuide(characterId: number): Promise<string | null>;
     saveFieldGuide(characterId: number, snapshotJson: string): Promise<void>;
+    /** A character's kept game save rows, at most `limit`. */
+    saveRows(characterId: number, limit: number): Promise<GameSaveRow[]>;
+    /** Keeps a row, replacing its value; false when it is new and the character already keeps `limit` rows. */
+    writeSaveRow(characterId: number, row: GameSaveRow, limit: number): Promise<boolean>;
+    /** A character's kept completed beacons, at most `limit`. */
+    beacons(characterId: number, limit: number): Promise<string[]>;
+    /** Keeps a completed beacon; false when it is new and the character already keeps `limit` beacons. */
+    completeBeacon(characterId: number, name: string, limit: number): Promise<boolean>;
 }
 
 export interface ProgressionDependencies {

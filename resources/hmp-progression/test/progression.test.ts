@@ -58,6 +58,10 @@ const repository: ProgressionRepository = {
     dimFlooFlames: async () => 0,
     fieldGuide: async () => null,
     saveFieldGuide: async () => {},
+    saveRows: async () => [],
+    writeSaveRow: async () => true,
+    beacons: async () => [],
+    completeBeacon: async () => true,
 };
 
 const emitted: Array<{ name: string; args: unknown[] }> = [];

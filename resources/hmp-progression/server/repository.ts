@@ -1,6 +1,6 @@
 import type { HmpMySQLMigration, HmpMySQLTransaction } from "../../hmp-mysql/types";
 import type { HmpManagedTalent, HmpProgressionProfile, HmpProgressionRewardTransaction } from "../types";
-import type { Database, ProgressionRepository, RewardDraft, TalentMutation } from "./internal";
+import type { Database, GameSaveRow, ProgressionRepository, RewardDraft, TalentMutation } from "./internal";
 
 interface ProfileRow {
     character_id: number | string; experience_points: number | string; native_level: number | string;
@@ -204,11 +204,57 @@ function createRepository(database: Database): ProgressionRepository {
         );
     }
 
+    async function saveRows(characterId: number, limit: number): Promise<GameSaveRow[]> {
+        const rows = await database.query<Array<{ owner_name: string; row_name: string; row_value: string }>>(
+            `SELECT owner_name, row_name, row_value FROM hmp_progression_save_rows WHERE character_id = ? ORDER BY owner_name, row_name LIMIT ${limit}`,
+            [characterId],
+        );
+        return rows.map((row) => ({ owner: row.owner_name, name: row.row_name, value: row.row_value }));
+    }
+    async function writeSaveRow(characterId: number, row: GameSaveRow, limit: number): Promise<boolean> {
+        return database.transaction(async (tx) => {
+            // The profile lock serialises a character's writes, so the cap holds.
+            await profile(characterId, tx, true);
+            const existing = await tx.single<{ row_value: string }>(
+                "SELECT row_value FROM hmp_progression_save_rows WHERE character_id = ? AND owner_name = ? AND row_name = ?",
+                [characterId, row.owner, row.name],
+            );
+            if (existing) {
+                if (existing.row_value !== row.value) {
+                    await tx.update("UPDATE hmp_progression_save_rows SET row_value = ? WHERE character_id = ? AND owner_name = ? AND row_name = ?", [row.value, characterId, row.owner, row.name]);
+                }
+                return true;
+            }
+            const count = await tx.single<{ total: number | string }>("SELECT COUNT(*) AS total FROM hmp_progression_save_rows WHERE character_id = ?", [characterId]);
+            if (Number(count?.total || 0) >= limit) return false;
+            await tx.update("INSERT INTO hmp_progression_save_rows (character_id, owner_name, row_name, row_value) VALUES (?, ?, ?, ?)", [characterId, row.owner, row.name, row.value]);
+            return true;
+        });
+    }
+    async function beacons(characterId: number, limit: number): Promise<string[]> {
+        const rows = await database.query<Array<{ beacon_name: string }>>(
+            `SELECT beacon_name FROM hmp_progression_beacons WHERE character_id = ? ORDER BY beacon_name LIMIT ${limit}`,
+            [characterId],
+        );
+        return rows.map((row) => row.beacon_name);
+    }
+    async function completeBeacon(characterId: number, name: string, limit: number): Promise<boolean> {
+        return database.transaction(async (tx) => {
+            await profile(characterId, tx, true);
+            if (await tx.single("SELECT beacon_name FROM hmp_progression_beacons WHERE character_id = ? AND beacon_name = ?", [characterId, name])) return true;
+            const count = await tx.single<{ total: number | string }>("SELECT COUNT(*) AS total FROM hmp_progression_beacons WHERE character_id = ?", [characterId]);
+            if (Number(count?.total || 0) >= limit) return false;
+            await tx.update("INSERT INTO hmp_progression_beacons (character_id, beacon_name) VALUES (?, ?)", [characterId, name]);
+            return true;
+        });
+    }
+
     return Object.freeze({
         migrate: (migrations: HmpMySQLMigration[]) => database.migrate("hmp-progression", migrations),
         profile, reward, beginReward, applyReward, failReward, rewardHistory, pendingRewards, acknowledge,
         talents, talent, mutateTalent, purchaseTalent, resetTalents, setTalentPoints,
         flooFlames, lightFlooFlames, dimFlooFlames, fieldGuide, saveFieldGuide,
+        saveRows, writeSaveRow, beacons, completeBeacon,
     });
 }
 

@@ -83,6 +83,29 @@ const migrations = [
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
         ],
     },
+    {
+        version: 4,
+        name: "create the per-character game save rows and completed beacons",
+        statements: [
+            `CREATE TABLE IF NOT EXISTS hmp_progression_save_rows (
+                character_id BIGINT UNSIGNED NOT NULL,
+                owner_name VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                row_name VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                row_value VARCHAR(255) NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (character_id, owner_name, row_name),
+                CONSTRAINT fk_hmp_progression_save_row_character FOREIGN KEY (character_id) REFERENCES hmp_characters (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+            `CREATE TABLE IF NOT EXISTS hmp_progression_beacons (
+                character_id BIGINT UNSIGNED NOT NULL,
+                beacon_name VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (character_id, beacon_name),
+                CONSTRAINT fk_hmp_progression_beacon_character FOREIGN KEY (character_id) REFERENCES hmp_characters (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+        ],
+    },
 ];
 
 export = { migrations };
