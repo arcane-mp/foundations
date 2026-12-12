@@ -121,8 +121,9 @@ if (config.enableCommands) Events.on("chatCommand", (player: HmpDoorPlayer, _mes
                 return;
             }
             if (typeof Gates === "undefined") { reply("gateset needs a HogwartsMP host with the server Gates builtin."); return; }
-            Gates.set(selector, GATE_AXES[verb]);
+            // A shared door's own hold goes first, so a staff hold under another case or the actor name is not let go.
             doors.forgetShared(selector);
+            Gates.set(selector, GATE_AXES[verb]);
             const held = Gates.get(selector);
             reply(held ? `held for everyone: ${describeGate(held)}` : `'${selector}' released`);
             return;

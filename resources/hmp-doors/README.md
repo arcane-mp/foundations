@@ -207,9 +207,13 @@ at most one per account every 10 seconds and 16 per account, a report confirming
 included. It is refused for a gate any `deny` or
 `lock` rule covers, for any player: one naming its actor or path name, or a `"gates": "*"` rule whose `kind`
 takes in `arithmancyDoor` or that has none. It is refused too for a gate already held locked, open or closed
-under its path or actor name, so a staff lock or close always wins. A `gateset` on a shared door hands it to
-staff, and a stop lets go only of the open holds still exactly as they were shared. Names and paths are compared
-in any case for all of this. Each shared door is logged with its solver and account.
+under its path or actor name. The host cannot close an Arithmancy door, and holds any gate but a portcullis
+"locked" as closed, so a `closed` or `locked` hold on one has no visible effect: it only keeps the door from being
+shared. A `gateset` on a shared door ends the share. Under the share's own path the staff hold replaces it; under
+the actor name or the path in another case, `hmp-doors` lets go of the share's open hold first, so after the
+door's next stream-in only those who solved it themselves see it open. A stop lets go only of the open holds
+still exactly as they were shared. Names and paths are compared in any case for all of this. Each shared door is
+logged with its solver and account.
 
 The server has no list of the world's gates to check a path against, so a made-up path that matches the name
 is held like a real one. At most 64 shares are held at once. When the table is full, a new share takes the

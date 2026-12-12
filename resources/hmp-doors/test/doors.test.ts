@@ -339,6 +339,15 @@ async function run(): Promise<void> {
     solveHost.set(`${AREA}BP_Arithmancy_Door_9`, { locked: true });
     restaffed.stop();
     assert.strictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_9`)?.open, true, "a stop leaves a gate changed since it was shared alone");
+    // A staff hold under the actor name or the path in another case lets go of the share's own hold first.
+    const renamed = solving("session", solveHost);
+    assert.strictEqual(solve(renamed, `${AREA}BP_Arithmancy_Door_10`), true);
+    assert.strictEqual(solve(renamed, `${AREA}BP_Arithmancy_Door_11`), true);
+    renamed.forgetShared("bp_arithmancy_door_10");
+    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_10`), false, "an actor-name hold lets go of the shared path's hold");
+    renamed.forgetShared(`${AREA}BP_ARITHMANCY_DOOR_11`);
+    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_11`), false, "so does the path in another case");
+    renamed.stop();
     solveHeld.clear();
 
     // A deny or lock rule covering the gate for anyone, by name, path, or a "*" rule taking in its kind, keeps it shut.

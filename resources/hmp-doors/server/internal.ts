@@ -77,7 +77,7 @@ export interface DoorService<P extends HmpDoorPlayer> extends HmpDoorsServer<P> 
     unlockRequested(player: P, door: DoorUnlockRequest): Promise<boolean>;
     /** Holds a solved Arithmancy door open for everyone when `arithmancy.share` allows it; true once held. */
     gateSolved(player: P, gate: GateSolve): boolean;
-    /** Drops a shared door a staff hold on `selector` took over, so a stop leaves that hold alone. */
+    /** Drops a shared door a staff hold on `selector` takes over, letting go of its hold unless `selector` is its path. */
     forgetShared(selector: string): void;
     stop(): void;
 }

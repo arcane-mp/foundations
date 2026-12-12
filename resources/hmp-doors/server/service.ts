@@ -148,8 +148,8 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     }
 
     // The solver's game reports the solve, and the server never sees a gate, so a claim is held to a rate and caps,
-    // and to a path whose actor is an Arithmancy door. It never overrides a gate a deny or lock rule covers or anything
-    // held on it: a staff lock or close always wins.
+    // and to a path whose actor is an Arithmancy door. It is never shared past a deny or lock rule covering the gate or
+    // anything held on it.
     function gateSolved(player: P, gate: GateSolve): boolean {
         const native = dependencies.gates;
         if (stopped || config.arithmancy.share === "off" || !native) return false;
@@ -196,10 +196,15 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
             : Array.isArray(rule.gates) && rule.gates.some((entry) => [name, path].includes(entry.toLowerCase()))));
     }
 
-    // A staff hold on a shared door's path or actor name takes it over, so a stop leaves it alone.
+    // A staff hold on a shared door's path or actor name takes it over. One under the share's own path replaces its hold,
+    // so a stop leaves it alone; under any other selector the share's hold is let go first, or it would stay behind.
     function forgetShared(selector: string): void {
         const wanted = String(selector).toLowerCase();
-        for (const key of [...sharedGates.keys()]) if (key === wanted || actorName(key) === wanted) sharedGates.delete(key);
+        for (const [key, share] of [...sharedGates]) {
+            if (key !== wanted && actorName(key) !== wanted) continue;
+            if (share.path !== selector) releaseShare(share.path);
+            sharedGates.delete(key);
+        }
     }
 
     // The server cannot tell a real door's path from a made-up one, so a full table drops its oldest share only one
