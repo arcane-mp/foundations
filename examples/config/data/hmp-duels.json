@@ -6,6 +6,7 @@
   "koHp": 1,
   "cosmeticGear": false,
   "dodge": true,
+  "resetCooldowns": true,
   "clash": {
     "enabled": true,
     "command": "clash",

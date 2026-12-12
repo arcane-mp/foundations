@@ -35,6 +35,13 @@ takes it as `hmp-duels`'s own hold, so holds other resources take are left alone
 ends each player can dodge again. This needs HogwartsMP `1.11` or newer for `LocalPlayer.setDodgeEnabled`;
 on an older host duelists can still dodge, and each client logs one warning.
 
+`resetCooldowns` (default `true`) ends both duelists' spell cooldowns as the fight starts, after the
+countdown, so a spell cast before it carries no cooldown into the fight. It ends, on each duelist's own
+client, the cooldowns of every spell on their saved loadouts and any `hmp-spells` cooldown set on their
+character, through `hmp-spells`'s `clearCooldowns`. This needs ArcaneMP `1.18` or newer for
+`player.setSpellCooldown`, and a running `hmp-spells`, which `hmp-duels` does not require; without either,
+cooldowns run on into the fight as before. `false` leaves them alone.
+
 Commands (a player id takes a `#`, as in `/duel #5`):
 
 ```text

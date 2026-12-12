@@ -21,6 +21,8 @@ interface Dependencies<P extends HmpDuelPlayer> {
     /** What a player's worn gear is worth (player.gearStatMultiplier, gearTraits); null on a host without gear rules. */
     gearRules?(playerId: number): GearRules | null;
     setGearRules?(playerId: number, rules: GearRules): void;
+    /** Ends a duelist's spell cooldowns as the fight starts, so both start with every spell ready. */
+    resetCooldowns?(playerId: number): void;
     /** Duelists may dodge; false holds both duelists' dodge off until the duel ends. */
     dodge?: boolean;
     emit(player: P, event: string, payload: Record<string, unknown>): void;
@@ -201,6 +203,8 @@ function createDuelService<P extends HmpDuelPlayer>(dependencies: Dependencies<P
             if (!current || active.get(left.playerId)?.opponentId !== right.playerId) return;
             fightStarts.set(session.id, now());
             live.add(pairKey(left.playerId, right.playerId));
+            // A spell cast before or during the countdown carries no cooldown into the fight.
+            dependencies.resetCooldowns?.(left.playerId); dependencies.resetCooldowns?.(right.playerId);
             dependencies.pair(left.playerId, right.playerId, DUEL);
             emitTo(left.playerId, "hmp-duels:start", { opponentId: right.playerId, opponentName: right.nickname });
             emitTo(right.playerId, "hmp-duels:start", { opponentId: left.playerId, opponentName: left.nickname });

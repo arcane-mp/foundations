@@ -9,6 +9,7 @@ import type { HmpActivities } from "../../hmp-activities/types";
 import type { HmpCore } from "../../hmp-core/types";
 import type { HmpLibServer } from "../../hmp-lib/types";
 import type { HmpPvp } from "../../hmp-pvp/types";
+import type { HmpSpellsServer } from "../../hmp-spells/types";
 import type { HmpUiServer } from "../../hmp-ui/types";
 import type { HmpDuelClashEvent, HmpDuelMatchRecord, HmpDuelPlayer, HmpDuelRatedEvent, HmpDuelStanding } from "../types";
 import type { MatchDraft, RecordedDuel } from "./internal";
@@ -25,7 +26,7 @@ const activities = Imports.get<HmpActivities<HmpDuelPlayer>>("hmp-activities");
 const pvp = Imports.get<HmpPvp>("hmp-pvp");
 const ui = Imports.get<HmpUiServer<HmpDuelPlayer>>("hmp-ui");
 const logger = Hmp.logger.create("hmp-duels");
-const loaded = Hmp.config.load<{ command: string; enableCommands: boolean; countdownSeconds: number; invitationTtlSeconds: number; koHp: number; cosmeticGear: boolean; dodge: boolean; ranking?: unknown } & Record<string, unknown>>(process.env.HMP_DUELS_CONFIG || "data/hmp-duels.json", { defaults: { command: "duel", enableCommands: true, countdownSeconds: 3, invitationTtlSeconds: 30, koHp: 1, cosmeticGear: false, dodge: true } });
+const loaded = Hmp.config.load<{ command: string; enableCommands: boolean; countdownSeconds: number; invitationTtlSeconds: number; koHp: number; cosmeticGear: boolean; dodge: boolean; resetCooldowns: boolean; ranking?: unknown } & Record<string, unknown>>(process.env.HMP_DUELS_CONFIG || "data/hmp-duels.json", { defaults: { command: "duel", enableCommands: true, countdownSeconds: 3, invitationTtlSeconds: 30, koHp: 1, cosmeticGear: false, dodge: true, resetCooldowns: true } });
 const command = String(loaded.command || "duel").trim().toLowerCase();
 const countdownSeconds = Math.max(1, Math.min(10, Math.floor(Number(loaded.countdownSeconds) || 3)));
 const invitationTtlSeconds = Math.max(10, Math.min(300, Math.floor(Number(loaded.invitationTtlSeconds) || 30)));
@@ -37,6 +38,11 @@ const ranking = createRanking({ repository: rankingSettings.enabled ? createRepo
 const rankingQueries = Hmp.rateLimit.create<number>({ limit: 5, windowMs: 5000 });
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const signed = (value: number): string => value >= 0 ? `+${value}` : String(value);
+
+// hmp-spells is optional here, and may start after hmp-duels: it is looked up as a fight starts.
+function spellsOf(): HmpSpellsServer<HmpDuelPlayer> | null {
+    try { return Imports.get<HmpSpellsServer<HmpDuelPlayer>>("hmp-spells"); } catch { return null; }
+}
 
 function characterOf(id: number): { id: number; name: string; accountId?: number } | null {
     try {
@@ -91,6 +97,14 @@ const duels = createDuelService({
         const player = PlayerManager.getById(id);
         try { player?.setGearStatMultiplier?.(rules.multiplier); player?.setGearTraits?.(rules.traits); }
         catch (_) { /* left mid-duel */ }
+    },
+    // The game's cooldowns are the client's (player.setSpellCooldown, ArcaneMP 1.18); hmp-spells knows which spells
+    // a duelist can have cooling down. Without it, or on an older host, cooldowns run on as before.
+    resetCooldowns: loaded.resetCooldowns === false ? undefined : (id) => {
+        const player = PlayerManager.getById(id);
+        const spells = spellsOf();
+        if (!player || typeof player.setSpellCooldown !== "function" || typeof spells?.clearCooldowns !== "function") return;
+        spells.clearCooldowns(player).catch((error) => logger.warn(`Could not reset spell cooldowns for #${id}: ${messageOf(error)}`));
     },
     // Each duelist's client holds its own dodge, through LocalPlayer.setDodgeEnabled.
     dodge: loaded.dodge !== false,

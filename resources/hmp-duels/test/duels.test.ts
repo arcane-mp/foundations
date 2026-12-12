@@ -130,10 +130,12 @@ async function dodgeRule(): Promise<void> {
     const pvp = createPvpService({ defaultDecision: "deny", initialLethalMode: false, install: () => undefined, clearPolicy: () => undefined, vitals: () => null, applyMode: () => undefined });
     const timers: Array<() => void> = [];
     const dodges: Array<[number, unknown]> = [];
+    const resets: number[] = [];
     const duels = createDuelService<Player>({
         activities, pvp, player: (id) => players.find((entry) => entry.id === id) || null,
         pair: () => true, setRecovery() {},
         dodge: false,
+        resetCooldowns: (id) => resets.push(id),
         emit: (player, event, payload) => { if (event === "hmp-duels:dodge") dodges.push([player.id, payload.enabled]); }, notify() {},
         countdownSeconds: 3, invitationTtlSeconds: 30, koHp: 1,
         setTimer: ((handler: () => void) => { timers.push(handler); return {} as NodeJS.Timeout; }), clearTimer() {},
@@ -144,7 +146,9 @@ async function dodgeRule(): Promise<void> {
     await duels.challenge(players[0], players[1]);
     await duels.accept(players[1]);
     assert.deepStrictEqual(dodges, [[1, false], [2, false]]);
+    assert.deepStrictEqual(resets, [], "cooldowns run on through the countdown");
     timers.pop()!();
+    assert.deepStrictEqual(resets, [1, 2], "both duelists start the fight with every spell ready");
     await duels.defeated(players[1], players[0]);
     assert.deepStrictEqual(dodges.slice(2), [[1, true], [2, true]]);
 
@@ -153,6 +157,7 @@ async function dodgeRule(): Promise<void> {
     await duels.challenge(players[0], players[1]);
     await duels.decline(players[1]);
     assert.deepStrictEqual(dodges, []);
+    assert.deepStrictEqual(resets, [1, 2], "a declined challenge resets nothing");
 
     // A duelist who leaves takes their client's hold with them; the one still here gets dodge back.
     await duel();
