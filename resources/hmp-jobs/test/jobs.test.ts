@@ -124,7 +124,15 @@ function setup() {
             },
         },
         transactions: {
+            async get(reference: string) { return transactions.find((entry) => entry.reference === reference) || null; },
             async transfer(from: HmpBankAccount, to: HmpBankAccount, amount: number, options: { reference: string; resource: string; memo: string; metadata: Record<string, unknown> }) {
+                const used = transactions.find((entry) => entry.reference === options.reference);
+                if (used?.status === "completed") return used;
+                if (used) throw Object.assign(new Error(`Transaction reference '${options.reference}' has already been used.`), { code: "HMP_BANK_REFERENCE" });
+                if (from.balance < amount) {
+                    transactions.push({ id: nextTransaction++, reference: options.reference, type: "transfer", actorCharacterId: null, fromAccountId: from.id, toAccountId: to.id, currency: "galleons", amount, memo: options.memo, metadata: options.metadata, resource: options.resource, status: "failed", error: "bank account has insufficient funds", createdAt: new Date(clock), appliedAt: null, completedAt: null });
+                    throw Object.assign(new Error("bank account has insufficient funds"), { code: "HMP_BANK_FUNDS" });
+                }
                 from.balance -= amount; to.balance += amount;
                 const transaction: HmpBankTransaction = { id: nextTransaction++, reference: options.reference, type: "transfer", actorCharacterId: null, fromAccountId: from.id, toAccountId: to.id, currency: "galleons", amount, memo: options.memo, metadata: options.metadata, resource: options.resource, status: "completed", error: "", createdAt: new Date(clock), appliedAt: new Date(clock), completedAt: new Date(clock) };
                 transactions.push(transaction); return transaction;
@@ -228,6 +236,30 @@ test("pays funded salaries only when due and on duty", async () => {
     assert.strictEqual(state.accounts.get("personal:12")?.balance, 25);
     assert.ok(state.audit.some((entry) => entry.action === "paid"));
     assert.strictEqual((await state.service.payroll.run("professor")).length, 0);
+});
+
+test("pays a salary once the employer has the funds again after a failed payroll", async () => {
+    const state = setup();
+    await state.service.start();
+    state.service.jobs.register(definition());
+    await state.service.employment.hire(state.player, "professor", 5, { resource: "test" });
+    await state.service.duty.set(state.player, "professor", true);
+    state.accounts.get("organization:hogwarts")!.balance = 10;
+    state.advance(60_000);
+    assert.strictEqual((await state.service.payroll.run("professor")).length, 0, "an employer short of funds pays nothing");
+    state.advance(60_000);
+    assert.strictEqual((await state.service.payroll.run("professor")).length, 0, "and still nothing while it stays short");
+    state.accounts.get("organization:hogwarts")!.balance = 500;
+    state.advance(60_000);
+    const paid = await state.service.payroll.run("professor");
+    assert.strictEqual(paid.length, 1, "the salary is paid once the account is topped up");
+    assert.strictEqual(state.accounts.get("personal:12")?.balance, 25);
+    assert.strictEqual(state.transactions.filter((entry) => entry.status === "completed").length, 1);
+    assert.match(paid[0].transaction.reference, /:r2$/);
+    state.advance(60_000);
+    const next = await state.service.payroll.run("professor");
+    assert.strictEqual(next.length, 1, "the next period is paid on its own reference");
+    assert.doesNotMatch(next[0].transaction.reference, /:r\d+$/);
 });
 
 test("caps hiring, grade changes and dismissal below the actor's own grade", async () => {

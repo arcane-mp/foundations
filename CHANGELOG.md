@@ -37,6 +37,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` pays a salary again once an employer short of Galleons is topped up. The scheduler builds one
+  bank reference per pay period, and `hmp-banking` keeps a reference whose transfer failed as failed and
+  refuses it from then on, so every later run of that period failed with "already been used" and the
+  employee was never paid again. A period whose transfer failed now moves on to a new attempt reference
+  (`:r1`, `:r2`, ...); a completed one still replays, so nobody is paid twice.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

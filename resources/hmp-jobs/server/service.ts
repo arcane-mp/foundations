@@ -44,6 +44,7 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
     const dutyByPlayer = new Map<number, HmpDutyState>();
     const openMenus = new Set<number>();
     const activePayments = new Set<string>();
+    const payrollAttempts = new Map<string, number>();
     let state: "starting" | "ready" | "degraded" | "stopped" = "starting";
     let lastError = "";
     let startPromise: Promise<void> | null = null;
@@ -392,6 +393,18 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         } finally { activePayments.delete(key); }
     }
 
+    async function payrollReference(base: string): Promise<string> {
+        if (typeof banking.transactions.get !== "function") return base;
+        for (let attempt = payrollAttempts.get(base) ?? 0; ; attempt++) {
+            const reference = attempt ? `${base}:r${attempt.toString(36)}` : base;
+            const previous = await banking.transactions.get(reference);
+            if (!previous || (previous.status !== "failed" && previous.status !== "compensated")) {
+                payrollAttempts.set(base, attempt);
+                return reference;
+            }
+        }
+    }
+
     async function runPayroll(rawJobId?: string): Promise<HmpJobPayrollResult[]> {
         if (payrollRunning) return [];
         payrollRunning = true;
@@ -406,8 +419,11 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
                     const last = Number.isFinite(parsedLast) ? parsedLast : 0;
                     if (last + job.payroll.intervalMs > now()) continue;
                     if (job.payroll.requireDuty && ![...dutyByPlayer.values()].some((entry) => entry.characterId === employment.characterId && entry.jobId === job.id)) continue;
-                    try { results.push(await pay(employment.characterId, job.id, { reference: `jobpay:${job.id}:${employment.characterId}:${Math.floor((last + job.payroll.intervalMs) / 1000).toString(36)}` })); }
-                    catch (error) { logger.warn(`[hmp-jobs] could not pay ${employment.characterName} for ${job.id}: ${messageOf(error)}`); }
+                    const base = `jobpay:${job.id}:${employment.characterId}:${Math.floor((last + job.payroll.intervalMs) / 1000).toString(36)}`;
+                    try {
+                        results.push(await pay(employment.characterId, job.id, { reference: await payrollReference(base) }));
+                        payrollAttempts.delete(base);
+                    } catch (error) { logger.warn(`[hmp-jobs] could not pay ${employment.characterName} for ${job.id}: ${messageOf(error)}`); }
                 }
             }
             return results;
