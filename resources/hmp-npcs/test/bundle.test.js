@@ -56,6 +56,11 @@ handlers.get("playerDamaged")(undefined, 12, 10, "Wolf");
 handlers.get("playerDamaged")({ id: 4 }, null, null, null);
 handlers.get("npcSpellHit")(null, null, null, null);
 assert.deepStrictEqual(emitted.slice(2).map((event) => [event.name, event.payload.npc.id, event.payload.playerId]), [["hmp:npcs:playerKilled", 10, 4], ["hmp:npcs:playerDamaged", 10, 4]]);
+// A location change or a disconnect with no NPC awaiting its owner's map, or from a host that leaves the player out, is a no-op.
+handlers.get("playerLocationChanged")({ id: 4 }, { areaId: "Dungeon_Crypt" }, null);
+handlers.get("playerLocationChanged")(undefined);
+handlers.get("playerDisconnect")({ id: 4 });
+handlers.get("playerDisconnect")(null);
 handlers.get("npcDied")(10);
 assert.strictEqual(exportsMap.get("status")().managed, 0);
 const ghoul = exportsMap.get("spawn")({ resource: "smoke", enemyId: GHOUL, position: { x: 0, y: 0, z: 0 } });

@@ -48,6 +48,9 @@ Events.on("npcMoveEnded", (npc: { id: number }, reason: HmpNpcMoveEndReason) => 
 Events.on("npcSpellHit", (casterId: number, npcId: number, spell: string, damage: number) => service.spellHit(Number(casterId), npcId, spell, damage));
 Events.on("playerDamaged", (player: { id: number }, amount: number, npcId: number) => service.playerDamaged(Number(player?.id), amount, npcId));
 Events.on("playerDied", (player: { id: number }, killerNpcId?: number | null) => service.playerDied(Number(player?.id), killerNpcId));
+// The map of an NPC spawned while its owner loaded a world: learnt when the owner's location is known again.
+Events.on("playerLocationChanged", (player: { id: number }) => service.located(Number(player?.id)));
+Events.on("playerDisconnect", (player: { id: number }) => service.playerLeft(Number(player?.id)));
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === RESOURCE) service.stop();
     else service.clear(name);

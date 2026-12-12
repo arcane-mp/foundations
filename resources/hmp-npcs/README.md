@@ -179,7 +179,9 @@ world and map and within 150 m of each other. The NPC's world is the host's read
 `setVirtualWorld` last gave it, else 0. The host reports no NPC map, so `hmp-npcs` keeps one: Overland
 for an NPC spawned without an `ownerId` (where `NPC.create` puts it), its `ownerId`'s `location().areaId`
 for one spawned with it, then the `map` `setVirtualWorld` gives it (`""` is Overland). An owner who was
-loading a world at spawn has no map yet; theirs is read again on each claim until it is known, and kept.
+loading a world at spawn has no map yet. Theirs is taken when it becomes known (their next
+`playerLocationChanged`, else a claim), only within 60 seconds of the spawn, while they stay connected
+and in the world they spawned it in; otherwise the NPC's map stays unknown.
 A map known on one side must match the other's, which must be known too, so a player in a world load
 claims nothing against a known map. A claim that cannot be checked is dropped. Each player may make 20 `spellHit` and 20 `playerDamaged` claims a second and
 3 `playerKilled` claims in 10 seconds; the rest are dropped. A relayed claim says what could have

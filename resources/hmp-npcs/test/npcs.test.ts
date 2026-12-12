@@ -337,9 +337,10 @@ const travellers = new Map<number, { id: number; position: { x: number; y: numbe
     [15, { id: 15, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => (loaded === null ? null : { areaId: loaded }) }],
 ]);
 const mapped = createNpcsService({
-    config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
+    config: { maximumManagedNpcs: 8, maximumPerResource: 8 },
     native: { create: (enemyId: string) => Object.assign(native.create(enemyId, 0, 0, 0), { position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, setVirtualWorld() {} }) },
     player: (id) => travellers.get(id) || null,
+    now: () => clock,
 });
 const sentry = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 11 });
 assert.strictEqual(mapped.verifyClaim(sentry.id, 11)?.id, sentry.id, "spawned in its owner's map");
@@ -356,14 +357,45 @@ assert.strictEqual(mapped.verifyClaim(stray.id, 11)?.id, stray.id, "an NPC spawn
 assert.strictEqual(mapped.verifyClaim(stray.id, 12), null, "not in a dungeon at the same coordinates");
 assert.strictEqual(mapped.verifyClaim(stray.id, 13), null, "a player whose map is unknown, against Overland");
 // An owner loading a world at spawn: the NPC's map stays unknown until the owner's is known, then it is kept.
+const loader = travellers.get(15)!;
 const late = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
 assert.strictEqual(mapped.verifyClaim(late.id, 13)?.id, late.id, "both unknown: world and distance decide");
-assert.strictEqual(mapped.verifyClaim(late.id, 12), null);
+assert.strictEqual(mapped.verifyClaim(late.id, 12), null, "an unknown map, against a known one");
+mapped.located(15);
+assert.strictEqual(mapped.verifyClaim(late.id, 12), null, "a location change that still names no map");
 loaded = "Azkaban_Dungeon";
-assert.strictEqual(mapped.verifyClaim(late.id, 12)?.id, late.id, "the owner's map, read on the next claim");
+mapped.located(15);
 loaded = "Overland";
+assert.strictEqual(mapped.verifyClaim(late.id, 12)?.id, late.id, "the owner's map once their load settled");
 assert.strictEqual(mapped.verifyClaim(late.id, 11), null, "kept once known, wherever the owner goes next");
-assert.strictEqual(mapped.verifyClaim(late.id, 12)?.id, late.id);
+// Without a location change, the first claim within the window reads the owner's map.
+loaded = null;
+const early = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
+loaded = "Azkaban_Dungeon";
+assert.strictEqual(mapped.verifyClaim(early.id, 12)?.id, early.id);
+// A disconnected owner's id may be someone else's next: their map names nothing.
+loaded = null;
+const orphan = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
+mapped.playerLeft(15);
+loaded = "Overland";
+mapped.located(15);
+assert.strictEqual(mapped.verifyClaim(orphan.id, 11), null, "still unknown after the owner left");
+assert.strictEqual(mapped.verifyClaim(orphan.id, 13)?.id, orphan.id);
+// An owner who moved to another virtual world, or whose map came too late, names nothing either.
+loaded = null;
+const moved = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
+loader.virtualWorld = 5;
+loaded = "Overland";
+mapped.located(15);
+loader.virtualWorld = 0;
+mapped.located(15);
+assert.strictEqual(mapped.verifyClaim(moved.id, 11), null, "left the spawn's world before their map was known");
+loaded = null;
+const stale = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
+clock += 60_001;
+loaded = "Overland";
+mapped.located(15);
+assert.strictEqual(mapped.verifyClaim(stale.id, 11), null, "a map known only after the window names nothing");
 // Any argument the host leaves null or undefined drops the claim without throwing.
 for (const args of [[null, troll.id, "Confringo", 1], [1, undefined, "Confringo", 1], [1, troll.id, null, 1], [1, troll.id, "Confringo", undefined]] as const) {
     assert.strictEqual(combat.spellHit(...(args as unknown as [number, number, unknown, unknown])), false);

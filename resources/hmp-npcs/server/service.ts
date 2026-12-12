@@ -18,10 +18,17 @@ import type { NativeNpc, NativeNpcSpawnOptions, NativeNpcs, NpcsServiceOptions }
 /**
  * `world` is the last world setVirtualWorld gave it, for a handle that reports none. `area` is the map it is in, as
  * `location().areaId` names it: Overland for an NPC spawned without an owner, its spawn owner's for one spawned with
- * one, then the one setVirtualWorld gives it. The host reports none. `areaOwner` is a spawn owner whose map was
- * unknown at spawn (a world load), read again on the next claim until it is known.
+ * one, then the one setVirtualWorld gives it. The host reports none. `pendingArea` is a spawn owner whose map was
+ * unknown at spawn (a world load): their map is taken when it becomes known, while they stay connected and in the
+ * spawn's virtual world, within AREA_LEARN_MS of the spawn.
  */
-interface ManagedNpc { resource: string; npc: NativeNpc; world?: number; area?: string; areaOwner?: number }
+interface ManagedNpc {
+    resource: string;
+    npc: NativeNpc;
+    world?: number;
+    area?: string;
+    pendingArea?: { owner: number; world: number; until: number };
+}
 
 interface NpcsService extends HmpNpcs {
     died(id: number): boolean;
@@ -35,6 +42,10 @@ interface NpcsService extends HmpNpcs {
     playerDamaged(playerId: number, amount: unknown, npcId: number): boolean;
     /** The host's playerDied with a `killerNpcId`, relayed as hmp:npcs:playerKilled when the claim passes verifyClaim and the rate limit. */
     playerDied(playerId: number, killerNpcId: unknown): boolean;
+    /** The host's playerLocationChanged: names the map of NPCs this player spawned while their map was unknown. */
+    located(playerId: number): void;
+    /** The host's playerDisconnect: a pending spawn owner's map is no longer theirs to name. */
+    playerLeft(playerId: number): void;
     stop(): void;
 }
 
@@ -47,6 +58,8 @@ const CLAIM_RANGE_CM = 15_000;
 /** Claims a player may make of each kind per window; the host sums one NPC's hits within a frame. */
 const CLAIM_RATES = { spellHit: [20, 1000], playerDamaged: [20, 1000], playerKilled: [3, 10_000] } as const;
 const MAXIMUM_CLAIM_AMOUNT = 100_000_000;
+/** How long after spawn an owner who was loading a world may still name the NPC's map: one world load. */
+const AREA_LEARN_MS = 60_000;
 
 function resourceName(value: unknown): string {
     if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value)) {
@@ -211,7 +224,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         if (map === undefined) npc.setVirtualWorld(virtualWorld);
         else npc.setVirtualWorld(virtualWorld, map);
         entry.world = virtualWorld;
-        if (map !== undefined) { entry.area = areaOf(map); entry.areaOwner = undefined; }
+        if (map !== undefined) { entry.area = areaOf(map); entry.pendingArea = undefined; }
         return true;
     }
 
@@ -258,6 +271,20 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         try { return areaOf(options.player?.(playerId)?.location?.()?.areaId); } catch { return undefined; }
     }
 
+    /** Takes a pending spawn owner's map once it is known, while they are still in the spawn's world and in time. */
+    function learnArea(entry: ManagedNpc): void {
+        const pending = entry.pendingArea;
+        if (!pending) return;
+        if (now() > pending.until) { entry.pendingArea = undefined; return; }
+        const owner = options.player?.(pending.owner);
+        if (!owner) return;
+        if (Number(owner.virtualWorld ?? 0) !== pending.world) { entry.pendingArea = undefined; return; }
+        const area = mapOf(pending.owner);
+        if (area === undefined) return;
+        entry.area = area;
+        entry.pendingArea = undefined;
+    }
+
     /** The managed NPC a claim names, when it stands in the claiming player's world within reach of them. */
     function claimed(npcId: unknown, playerId: unknown): ManagedNpc | null {
         if (state === "stopped" || npcId === null || npcId === undefined || npcId === "") return null;
@@ -272,11 +299,8 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         // The host's readback, else the world this service last gave it; either side unknown is the shared world 0.
         const world = typeof npc.virtualWorld === "number" ? npc.virtualWorld : entry.world ?? 0;
         if (Number(player.virtualWorld ?? 0) !== Number(world)) return null;
-        // A spawn owner who was loading a world at spawn names the NPC's map once theirs is known.
-        if (entry.area === undefined && entry.areaOwner !== undefined) {
-            entry.area = mapOf(entry.areaOwner);
-            if (entry.area !== undefined) entry.areaOwner = undefined;
-        }
+        // A spawn owner who was loading a world at spawn names the NPC's map, if no location change has yet.
+        learnArea(entry);
         // Coordinates of different maps overlap: a known map on one side must match the other's, which must be known too.
         let playerArea: string | undefined;
         try { playerArea = areaOf(player.location?.()?.areaId); } catch { playerArea = undefined; }
@@ -437,7 +461,8 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
             // NPC.create starts an owned NPC in its owner's world and map, and one without an owner in Overland.
             if (ownerId) {
                 entry.area = mapOf(ownerId);
-                if (entry.area === undefined) entry.areaOwner = ownerId;
+                const spawner = entry.area === undefined ? options.player?.(ownerId) : null;
+                if (spawner) entry.pendingArea = { owner: ownerId, world: Number(spawner.virtualWorld ?? 0), until: now() + AREA_LEARN_MS };
             } else {
                 entry.area = "Overland";
             }
@@ -477,6 +502,12 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         },
         movement,
         died(id: number) { return managed.delete(id); },
+        located(playerId: number) {
+            for (const entry of managed.values()) if (entry.pendingArea?.owner === playerId) learnArea(entry);
+        },
+        playerLeft(playerId: number) {
+            for (const entry of managed.values()) if (entry.pendingArea?.owner === playerId) entry.pendingArea = undefined;
+        },
         waypoint: (id: number, index: number, lap: number) => forward(id, "hmp:npcs:waypoint", { index, lap }),
         moveEnded: (id: number, reason: HmpNpcMoveEndReason) => forward(id, "hmp:npcs:moveEnded", { reason }),
         spellHit(casterId: number, npcId: number, spell: unknown, damage: unknown) {
