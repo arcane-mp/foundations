@@ -207,8 +207,8 @@ at most one per account every 10 seconds, 16 per account and 64 in all. It is re
 `lock` rule covers, for any player: one naming its actor or path name, or a `"gates": "*"` rule whose `kind`
 takes in `arithmancyDoor` or that has none. It is refused too for a gate already held locked, open or closed
 under its path or actor name, so a staff lock or close always wins. A `gateset` on a shared door hands it to
-staff, and a stop lets go only of the open holds still exactly as they were shared. Each shared door is logged
-with its solver and account.
+staff, and a stop lets go only of the open holds still exactly as they were shared. Names and paths are compared
+in any case for all of this. Each shared door is logged with its solver and account.
 
 Sharing needs ArcaneMP `1.17` or newer for the `gateSolved` event. An older host never reports a solve; asked
 to share without the server `Gates` builtin, `hmp-doors` logs a warning at startup.

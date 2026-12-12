@@ -291,7 +291,7 @@ async function run(): Promise<void> {
             if (next.locked === null && next.open === null) solveHeld.delete(selector); else solveHeld.set(selector, next);
             return true;
         },
-        get: (selector: string) => solveHeld.get(selector) || null, list: () => [],
+        get: (selector: string) => solveHeld.get(selector) || null, list: () => [...solveHeld.values()],
     };
     let clock = 100000;
     const solving = (share: "off" | "session", gates?: typeof solveHost, shareRules = rules) => createDoorService({ core: core as never, config: { ...config, rules: shareRules, arithmancy: { share } }, players: () => [player], logger, gates, now: () => clock });
@@ -314,6 +314,9 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(solveSets, [[DOOR, { open: true }]], "only the open axis is held, by path");
     assert.strictEqual(shared.gateSolved(player, { path: `${AREA}BP_Arithmancy_Door_3`, name: "" }), false, "a second claim inside the interval is refused");
     assert.strictEqual(solve(shared, DOOR), false, "a door already shared is not held twice");
+    assert.strictEqual(solve(shared, DOOR.toUpperCase()), false, "nor in another case");
+    solveHeld.set("BP_ARITHMANCY_DOOR_3", { selector: "BP_ARITHMANCY_DOOR_3", kind: "name", locked: null, open: false });
+    assert.strictEqual(solve(shared, `${AREA}bp_arithmancy_door_3`), false, "a hold in another case wins");
     solveHeld.set("BP_Arithmancy_Door_4", { selector: "BP_Arithmancy_Door_4", kind: "name", locked: true, open: null });
     assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_4`), false, "a lock held on the derived actor name wins");
     solveHeld.set(`${AREA}BP_Arithmancy_Door_5`, { selector: `${AREA}BP_Arithmancy_Door_5`, kind: "path", locked: null, open: false });
@@ -342,6 +345,7 @@ async function run(): Promise<void> {
     const covered = (rule: Record<string, unknown>) => solve(solving("session", solveHost, [...rules, normalizeRule({ priority: 1, ...rule }, 9)]), DOOR);
     assert.strictEqual(covered({ action: "lock", gates: ["BP_Arithmancy_Door_2"] }), false, "a lock rule naming the actor");
     assert.strictEqual(covered({ action: "deny", gates: [DOOR] }), false, "a deny rule naming the path");
+    assert.strictEqual(solve(solving("session", solveHost, [...rules, normalizeRule({ priority: 1, action: "lock", gates: ["BP_Arithmancy_Door_2"] }, 9)]), DOOR.toLowerCase()), false, "a rule matches a path in another case");
     assert.strictEqual(covered({ action: "deny", gates: "*" }), false, "a deny on every gate");
     assert.strictEqual(covered({ action: "deny", gates: "*", kind: "arithmancyDoor", match: { groups: [{ key: "guest" }] } }), false, "a deny on Arithmancy doors for some players");
     solveHeld.clear();
