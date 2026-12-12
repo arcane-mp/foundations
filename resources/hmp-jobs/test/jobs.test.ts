@@ -199,7 +199,7 @@ test("persists employment, mirrors core groups and inherits permissions", async 
     assert.strictEqual(state.groups.has("12:job:professor"), false);
 });
 
-test("tracks one duty job, audits transitions and clocks out for switches", async () => {
+test("tracks one duty job, audits transitions and clocks out only when a switch goes ahead", async () => {
     const state = setup();
     await state.service.start();
     state.service.jobs.register(definition());
@@ -207,7 +207,12 @@ test("tracks one duty job, audits transitions and clocks out for switches", asyn
     const duty = await state.service.duty.set(state.player, "professor", true);
     assert.strictEqual(duty?.characterId, 12);
     assert.strictEqual(state.service.duty.isOnDuty(state.player, "professor"), true);
+    await state.service.maySwitch({ player: state.player, allow: false, reason: "a bank operation is running" });
+    assert.strictEqual(state.service.duty.isOnDuty(state.player, "professor"), true);
+    assert.ok(!state.audit.some((entry) => entry.action === "duty_off"), "a refused switch ended the duty");
     await state.service.maySwitch({ player: state.player, allow: true });
+    state.service.disconnect(state.player);
+    await new Promise((resolve) => setImmediate(resolve));
     assert.strictEqual(state.service.duty.get(state.player), null);
     assert.ok(state.audit.some((entry) => entry.action === "duty_on"));
     assert.ok(state.audit.some((entry) => entry.action === "duty_off"));

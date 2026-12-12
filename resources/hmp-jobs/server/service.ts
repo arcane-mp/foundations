@@ -517,8 +517,7 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         return true;
     }
 
-    async function maySwitch(request: { player: Player; allow: boolean; reason?: string }): Promise<boolean> {
-        await clockOut(request.player, "Employment closed for character switch");
+    async function maySwitch(_request: { player: Player; allow: boolean; reason?: string }): Promise<boolean> {
         return true;
     }
 

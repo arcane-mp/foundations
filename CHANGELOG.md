@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` keeps a player on duty when a character switch is refused. It clocked the player out while
+  answering `hmp:character:may-switch`, before it could know whether another handler, such as `hmp-banking`
+  during an operation, refused the switch; the player then stayed on the same character but off duty, out
+  of duty-only payroll and staffed counters. A switch that goes ahead still clocks out, on
+  `hmp:character:unloading`.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
