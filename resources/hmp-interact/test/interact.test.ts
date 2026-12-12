@@ -1005,6 +1005,39 @@ test("refuses a dead or mounted rider before the handler and tells a rider the h
     assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true, "the seat was handed back");
 });
 
+test("a replacement that no longer seats the rider on the same object takes them off", async () => {
+    const state = movingSetup();
+    const boat = { id: 5 };
+    state.live.set("worldObject:5", { position: { x: 100, y: 0, z: 0 }, handle: boat });
+    state.live.set("worldObject:6", { position: { x: 100, y: 0, z: 0 }, handle: { id: 6 } });
+    const rides = new Map<number, { id: number }>();
+    const detaches: number[] = [];
+    Object.assign(state.first, {
+        attachTo(object: { id: number }) { rides.set(7, object); return true; },
+        detach() { detaches.push(7); return rides.delete(7); },
+        attachment: () => rides.has(7) ? { object: rides.get(7) } : null,
+    });
+    const unseats = () => state.first.messages.filter((message) => message.event === "hmp-interact:unseat").map((message) => JSON.parse(String(message.payload)).id);
+    const base = { id: "boat.seat", resource: "test", label: "Sit", radius: 300 };
+    state.service.register({ ...base, entity: { kind: "worldObject", id: 5 }, seat: { position: { x: 0, y: 0, z: 0 } } });
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true);
+    state.service.register({ ...base, label: "Take a seat", entity: { kind: "worldObject", id: 5 }, seat: { position: { x: 0, y: 40, z: 0 } } });
+    assert.deepStrictEqual(detaches, [], "the same object keeps its rider");
+    assert.deepStrictEqual(unseats(), []);
+
+    state.service.register({ ...base, entity: { kind: "worldObject", id: 6 }, seat: { position: { x: 0, y: 0, z: 0 } } });
+    assert.deepStrictEqual(detaches, [7], "another object takes the rider off the first");
+    assert.deepStrictEqual(unseats(), ["boat.seat"]);
+    assert.strictEqual(state.service.detached(state.first, 5), false, "the seat is already free");
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true);
+    assert.strictEqual(rides.get(7)?.id, 6);
+
+    state.service.register({ ...base, position: { x: 0, y: 0, z: 0 }, seat: { position: { x: 0, y: 0, z: 0 } } });
+    assert.deepStrictEqual(detaches, [7, 7], "a seat that no longer rides takes the rider off");
+    assert.deepStrictEqual(unseats(), ["boat.seat", "boat.seat"]);
+});
+
 test("a seat on a world object stays inert, with one warning, on a host before ArcaneMP 1.17", async () => {
     const state = movingSetup();
     state.live.set("worldObject:5", { position: { x: 0, y: 0, z: 0 }, handle: {} });

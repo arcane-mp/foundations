@@ -255,6 +255,8 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             }
             throw error;
         }
+        // A replacement that no longer seats its rider on the same object takes them off it first.
+        if (existing && ridden(existing) && !(ridden(definition) && definition.entity?.id === existing.entity?.id)) vacate(existing);
         interactions.set(definition.id, definition);
         revision++;
         scheduleEntities();
@@ -420,6 +422,18 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (occupant === undefined || !ridden(definition)) return;
         const rider = dependencies.players().find((candidate) => Number(candidate?.id) === occupant);
         if (rider) unride(rider, definition);
+    }
+
+    /** Takes the rider off a seat on a world object and frees it now, telling their client: the host's report may never match it again. */
+    function vacate(definition: HmpInteractionDefinition<P>): void {
+        const occupant = seats.get(definition.id);
+        if (occupant === undefined) return;
+        release(definition);
+        // A playerDetached raised inside detach already freed the seat and told the client.
+        if (seats.get(definition.id) !== occupant) return;
+        seats.delete(definition.id);
+        const rider = dependencies.players().find((candidate) => Number(candidate?.id) === occupant);
+        if (rider) emit(rider, "hmp-interact:unseat", { id: definition.id });
     }
 
     function stand(player: P, rawId: string): boolean {

@@ -290,7 +290,9 @@ Interact.register({
 - F still reads **Stand up**, over the object, but the client only asks: the server calls
   `player.detach()` and frees the seat when the host reports `playerDetached`. The host also ends the
   ride when the object is destroyed, or the player dies, travels or disconnects, and the seat is free
-  again. Unregistering the interaction and stopping `hmp-interact` take the rider off.
+  again. Unregistering the interaction and stopping `hmp-interact` take the rider off, and so does
+  registering its id again without a seat on the same object; a replacement on the same object keeps
+  the rider where they sit.
 - The server only ever detaches a player while `player.attachment()` says they ride this seat's object.
   When another resource has moved them onto its own object, a stand-up drops the seat and leaves that
   ride alone.
