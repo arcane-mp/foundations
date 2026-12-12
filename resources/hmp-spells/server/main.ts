@@ -93,14 +93,23 @@ Events.on("hmp:session:ready", (session: unknown) => {
     const player = session && typeof session === "object" && "player" in session ? session.player as HmpSpellPlayer : null;
     if (player) safeSync(player);
 });
-// The cooldowns are read here and sent once the world is ready: the game may not have its spells yet.
+// The cooldowns are read here and sent as soon as they are, as a character is often chosen after the world is ready;
+// they are sent again once it is, as the game may not have its spells before then.
 Events.on("hmp:character:loaded", (payload: unknown) => {
     const player = playerFromCharacterPayload(payload);
     if (!player) return;
-    void spells.loadCooldowns(player);
+    syncCooldowns(player);
     safeSync(player);
 });
-Events.on("hmp:character:unloaded", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) safeSync(player); });
+// The client keeps one cooldown table for whoever plays: the unloaded character's end there.
+Events.on("hmp:character:unloaded", (payload: unknown) => {
+    const player = playerFromCharacterPayload(payload);
+    if (!player) return;
+    const characterId = Number((payload as { character?: { id?: unknown } }).character?.id);
+    try { spells.releaseCooldowns(player, characterId); }
+    catch (error) { logger.warn(`Could not end spell cooldowns for #${player.id}: ${messageOf(error)}`); }
+    safeSync(player);
+});
 // Character selection can complete before the client has rebuilt its native spell manager.
 // Re-send after both gameplay readiness boundaries so persisted slots are restored after any
 // world-load reset instead of only during the early account/character handshake.

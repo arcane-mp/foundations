@@ -503,7 +503,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         // A character's cooldowns outlive a rejoin; a player's without one do not.
         forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
         syncCasting: casting.sync,
-        cooldown: cooldowns.set, clearCooldowns, coolingDown: cooldowns.coolingDown, loadCooldowns: cooldowns.load, syncCooldowns: cooldowns.sync, castRecord,
+        cooldown: cooldowns.set, clearCooldowns, coolingDown: cooldowns.coolingDown, loadCooldowns: cooldowns.load, syncCooldowns: cooldowns.sync, releaseCooldowns: cooldowns.release, castRecord,
         casting: Object.freeze({
             enabled: casting.enabled, lock: casting.lock, unlock: casting.unlock, clear: casting.clear,
             list: casting.list, isLocked: casting.isLocked, state: casting.state,

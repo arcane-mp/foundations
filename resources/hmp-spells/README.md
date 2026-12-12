@@ -388,8 +388,10 @@ before the client heard.
 
 The copy is kept on the active character, as absolute expiries under the `hmp-spells:cooldowns` metadata key, so it
 outlasts a rejoin and a restart of `hmp-spells`. It is read when the character loads (and, after a restart, for
-everyone already here), and what is left is sent to the client again once its world is ready
-(`worldReady`, `loadingFinished`) and when the client restarts `hmp-spells`. A player without a character keeps
+everyone already here), and what is left is sent to the client as soon as it is read, again once its world is
+ready (`worldReady`, `loadingFinished`), and when the client restarts `hmp-spells`. The game keeps one cooldown
+table for whoever plays, so when a character is unloaded its cooldowns end on the client, down to what the player
+still holds; the server keeps them with the character for its next load. A player without a character keeps
 theirs only until they leave.
 
 `clearCooldowns` ends the owner's own cooldowns and, on the client, the game's own on every native spell the

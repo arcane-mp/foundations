@@ -195,8 +195,22 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
         return sent;
     }
 
+    // A character left the player: its spells' cooldowns end on the client, which keeps one table for whoever plays,
+    // down to what the player's owner now holds. The server's entries stay with the character.
+    function release(player: P, characterId: number): number {
+        if (stopped || !Number.isSafeInteger(characterId)) return 0;
+        const at = now();
+        const spells = new Map<string, string>();
+        for (const entry of table.get(`character:${characterId}`)?.values() ?? []) if (entry.until > at) spells.set(entry.spell.toLowerCase(), entry.spell);
+        const owner = ownerOf(player);
+        const current = owner === `character:${characterId}` ? undefined : table.get(owner);
+        let sent = 0;
+        for (const spell of spells.values()) if (host(player, spell, remaining(current, spell, at))) sent++;
+        return sent;
+    }
+
     return Object.freeze({
-        set, clear, coolingDown, load: loadFor, sync,
+        set, clear, coolingDown, load: loadFor, sync, release,
         // A character's cooldowns outlive a rejoin; a player's without one do not.
         forget: (player: P) => { table.delete(`player:${Number(player.id)}`); },
         stop: () => { stopped = true; table.clear(); loaded.clear(); },

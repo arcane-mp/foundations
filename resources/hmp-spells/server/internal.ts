@@ -68,6 +68,8 @@ export interface SpellService<P extends HmpSpellPlayer> extends HmpSpellsServer<
     loadCooldowns(player: P): Promise<void>;
     // The game forgets a cooldown on a rejoin; send the player's character's running ones again.
     syncCooldowns(player: P): Promise<number>;
+    // A character was unloaded: end its cooldowns on the client, which the next character would otherwise inherit.
+    releaseCooldowns(player: P, characterId: number): number;
     stop(): void;
 }
 

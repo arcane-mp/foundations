@@ -370,6 +370,21 @@ async function assignmentSaveContract() {
     await new Promise(setImmediate);
     assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.reason]), [["hmp:spells:cast-refused", "cooling-down"]]);
     assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 0, { resource: "hmp-arena" }), false);
+    // ArcaneMP 1.18: an unloaded character's cooldowns end on the client, and a loaded one's are sent at once, as a
+    // character is often chosen after the world is ready.
+    const hostCooldowns = [];
+    player.setSpellCooldown = (spell, seconds) => hostCooldowns.push(`${spell} ${Math.round(seconds)}`);
+    assert.strictEqual(serverExports.get("cooldown")(player, "Apparition", 60, { resource: "hmp-jail" }), true);
+    hostCooldowns.length = 0;
+    activeCharacter = null;
+    serverHandlers.get("hmp:character:unloaded")({ session: { player }, character: { id: 1 } });
+    assert.deepStrictEqual(hostCooldowns.splice(0), ["Apparition 0"]);
+    activeCharacter = { id: 1 };
+    serverHandlers.get("hmp:character:loaded")({ session: { player }, character: { id: 1 } });
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(hostCooldowns.splice(0), ["Apparition 60"]);
+    assert.strictEqual(serverExports.get("cooldown")(player, "Apparition", 0, { resource: "hmp-jail" }), true);
+    delete player.setSpellCooldown;
 
     serverHandlers.get("resourceStop")("hmp-spells");
     assert.deepStrictEqual(removedSpells, ["Firestorm"], "stopping hmp-spells removes the spells it defined");

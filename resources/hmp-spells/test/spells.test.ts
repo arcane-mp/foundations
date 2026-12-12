@@ -758,7 +758,19 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(cooled.splice(0).sort(), ["Apparition 600", "Confringo 8"]);
     activeCharacterId = 52;
     assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "another character has its own");
+    // A switch: the client keeps one table, so the last character's cooldowns end there, down to the new one's.
+    cooled.length = 0;
+    assert.strictEqual(timed.releaseCooldowns(cooler, 51), 2);
+    assert.deepStrictEqual(cooled.splice(0).sort(), ["Apparition 0", "Confringo 0"]);
+    timed.cooldown(cooler, "Apparition", 30, jail);
+    cooled.length = 0;
+    timed.releaseCooldowns(cooler, 51);
+    assert.deepStrictEqual(cooled.splice(0).sort(), ["Apparition 30", "Confringo 0"], "the new character's own stands");
+    timed.cooldown(cooler, "Apparition", 0, jail);
+    assert.strictEqual(timed.coolingDown(cooler, "", "Apparition"), false);
     activeCharacterId = 51;
+    assert.strictEqual(timed.releaseCooldowns(cooler, 99), 0, "a character with none sends nothing");
+    cooled.length = 0;
     clock += 9000;
     assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "a cooldown runs out");
     // Clearing one owner's: its own, and the game's on the loadout's spells, but never another owner's.
