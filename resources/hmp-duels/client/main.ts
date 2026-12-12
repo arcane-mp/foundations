@@ -1,5 +1,8 @@
+import type { HmpLibClient } from "../../hmp-lib/types";
+
 // Who may hurt whom, and the loser's kneel, are the server's pair override and the native PvP pipeline;
 // this client presents the countdown, the opponent's meter and the result, and holds dodge when told to.
+const Input = Imports.get<HmpLibClient>("hmp-lib").input;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 // A host before LocalPlayer.setDodgeEnabled lets duelists dodge whatever the duel's rule says.
 const canHoldDodge = typeof LocalPlayer !== "undefined" && typeof LocalPlayer.setDodgeEnabled === "function";
@@ -64,7 +67,9 @@ Events.on("hmp-duels:dodge", (raw: unknown) => { setDodge(parse(raw).enabled !==
 
 // Wand clash: the beams, clips and sound are the game's own wand link, and the server referees it. This client only
 // sends presses of the push key, which the server rate-limits again, and holds its input while the server stuns it.
-let clashKey: string | null = null;
+// The key is a row of the game's Controls page on ArcaneMP 1.18 or newer, with the server's pushKey as its default.
+const PUSH = { resource: "hmp-duels", id: "clash-push" };
+let clashing = false;
 let lastPush = 0;
 let pushGapMs = 75;
 let stunned = false;
@@ -77,10 +82,13 @@ function pushClash(): void {
     Events.emitServer("hmp-duels:clash:push");
 }
 
+Input.shortcuts.register({
+    ...PUSH, key: "e", label: "Push in a wand clash", category: "Duels", state: "down", priority: 100,
+    when: () => clashing, handler: pushClash,
+});
+
 function unbindClash(): void {
-    if (!clashKey) return;
-    try { Key.unbind(clashKey, "down", pushClash); } catch (_) { /* already gone */ }
-    clashKey = null;
+    clashing = false;
 }
 
 function setStunned(on: boolean, seconds = 0): void {
@@ -94,11 +102,14 @@ function setStunned(on: boolean, seconds = 0): void {
 
 Events.on("hmp-duels:clash:start", (raw: unknown) => {
     const payload = parse(raw);
-    const key = String(payload.key || "e");
+    const key = String(payload.key || "e").toLowerCase();
     pushGapMs = Math.max(30, Number(payload.minPushIntervalMs) || 75);
-    unbindClash();
-    try { if (Key.bind(key, "down", pushClash) !== false) clashKey = key; }
+    try { Input.shortcuts.rebind(PUSH.id, key, PUSH.resource); }
     catch (error) { console.warn(`[hmp-duels] could not bind the clash key '${key}': ${String(error)}`); }
+    clashing = true;
+    // A rebind on the Controls page raises no event: the strip learns the key the player actually presses now.
+    const bound = Input.shortcuts.get(PUSH.id, PUSH.resource)?.key;
+    if (bound && bound !== key) Events.emitServer("hmp-duels:clash:key", JSON.stringify({ key: bound }));
 });
 // hmp-ui's contest strip, driven by the server, shows the names, the clash point, the key and the result.
 Events.on("hmp-duels:clash:end", () => { unbindClash(); });
@@ -106,5 +117,5 @@ Events.on("hmp-duels:clash:stun", (raw: unknown) => {
     const seconds = Number(parse(raw).seconds) || 0;
     setStunned(seconds > 0, seconds);
 });
-Events.on("resourceStop", (name?: string) => { if (!name || name === "hmp-duels") { reset(); unbindClash(); setStunned(false); } });
+Events.on("resourceStop", (name?: string) => { if (!name || name === "hmp-duels") { reset(); unbindClash(); setStunned(false); Input.cleanup(PUSH.resource); } });
 console.info("[hmp-duels] native duel coordinator ready");

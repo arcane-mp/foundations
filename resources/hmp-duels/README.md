@@ -99,6 +99,14 @@ the left, the opponent's on the right, the clash point as a tug bar between them
 key, named by the player's own keyboard layout, or the result and the health it cost. The server drives
 the strip (at most ten updates a second while presses land) and it closes itself after the result.
 
+On ArcaneMP `1.18` or newer the push key is a **Push in a wand clash** row of the game's Controls page
+(group **Duels**), through `hmp-lib`'s shortcuts, with `pushKey` as its default. A player who rebinds it
+there pushes with their own key. A rebind raises no event, so at each clash's start the client reads the
+key it is on and, when it differs from `pushKey`, tells the server, whose strip then shows that key to
+that player only. The server takes a key name of at most 24 letters, digits or underscores, a few times a
+clash; it changes nothing but the strip, and a press counts the same whichever key sent it. An older host
+keeps `pushKey` through `Key.bind`, as before.
+
 The winner's beam surges into the loser, who loses `loserHealthShare` of their maximum health (a quarter
 by default) but never the last point of it: the clash is never lethal. When the clash was pushed out,
 with beams that met, both are then stunned for `stunSeconds`: the server holds each where they stand

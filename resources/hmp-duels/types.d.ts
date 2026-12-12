@@ -43,7 +43,7 @@ export interface HmpDuelClashConfig {
     stunSeconds: number;
     /** How long each character waits after a clash before another (default 300; 0 none). */
     cooldownSeconds: number;
-    /** The key players press to push, as Key.bind names it (default "e"). */
+    /** The key players press to push, as Key.bind names it (default "e"); on ArcaneMP 1.18 the default of a Controls row players may rebind. */
     pushKey: string;
 }
 

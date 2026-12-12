@@ -288,6 +288,12 @@ if (loaded.enableCommands !== false && clashSettings.enabled) Events.on("chatCom
 
 // A press is all a client may say; the server rate-limits it and reads the winner off the link.
 Events.onClient("hmp-duels:clash:push", (player: HmpDuelPlayer) => { clashes.push(player); });
+// After a rebind on the game's Controls page the client names its key, for its own strip only.
+Events.onClient("hmp-duels:clash:key", (player: HmpDuelPlayer, raw: unknown) => {
+    let key: unknown = null;
+    try { key = (JSON.parse(String(raw)) as Record<string, unknown>)?.key; } catch (_) { /* not JSON */ }
+    clashes.reportKey(player, key);
+});
 Events.on("wandLinkEnded", (link: unknown, _winner: unknown, reason: unknown) => { clashes.linkEnded(link, String(reason || "")); });
 Events.on("hmp:activities:invitation:expired", (payload: unknown) => { void duels.expired(payload); void clashes.expired(payload); });
 Events.on("pvpDefeat", (victim: HmpDuelPlayer, killer: HmpDuelPlayer) => { void duels.defeated(victim, killer); });
