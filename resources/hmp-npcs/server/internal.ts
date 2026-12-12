@@ -89,4 +89,6 @@ export interface NpcsServiceOptions {
     /** The connected player with that id, for checking the host's client-reported combat events; without it none is relayed. */
     player?(id: number): NativePlayer | null;
     now?: () => number;
+    /** Runs `callback` after `ms`; setTimeout by default. */
+    later?(callback: () => void, ms: number): void;
 }

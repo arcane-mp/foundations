@@ -185,7 +185,8 @@ export interface HmpNpcs {
      * Has a player's client run the AI of an NPC the resource spawned, while they stay in its world within 400 m;
      * null gives it back to the host's choice. False for an NPC another resource owns, a dead NPC, a player not in its
      * world within 300 m (the host's explicit false; any other answer counts as taken), and on a host whose NPC has
-     * no `setOwner`, as before ArcaneMP 1.18.
+     * no `setOwner`, as before ArcaneMP 1.18. It keeps the NPC's current health: health above what it had before the
+     * hand-off is set back, at once and over the next 3 seconds.
      */
     setOwner(id: number, resource: string, player: { id: number } | number | null): boolean;
     /**

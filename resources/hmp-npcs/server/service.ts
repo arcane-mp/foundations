@@ -28,6 +28,8 @@ interface ManagedNpc {
     world?: number;
     area?: string;
     pendingArea?: { owner: number; world: number; until: number };
+    /** The health its last owner hand-off started from; a later hand-off replaces it. */
+    handOff?: { health: number };
 }
 
 interface NpcsService extends HmpNpcs {
@@ -60,6 +62,8 @@ const CLAIM_RATES = { spellHit: [20, 1000], playerDamaged: [20, 1000], playerKil
 const MAXIMUM_CLAIM_AMOUNT = 100_000_000;
 /** How long after spawn an owner who was loading a world may still name the NPC's map: one world load. */
 const AREA_LEARN_MS = 60_000;
+/** When after an owner hand-off its health is compared with the health it had: the new owner's first reports. */
+const HAND_OFF_CHECKS_MS = [1000, 3000];
 
 function resourceName(value: unknown): string {
     if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value)) {
@@ -177,6 +181,7 @@ function snapshot(entry: ManagedNpc): HmpNpcSnapshot {
 export function createNpcsService(options: NpcsServiceOptions): NpcsService {
     const { config, native, emit } = options;
     const now = options.now || Date.now;
+    const later = options.later || ((callback: () => void, ms: number) => { setTimeout(callback, ms); });
     const managed = new Map<number, ManagedNpc>();
     const claimWindows = new Map<string, { start: number; count: number }>();
     let state: "ready" | "stopped" = "ready";
@@ -261,9 +266,29 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         const entry = managed.get(key);
         // npc.setOwner arrived in ArcaneMP 1.18; an older host keeps its own choice of owner.
         if (!entry || entry.resource !== owner || typeof entry.npc.setOwner !== "function") return false;
+        const npc = entry.npc;
+        const before = Number(npc.health);
         // The contract answers false for a refusal. Anything else counts as taken: reading an unanswered call as a
         // refusal would have a caller try the next player, and every such call would move the AI again.
-        return entry.npc.setOwner(playerId || null) !== false;
+        if (npc.setOwner!(playerId || null) === false) return false;
+        // A hand-off must not heal it: a new owner's client may refill it to its maximum, so health above what it had
+        // is set back. Health reads 0 until an owner has reported it; then there is nothing to keep.
+        if (Number.isFinite(before) && before > 0 && typeof npc.setHealth === "function") {
+            const guard = { health: before };
+            entry.handOff = guard;
+            keepHealth(entry, guard);
+            for (const ms of HAND_OFF_CHECKS_MS) later(() => keepHealth(entry, guard), ms);
+        }
+        return true;
+    }
+
+    /** Sets an NPC back to the health its latest hand-off started from, when it has more and is still alive. */
+    function keepHealth(entry: ManagedNpc, guard: { health: number }): void {
+        if (state === "stopped" || entry.handOff !== guard || managed.get(entry.npc.id) !== entry) return;
+        try {
+            const npc = entry.npc;
+            if (npc.alive && Number(npc.health) > guard.health) npc.setHealth(guard.health);
+        } catch { /* Gone. */ }
     }
 
     /** A connected player's map, as `location().areaId` names it; undefined while it is unknown. */

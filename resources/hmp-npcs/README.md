@@ -92,6 +92,11 @@ declares `NPC.setOwner` static, but it is a call on the NPC, which `hmp-npcs` ch
 NPC handle without it answers false. Only the host's explicit `false` is a refusal; a call it answers with
 nothing counts as taken, so a caller does not go on to hand the AI to the next player as well.
 
+A hand-off keeps the NPC's current health. Whether the new owner's client refills an NPC with a
+`maxHealth` is not documented, so after a hand-off `hmp-npcs` compares its health with what it had, at
+once and 1 and 3 seconds later, and sets any more back with `setHealth`. Damage dealt within those
+seconds of a refill is lost with it. An NPC whose health no owner has reported yet (0) is left as it is.
+
 Wave composition, encounter behavior, rewards, and boss rules belong to the consuming gamemode.
 The catalog documents inert or encounter-dependent entries but does not hide them.
 

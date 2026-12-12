@@ -247,9 +247,16 @@ const arena = { create(enemyId: string, at: NativeNpcSpawnOptions | number) {
     return Object.assign(npc, {
         position: { x: 0, y: 0, z: 0 }, virtualWorld: 0,
         setHealth(value: number) { healths.push(value); npc.health = value; },
-        setOwner(playerId: number | null) { owned.push(playerId); return ownerAnswer; },
+        setOwner(playerId: number | null) {
+            owned.push(playerId);
+            if (ownerAnswer !== false && refills === "at once") npc.health = npc.maxHealth;
+            return ownerAnswer;
+        },
     });
 } };
+// A new owner's client that refills the NPC: at once, or with its first report.
+let refills: "never" | "at once" | "later" = "never";
+const timers: Array<() => void> = [];
 const overland = () => ({ areaId: "Overland" });
 const fighters = new Map([
     [1, { id: 1, position: { x: 1000, y: 0, z: 0 }, virtualWorld: 0, location: overland }],
@@ -264,6 +271,7 @@ const combat = createNpcsService({
     emit: (name, payload) => claims.push({ name, payload: payload as never }),
     player: (id) => fighters.get(id) || null,
     now: () => clock,
+    later: (callback) => { timers.push(callback); },
 });
 const troll = combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, maxHealth: 900, health: 300 });
 combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, maxHealth: 900 });
@@ -281,6 +289,51 @@ ownerAnswer = false;
 assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 2), false, "the host's refusal (out of range, another world) is surfaced");
 assert.strictEqual(combat.setOwner(troll.id, "intruder", 1), false, "another resource cannot take its AI");
 assert.strictEqual(owned.length, 4);
+// An owner hand-off keeps the health the NPC had.
+ownerAnswer = true;
+const keeper = combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, maxHealth: 900, health: 400 });
+const keeperHandle = arenaHandles.at(-1) as unknown as { health: number; alive: boolean };
+healths.length = 0;
+timers.length = 0;
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 1), true);
+assert.deepStrictEqual([healths, timers.length], [[], 2], "nothing to set back when it kept its health");
+timers.splice(0).forEach((run) => run());
+assert.deepStrictEqual(healths, []);
+refills = "at once";
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 2), true);
+assert.deepStrictEqual([healths, keeperHandle.health], [[400], 400], "a refill the readback shows at once is set back");
+timers.length = 0;
+refills = "later";
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 1), true);
+keeperHandle.health = 380; // a hit before the new owner's first report
+keeperHandle.health = 900;
+timers.splice(0).forEach((run) => run());
+assert.deepStrictEqual(healths, [400, 400], "a refill the new owner reports later is set back too");
+keeperHandle.health = 250;
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 2), true);
+const superseded = timers.splice(0);
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 1), true, "a later hand-off replaces the earlier one's health");
+keeperHandle.health = 300;
+superseded.forEach((run) => run());
+assert.deepStrictEqual(healths, [400, 400], "the earlier hand-off's checks no longer act");
+timers.splice(0).forEach((run) => run());
+assert.deepStrictEqual(healths, [400, 400, 250]);
+keeperHandle.health = 900;
+keeperHandle.alive = false;
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 2), true);
+assert.deepStrictEqual(healths, [400, 400, 250], "a dead NPC is left alone");
+keeperHandle.alive = true;
+keeperHandle.health = 0;
+timers.length = 0;
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 1), true);
+assert.strictEqual(timers.length, 0, "health no owner has reported yet is nothing to keep");
+ownerAnswer = false;
+keeperHandle.health = 500;
+assert.strictEqual(combat.setOwner(keeper.id, "gauntlet", 2), false);
+assert.strictEqual(timers.length, 0, "a refused hand-off keeps nothing");
+refills = "never";
+combat.destroy(keeper.id, "gauntlet");
+owned.length = 4;
 assert.throws(() => combat.setOwner(troll.id, "gauntlet", -1), /owner id/);
 assert.strictEqual(older.setOwner(still.id, "patrols", 1), false, "a host before 1.18 keeps its own owner");
 
