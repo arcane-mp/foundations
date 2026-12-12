@@ -71,13 +71,17 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         }).catch((error) => { logger.warn(`Could not keep character ${characterId}'s game save ${kind}: ${messageOf(error)}`); });
     }
 
-    /** Whether a report belongs to the selected character: never one another character, or no character, had in this connection's game. */
+    /**
+     * Whether a report belongs to the selected character: never one another character had in this connection's game, and
+     * one no character had only once the selected character's game changes its value.
+     */
     function claim(player: Player, entries: Map<string, Entry>, key: string, value: string): number | null {
         const character = core.characters.active(player);
         // Until its kept rows are given back, the game still reads unsolved puzzles and may report stale values.
         if (character && connectionFor(player).restoring === character.id) return null;
         const known = entries.get(key);
-        if (known && (!character || known.characterId !== character.id || known.value === value)) return null;
+        const unowned = known?.characterId === null && known.value !== value;
+        if (known && (!character || (known.characterId !== character.id && !unowned) || known.value === value)) return null;
         // What one connection's game reports is bounded too, whoever it is for.
         if (!known && entries.size >= limit * 2) return null;
         if (!take(player, connectionFor(player))) return null;

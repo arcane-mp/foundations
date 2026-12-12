@@ -195,10 +195,25 @@ async function restoresFirst(): Promise<void> {
     assert.deepEqual(stored(rowsOf(42)), ["Player/CabinetActivated_A=1", "Player/Early=1"], "and a dropped report holds nothing back");
 }
 
+async function beforeSelection(): Promise<void> {
+    const { service, rowsOf, active } = harness({ enabled: true });
+    const player = makePlayer(7);
+    service.saveDataWritten(player, "Player", "MothFrame_A", "0");
+    active.set(player, 42);
+    await service.characterLoaded(player);
+    service.saveDataWritten(player, "Player", "MothFrame_A", "0");
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), [], "a value the game had before any character is not this one's");
+    service.saveDataWritten(player, "Player", "MothFrame_A", "1");
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), ["Player/MothFrame_A=1"], "a change the selected character's game makes is");
+}
+
 async function run(): Promise<void> {
     await keepsAndRestores();
     await bounded();
     await restoresFirst();
+    await beforeSelection();
     await olderHostAndDisabled();
     console.log("hmp-progression game save tests passed");
 }

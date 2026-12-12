@@ -104,7 +104,9 @@ and the like). A join loads without the player's save, so without it these come 
   still being read and given back is dropped: the game may report stale values before it has them.
 - Choosing another character in the same connection stops holding the earlier one's rows and beacons.
   What the game itself already did for the earlier character stays in that game until reconnect, so a
-  row or beacon another character (or no character) had in this connection is never kept for the next.
+  row or beacon another character had in this connection is never kept for the next. One the game
+  reported before any character was selected is kept only once the selected character's game changes
+  its value; a beacon never does.
 - These are client claims, so the option is off by default and nothing is rewarded from them. Names are
   printable ASCII (owner up to 64 characters, row and beacon names up to 128), values up to 255
   characters without control characters; anything else is dropped. Each connection may report 256 at
