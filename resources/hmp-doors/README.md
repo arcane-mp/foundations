@@ -210,8 +210,8 @@ takes in `arithmancyDoor` or that has none. It is refused too for a gate already
 under its path or actor name. The host cannot close an Arithmancy door, and holds any gate but a portcullis
 "locked" as closed, so a `closed` or `locked` hold on one has no visible effect: it only keeps the door from being
 shared. A `gateset` on a shared door ends the share. Under the share's own path the staff hold replaces it; under
-the actor name or the path in another case, `hmp-doors` lets go of the share's open hold first, so after the
-door's next stream-in only those who solved it themselves see it open. A stop lets go only of the open holds
+the actor name or the path in another case, `hmp-doors` lets go of the share's open hold first, so the door
+follows the staff hold alone. A stop lets go only of the open holds
 still exactly as they were shared. Names and paths are compared in any case for all of this. Each shared door is
 logged with its solver and account.
 
