@@ -89,6 +89,7 @@ function setup(overrides: Record<string, unknown> = {}, options: { worlds?: bool
     let npcWorldResult: boolean | "throw" = true;
     const owned: Array<[number, number | null]> = [];
     const refusedOwners = new Set<number>();
+    let sayFails = false;
     // An ArcaneMP 1.18 hmp-npcs: owners read back and move, and a claim names any enemy still standing.
     const ownerApi = options.owners ? {
         setOwner: (id: number, _resource: string, player: number | null) => {
@@ -130,13 +131,14 @@ function setup(overrides: Record<string, unknown> = {}, options: { worlds?: bool
             ...rewardLog.filter((entry) => entry.characterId === characterId).map((entry) => ({ createdAt: new Date(entry.at).toISOString(), resource: "hmp-expeditions", status: "completed" as const })),
         ],
         emit: (player, event, payload) => player.emit(event, payload),
-        say: (player, message) => { (player as TestPlayer).said.push(message); },
+        say: (player, message) => { if (sayFails) throw new Error("player gone"); (player as TestPlayer).said.push(message); },
         finished: (event) => { finished.push(event); },
         now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer,
     });
     return {
         time, players, activities, service, store, spawned, destroyed, worldsSet, npcWorlds, rewards, finished, owned,
         refuseOwner: (id: number) => { refusedOwners.add(id); },
+        failSay: (on: boolean) => { sayFails = on; },
         failSpawns: () => { failSpawns = true; },
         failAt: (index: number) => { spawnFailureAt = index; },
         setCapacity: (count: number) => { capacity = count; },
@@ -565,6 +567,19 @@ test("moves a fallen fighter's enemies to those still up and names what felled t
     assert.strictEqual(owned.length, 5, "nobody is up to take them: the stage keeps its owners");
     await tick();
     assert.strictEqual(finished[0].result, "wiped");
+    await service.stop();
+});
+
+test("a fighter whose felled line fails still goes down", async () => {
+    const { time, players: [p1, p2], service, spawned, failSay } = setup({}, { owners: true });
+    await service.host(p1, "ruins");
+    await service.join(p2);
+    await service.start(p1);
+    time.advance(3000);
+    failSay(true);
+    service.downed(1, spawned[1].id);
+    failSay(false);
+    assert.ok(spawned.every((npc) => npc.ownerId === 2), "fighter 1 counts as down: their enemies move to fighter 2");
     await service.stop();
 });
 

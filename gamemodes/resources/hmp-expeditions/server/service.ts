@@ -458,7 +458,11 @@ export function createExpeditionService(dependencies: ExpeditionDependencies) {
     function downed(playerId: number, killerNpcId: number | null = null): void {
         const party = partyFor(playerId);
         if (!party?.run || (party.phase !== "countdown" && party.phase !== "running")) return;
-        if (party.run.party.has(playerId)) felled(party, playerId, killerNpcId);
+        // A failure in the line never keeps the fighter up.
+        if (party.run.party.has(playerId)) {
+            try { felled(party, playerId, killerNpcId); }
+            catch (error) { dependencies.warn?.(`Could not name what felled ${playerId}: ${error instanceof Error ? error.message : String(error)}`); }
+        }
         if (party.run.downed(playerId)) { everyone(party, "The whole party has fallen"); void finish(party, "wiped", true); return; }
         handOff(party);
     }
