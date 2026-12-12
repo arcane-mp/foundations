@@ -228,10 +228,14 @@ function createDoorClient(dependencies: ClientDependencies) {
         return found;
     }
 
-    // A host that can write the clipboard also puts the nearest path there, so it needs no selecting in chat.
+    // A host that can write the clipboard also puts the nearest path there, so it needs no selecting in chat. A write
+    // that throws reads as a busy clipboard: the path is in chat either way.
     function copyPath(path: string | undefined): void {
         if (!path || !dependencies.clipboard) return;
-        dependencies.notify?.(dependencies.clipboard(path) ? "[doors] nearest path copied to the clipboard" : "[doors] the clipboard is busy; copy the path from chat");
+        let copied = false;
+        try { copied = dependencies.clipboard(path) === true; }
+        catch (_) { copied = false; }
+        dependencies.notify?.(copied ? "[doors] nearest path copied to the clipboard" : "[doors] the clipboard is busy; copy the path from chat");
     }
 
     function setGate(selector: string, verb: string): number | false {

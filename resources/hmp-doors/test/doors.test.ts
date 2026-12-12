@@ -515,11 +515,11 @@ async function run(): Promise<void> {
     const drivenGates: Array<[string, string, boolean | undefined]> = [];
     const gateChat: string[] = [];
     const copied: string[] = [];
-    let clipboardBusy = false;
+    let clipboardBusy: boolean | "throw" = false;
     const gateClient = createDoorClient({
         events: { emitServer: () => { /* ready ping */ } },
         notify: (message) => { gateChat.push(message); },
-        clipboard: (text) => { if (clipboardBusy) return false; copied.push(text); return true; },
+        clipboard: (text) => { if (clipboardBusy === "throw") throw new Error("no window"); if (clipboardBusy) return false; copied.push(text); return true; },
         doors: {
             setLock: () => true, superAlohomora: () => true, setPolicy: () => { /* doors */ },
             list: () => [], openNearby: () => 0, unlockNearby: () => 0, setOpen: () => true, setLocked: () => 0,
@@ -551,6 +551,10 @@ async function run(): Promise<void> {
     clipboardBusy = true;
     gateClient.diagnostic({ action: "gates" });
     assert.strictEqual(gateChat.at(-1), "[doors] the clipboard is busy; copy the path from chat");
+    clipboardBusy = "throw";
+    assert.strictEqual((gateClient.diagnostic({ action: "gates" }) as unknown[]).length, 2, "a clipboard write that throws still lists the gates");
+    assert.strictEqual(gateChat.at(-1), "[doors] the clipboard is busy; copy the path from chat");
+    clipboardBusy = false;
     assert.strictEqual(copied.length, 1);
     assert.strictEqual(gateClient.diagnostic({ action: "set-gate", selector: "BP_ZZS_TundraGate_2", verb: "close" }), 1);
     assert.strictEqual(gateClient.diagnostic({ action: "set-gate", selector: "BP_HW_ClocktowerPortcullis2", verb: "unlock" }), 1);
