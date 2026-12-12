@@ -113,7 +113,10 @@ interface ClashDependencies<P extends HmpDuelPlayer> {
 
 interface Side {
     playerId: number; nickname: string; characterId: number | null; characterName: string | null;
-    /** The key this side's client pushes with, when it reported one other than `pushKey`. */
+    /**
+     * The key this side's client pushes with, when it reported one other than `pushKey`; "" when its push row sits on no
+     * key it can name.
+     */
     key: string | null;
     keyReports: number;
 }
@@ -218,7 +221,7 @@ function createClashService<P extends HmpDuelPlayer>(dependencies: Dependencies<
         if (!Number.isFinite(ratio)) ratio = 0.5;
         const value = Math.min(1, Math.max(0, viewerIsA ? ratio : 1 - ratio));
         const base = { left: self.characterName || self.nickname, right: other.characterName || other.nickname, value, connected: clash.connectedAt !== null || connected };
-        return result ? { ...base, result, ...(detail ? { detail } : {}) } : { ...base, key: self.key || config.pushKey };
+        return result ? { ...base, result, ...(detail ? { detail } : {}) } : { ...base, key: self.key ?? config.pushKey };
     }
 
     function show(clash: Clash): void {
@@ -485,17 +488,18 @@ function createClashService<P extends HmpDuelPlayer>(dependencies: Dependencies<
     }
 
     /**
-     * The key a player's client pushes with, once the player rebound it on the game's Controls page. It changes only
-     * what that player's own strip shows; a press counts the same whichever key sent it.
+     * The key a player's client pushes with, once the player rebound it on the game's Controls page, or "" when they
+     * left the row on no key the client can name. It changes only what that player's own strip shows; a press counts the
+     * same whichever key sent it.
      */
     function reportKey(player: P, raw: unknown): boolean {
         const id = Number(player.id);
         const clash = clashes.get(id);
-        if (!clash || clash.done) return false;
-        const key = String(raw ?? "").trim().toLowerCase();
-        if (!KEY_NAME.test(key)) return false;
+        if (!clash || clash.done || typeof raw !== "string") return false;
+        const key = raw.trim().toLowerCase();
+        if (key && !KEY_NAME.test(key)) return false;
         const side = clash.a.playerId === id ? clash.a : clash.b;
-        if ((side.key || config.pushKey) === key || side.keyReports >= MAX_KEY_REPORTS) return false;
+        if ((side.key ?? config.pushKey) === key || side.keyReports >= MAX_KEY_REPORTS) return false;
         side.keyReports++;
         side.key = key;
         showSoon(clash);

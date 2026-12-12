@@ -157,7 +157,12 @@ async function serverDecides(): Promise<void> {
     assert.strictEqual(h.clashes.reportKey(p1, "g"), false, "the same key again changes nothing");
     assert.strictEqual(h.clashes.reportKey(p1, "not a key!"), false);
     assert.strictEqual(h.clashes.reportKey(p3, "h"), false, "someone outside the clash has no strip to change");
-    for (const key of ["h", "j", "k"]) assert.strictEqual(h.clashes.reportKey(p1, key), true);
+    assert.strictEqual(h.clashes.reportKey(p1, null), false, "no key named is not a report");
+    // A push row left on no key the client can name shows no key on that player's strip.
+    assert.strictEqual(h.clashes.reportKey(p1, ""), true);
+    h.runTimers((timer) => timer.ms !== 500);
+    assert.deepStrictEqual(h.views.slice(-2).map((entry) => [entry.player, entry.view?.key]), [[1, ""], [2, "e"]]);
+    for (const key of ["h", "j"]) assert.strictEqual(h.clashes.reportKey(p1, key), true);
     assert.strictEqual(h.clashes.reportKey(p1, "l"), false, "a client reports its key a few times a clash, not without end");
     // Presses closer together than minPushIntervalMs are dropped, however fast a client sends them.
     h.advance(1000);

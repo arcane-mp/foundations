@@ -70,6 +70,7 @@ export interface ClashView {
     value: number;
     /** Whether the beams have met, so presses count. */
     connected: boolean;
+    /** The viewer's push key; "" when their push row sits on no key their client can name. */
     key?: string;
     result?: "won" | "lost" | "draw";
     detail?: string;

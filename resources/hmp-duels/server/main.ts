@@ -160,7 +160,8 @@ const clashes = createClashService<HmpDuelPlayer>({
         try {
             ui.contest(player, !view ? null : {
                 title: "Wand clash", left: view.left, right: view.right, value: view.value, result: view.result, detail: view.detail,
-                ...(view.result ? {} : view.connected ? { key: view.key, hint: "Press to push" } : { hint: "The beams are reaching out" }),
+                ...(view.result ? {} : !view.connected ? { hint: "The beams are reaching out" }
+                    : view.key ? { key: view.key, hint: "Press to push" } : { hint: "No push key: bind one under Controls" }),
             });
         } catch (error) { logger.warn(`Could not show the clash strip: ${messageOf(error)}`); }
     },
@@ -288,11 +289,22 @@ if (loaded.enableCommands !== false && clashSettings.enabled) Events.on("chatCom
 
 // A press is all a client may say; the server rate-limits it and reads the winner off the link.
 Events.onClient("hmp-duels:clash:push", (player: HmpDuelPlayer) => { clashes.push(player); });
-// After a rebind on the game's Controls page the client names its key, for its own strip only.
+// After a rebind on the game's Controls page the client names its key, or says it has none, for its own strip only.
 Events.onClient("hmp-duels:clash:key", (player: HmpDuelPlayer, raw: unknown) => {
     let key: unknown = null;
-    try { key = (JSON.parse(String(raw)) as Record<string, unknown>)?.key; } catch (_) { /* not JSON */ }
+    try {
+        const value = JSON.parse(String(raw)) as Record<string, unknown>;
+        key = value?.bound === false ? "" : value?.key;
+    } catch (_) { /* not JSON */ }
     clashes.reportKey(player, key);
+});
+// A client with the game's Controls page (ArcaneMP 1.18) offers the push key there, with pushKey as its default, only
+// while clashes are on.
+const configRequests = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 10_000 });
+Events.onClient("hmp-duels:ready", (player: HmpDuelPlayer) => {
+    if (!configRequests.allow(Number(player.id))) return;
+    try { player.emit("hmp-duels:clash:config", JSON.stringify({ key: clashSettings.enabled && hostLink ? clashSettings.pushKey : "" })); }
+    catch (_) { /* left */ }
 });
 Events.on("wandLinkEnded", (link: unknown, _winner: unknown, reason: unknown) => { clashes.linkEnded(link, String(reason || "")); });
 Events.on("hmp:activities:invitation:expired", (payload: unknown) => { void duels.expired(payload); void clashes.expired(payload); });

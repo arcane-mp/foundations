@@ -101,12 +101,16 @@ key, named by the player's own keyboard layout, or the result and the health it 
 the strip (at most ten updates a second while presses land) and it closes itself after the result.
 
 On ArcaneMP `1.18` or newer the push key is a **Push in a wand clash** row of the game's Controls page
-(group **Duels**), through `hmp-lib`'s shortcuts, with `pushKey` as its default. A player who rebinds it
-there pushes with their own key. A rebind raises no event, so at each clash's start the client reads the
-key it is on and, when it differs from `pushKey`, tells the server, whose strip then shows that key to
-that player only. The server takes a key name of at most 24 letters, digits or underscores, a few times a
-clash; it changes nothing but the strip, and a press counts the same whichever key sent it. An older host
-keeps `pushKey` through `Key.bind`, as before.
+(group **Duels**), through `hmp-lib`'s shortcuts. The server sends each client its `pushKey` when the
+client is ready, and the row's default is that key from the first join. While clashes are off
+(`clash.enabled` false, or no `WandLink`) there is no row. A player who rebinds it there pushes with their
+own key, which the game keeps on that machine, not with the account. A rebind raises no event, so at each
+clash's start the client reads the key it is on and, when it differs from `pushKey`, tells the server,
+whose strip then shows that key to that player only. When the row sits on no key `Key.bind` can name, the
+strip shows no key and says to bind one under Controls. The server takes a key name of at most 24
+letters, digits or underscores, a few times a clash; it changes nothing but the strip, and a press counts
+the same whichever key sent it. An older host binds `pushKey` through `Key.bind` for each clash and lets
+it go when the clash ends, as before.
 
 The winner's beam surges into the loser, who loses `loserHealthShare` of their maximum health (a quarter
 by default) but never the last point of it: the clash is never lethal. When the clash was pushed out,
