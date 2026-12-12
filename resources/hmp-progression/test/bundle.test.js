@@ -36,6 +36,8 @@ assert.ok(handlers.has("hmp:character:loaded"));
 assert.ok(handlers.has("worldReady"));
 assert.ok(handlers.has("playerDisconnect"));
 assert.ok(handlers.has("playerFastTravelUnlocked"));
+assert.ok(handlers.has("playerSaveDataWritten"));
+assert.ok(handlers.has("playerBeaconCompleted"));
 assert.ok(clientHandlers.has("hmp-progression:native-report"));
 assert.ok(clientHandlers.has("hmp-progression:native-result"));
 assert.ok(clientHandlers.has("hmp-progression:field-guide-result"));

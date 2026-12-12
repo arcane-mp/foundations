@@ -1,6 +1,7 @@
 import configModule = require("./config");
 import fieldGuideModule = require("./fieldguide");
 import flamesModule = require("./flames");
+import gameSaveModule = require("./gamesave");
 import repositoryModule = require("./repository");
 import schemaModule = require("./schema");
 import serviceModule = require("./service");
@@ -9,6 +10,7 @@ import type { Player } from "./internal";
 const { loadConfig } = configModule;
 const { createFieldGuideSync } = fieldGuideModule;
 const { createFlooFlames } = flamesModule;
+const { createGameSave } = gameSaveModule;
 const { createRepository } = repositoryModule;
 const { migrations } = schemaModule;
 const { createProgressionService } = serviceModule;
@@ -23,6 +25,7 @@ const repository = createRepository(database);
 const service = createProgressionService({ repository, core, events: Events, logger, config, migrations });
 const flames = createFlooFlames({ repository, core, logger, enabled: config.flooFlames, ready: service.start });
 const fieldGuide = createFieldGuideSync({ repository, core, logger, enabled: config.fieldGuide, ready: service.start });
+const gameSave = createGameSave({ repository, core, logger, enabled: config.gameSave, limit: config.gameSaveLimit, ready: service.start });
 
 Exports.register("progression", service.progression);
 Exports.register("talents", service.talents);
@@ -41,6 +44,7 @@ Events.on("hmp:character:loaded", (payload: unknown) => {
     void service.characterLoaded(player);
     void flames.characterLoaded(player);
     void fieldGuide.characterLoaded(player);
+    void gameSave.characterLoaded(player);
 });
 Events.on("hmp:character:unloaded", (payload: unknown) => {
     const player = loadedPlayer(payload);
@@ -53,10 +57,13 @@ Events.on("worldReady", (player: Player) => {
     void service.worldReady(player);
     fieldGuide.worldReady(player);
 });
-Events.on("playerDisconnect", (player: Player) => { service.disconnect(player); flames.disconnect(player); fieldGuide.disconnect(player); });
+Events.on("playerDisconnect", (player: Player) => { service.disconnect(player); flames.disconnect(player); fieldGuide.disconnect(player); gameSave.disconnect(player); });
 Events.onClient("hmp-progression:field-guide-result", (player: Player, payload: unknown) => { fieldGuide.result(player, payload); });
 Events.onClient("hmp-progression:field-guide-save", (player: Player, payload: unknown) => { fieldGuide.save(player, payload); });
 Events.on("playerFastTravelUnlocked", (player: Player, unlock: unknown) => { void flames.unlocked(player, unlock).catch((error) => logger.warn(`Could not save #${player.id}'s Floo flame: ${messageOf(error)}`)); });
+// ArcaneMP 1.18 or newer; an older host never raises them.
+Events.on("playerSaveDataWritten", (player: Player, owner: unknown, name: unknown, value: unknown) => { gameSave.saveDataWritten(player, owner, name, value); });
+Events.on("playerBeaconCompleted", (player: Player, name: unknown) => { gameSave.beaconCompleted(player, name); });
 Events.onClient("hmp-progression:native-report", (player: Player, payload: unknown) => { void service.nativeReport(player, payload).catch((error) => logger.warn(`Native report rejected: ${messageOf(error)}`)); });
 Events.onClient("hmp-progression:native-result", (player: Player, payload: unknown) => { void service.nativeResult(player, payload); });
 Events.on("resourceStop", (name?: string) => { if (!name || name === "hmp-progression") void service.stop().catch((error) => logger.error(`Shutdown failed: ${messageOf(error)}`)); });

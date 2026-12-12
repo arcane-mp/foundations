@@ -24,6 +24,8 @@ function loadConfig(Hmp: HmpLibServer<HmpProgressionPlayer>, options: { env?: No
         nativeRequestTimeoutMs: 8_000,
         flooFlames: true,
         fieldGuide: true,
+        gameSave: false,
+        gameSaveLimit: 2_000,
     };
     const loaded = Hmp.config.load<ProgressionConfig & Record<string, unknown>>(env.HMP_PROGRESSION_CONFIG || "data/hmp-progression.json", {
         cwd: options.cwd || process.cwd(), defaults: defaults as ProgressionConfig & Record<string, unknown>,
@@ -41,6 +43,9 @@ function loadConfig(Hmp: HmpLibServer<HmpProgressionPlayer>, options: { env?: No
         nativeRequestTimeoutMs: bounded(loaded.nativeRequestTimeoutMs, defaults.nativeRequestTimeoutMs, 1_000, 60_000),
         flooFlames: loaded.flooFlames !== false,
         fieldGuide: loaded.fieldGuide !== false,
+        // The game reports these, so a modified client can claim any: kept only when the server owner opts in.
+        gameSave: loaded.gameSave === true,
+        gameSaveLimit: bounded(loaded.gameSaveLimit, defaults.gameSaveLimit, 1, 20_000),
     };
 }
 

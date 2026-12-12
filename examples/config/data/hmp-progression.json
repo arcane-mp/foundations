@@ -11,5 +11,7 @@
   "maximumTalentPoints": 100,
   "nativeRequestTimeoutMs": 8000,
   "flooFlames": true,
-  "fieldGuide": true
+  "fieldGuide": true,
+  "gameSave": false,
+  "gameSaveLimit": 2000
 }

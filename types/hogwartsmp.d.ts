@@ -449,6 +449,10 @@ declare global {
         getFastTravelEnabled?(): boolean;
         /** Lights Floo flames by FastTravelLocations id on this player's map, for this connection, once their world settles; `false` dims them. Raises no playerFastTravelUnlocked. Throws when not connected. */
         setFastTravelUnlocked?(ids: string | string[], unlocked?: boolean): number;
+        /** Writes one row of the game's misc save data into this player's game, now and after every load, for this connection; null stops writing it. Throws when not connected. ArcaneMP 1.18 or newer. */
+        setSaveData?(owner: string, name: string, value: string | null): void;
+        /** Keeps one of the game's beacons (a Merlin trial, a Levioso statue...) completed in this player's game for this connection; false stops holding it. Throws when not connected. ArcaneMP 1.18 or newer. */
+        setBeaconComplete?(name: string, complete?: boolean): void;
         /** Carries this player's health over map loads; a respawn after a death still starts full. Off by default. */
         setKeepHealthOnTravel?(on: boolean): void;
         getKeepHealthOnTravel?(): boolean;
@@ -769,6 +773,10 @@ declare global {
         on(eventName: "playerFastTravelRequest", listener: (player: HogwartsMpPlayer, request: { destinationId: string; from: "map" }) => boolean | void): void;
         /** A Floo flame the player's own game lit as they found it; not for setFastTravelUnlocked or the flames lit at world load. Client-reported. */
         on(eventName: "playerFastTravelUnlocked", listener: (player: HogwartsMpPlayer, unlock: { destinationId: string }) => unknown): void;
+        /** The player's game wrote a row of its misc save data; not for the rows setSaveData writes. Client-reported. ArcaneMP 1.18 or newer. */
+        on(eventName: "playerSaveDataWritten", listener: (player: HogwartsMpPlayer, owner: string, name: string, value: string) => unknown): void;
+        /** The player's game counts a beacon as completed, including ones already done when their world loaded; not for beacons setBeaconComplete holds. Client-reported. ArcaneMP 1.18 or newer. */
+        on(eventName: "playerBeaconCompleted", listener: (player: HogwartsMpPlayer, name: string) => unknown): void;
         on(eventName: "resourceStop", listener: (name?: string) => unknown): void;
         on(eventName: "pvpDefeat", listener: (victim: HogwartsMpPlayer, killer: HogwartsMpPlayer, kind: "death" | "kneel") => unknown): void;
         on(eventName: "pvpRulesChanged", listener: (rules: HogwartsMpPvpRules) => unknown): void;

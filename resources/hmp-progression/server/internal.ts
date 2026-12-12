@@ -28,6 +28,10 @@ export interface ProgressionConfig {
     flooFlames: boolean;
     /** Keep each character's Field Guide collections and challenges and restore them when it loads. */
     fieldGuide: boolean;
+    /** Keep each character's game save rows and completed beacons, as its game reports them, and give them back when it loads. */
+    gameSave: boolean;
+    /** The most save rows, and the most beacons, kept per character. */
+    gameSaveLimit: number;
 }
 
 export interface RewardDraft {
@@ -126,6 +130,28 @@ export interface FlooFlames {
     characterLoaded(player: Player): Promise<void>;
     unlocked(player: Player, unlock: unknown): Promise<void>;
     disconnect(player: Player): void;
+}
+
+export interface GameSaveDependencies {
+    repository: Pick<ProgressionRepository, "saveRows" | "writeSaveRow" | "beacons" | "completeBeacon">;
+    core: Core;
+    logger: Logger;
+    enabled: boolean;
+    limit: number;
+    /** Resolves once the schema is migrated. */
+    ready(): Promise<void>;
+    now?: () => number;
+}
+
+export interface GameSave {
+    characterLoaded(player: Player): Promise<void>;
+    /** The host's playerSaveDataWritten. */
+    saveDataWritten(player: Player, owner: unknown, name: unknown, value: unknown): void;
+    /** The host's playerBeaconCompleted. */
+    beaconCompleted(player: Player, name: unknown): void;
+    disconnect(player: Player): void;
+    /** Resolves once every accepted report is written. */
+    idle(): Promise<void>;
 }
 
 export interface FieldGuideDependencies {

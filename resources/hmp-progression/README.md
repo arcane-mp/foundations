@@ -89,6 +89,31 @@ Changes from the last two seconds before a disconnect or character switch are no
 HogwartsMP `1.11` or newer for `FieldGuide` on the client; an older host logs a warning once and keeps no
 Field Guide progress.
 
+## Game save data
+
+`gameSave` (default `false`) keeps each character's puzzle and story progress the game holds in its own
+save: the misc save data rows (Arithmancy doors, flying-key cabinets, moth frames, the Room of Admittance
+door and other story beats) and the completed beacons (Merlin trials, Levioso statues, Incendio braziers
+and the like). A join loads without the player's save, so without it these come up unsolved every connection.
+
+- The game reports a row it writes (`playerSaveDataWritten`) and a beacon it completes
+  (`playerBeaconCompleted`); the server keeps them for the selected character
+  (`hmp_progression_save_rows`, `hmp_progression_beacons`). When that character loads, it writes them
+  back into the player's game with `player.setSaveData` and `player.setBeaconComplete`, held for the
+  rest of the connection.
+- Choosing another character in the same connection stops holding the earlier one's rows and beacons.
+  What the game itself already did for the earlier character stays in that game until reconnect, so a
+  row or beacon another character (or no character) had in this connection is never kept for the next.
+- These are client claims, so the option is off by default and nothing is rewarded from them. Names are
+  printable ASCII (owner up to 64 characters, row and beacon names up to 128), values up to 255
+  characters without control characters; anything else is dropped. Each connection may report 256 at
+  once and 8 a second after that; the rest is not kept, with one warning. `gameSaveLimit` (default
+  `2000`, 1-20000) caps the rows, and the beacons, kept per character; new ones past it are dropped, with
+  one warning per character.
+
+It needs ArcaneMP `1.18` or newer for `player.setSaveData`, `player.setBeaconComplete` and their events; an
+older host logs a warning once and keeps nothing.
+
 ## Events
 
 - `hmp:progression:changed` after a canonical XP or talent-point mutation.
