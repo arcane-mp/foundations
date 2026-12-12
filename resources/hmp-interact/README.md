@@ -283,6 +283,10 @@ Interact.register({
 });
 ```
 
+- Move the object by assigning its `position` (and `rotation`). An object spawned with `motion` moves
+  only on the clients: its server `position` stays at the spawn point, so the server would measure
+  `radius` and the prompt distance from there, and a player standing at the spawn point could board it
+  wherever it has gone.
 - `position` is where the feet go, in centimetres in the object's own frame, within `radius` of its
   origin; `yaw` is in degrees against the object. `clip` must be an asset path; the host holds it as the
   pose for as long as the ride lasts, so the client plays nothing.
@@ -342,6 +346,8 @@ Interact.register({
 - F is checked like any other interaction: the server measures `radius` from where the entity is on the
   server when the trigger arrives, and again after a menu or progress. An entity in another virtual world
   than the player's, or one that is gone, does nothing. A player's own entity never prompts them.
+  A world object spawned with `motion` keeps its spawn point on the server, so follow one that is moved
+  by assigning its `position` instead.
 - The registration stays when its entity goes away; unregister it with the entity. It takes no `object`
   or `character`, which stay where they were placed, nor a `seat` except on a world object
   ([seats that ride](#seats-that-ride-a-world-object)); `position` and `entity` are exclusive.
