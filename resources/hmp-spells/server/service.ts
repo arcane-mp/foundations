@@ -29,6 +29,26 @@ function sanitizeEntitlements(raw: unknown): HmpSpellEntitlements {
     return { spells, bonusLoadouts };
 }
 
+// What a host before ArcaneMP 1.18 doesn't know: its define throws on them, and the spell stands there without them.
+function withoutNewerFields(definition: Omit<HmpDefinedSpell, "resource">): { definition: Omit<HmpDefinedSpell, "resource">; dropped: string[] } {
+    const dropped: string[] = [];
+    const older = { ...definition };
+    for (const key of ["category", "needsTarget"] as const) if (older[key] !== undefined) { delete older[key]; dropped.push(key); }
+    if (older.stats?.outOfCombatCooldownRate !== undefined) {
+        const { outOfCombatCooldownRate: _, ...stats } = older.stats;
+        older.stats = stats;
+        dropped.push("stats.outOfCombatCooldownRate");
+    }
+    if (older.parts) {
+        const parts = { ...older.parts };
+        for (const [key, value] of Object.entries(parts) as Array<[keyof typeof parts, string]>) {
+            if (value.toLowerCase() === "none" || value.startsWith("/")) { delete parts[key]; dropped.push(`parts.${key}`); }
+        }
+        older.parts = parts;
+    }
+    return { definition: older, dropped };
+}
+
 function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDependencies<P>): SpellService<P> {
     const { core, config } = dependencies;
     const now = dependencies.now || Date.now;
@@ -325,7 +345,14 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         const owner = definitionOwners.get(definition.id.toLowerCase());
         // The host replaces a spell of the same id, which would take it from whoever defined it.
         if (owner || host.get(definition.id)) throw new Error(`Spell '${definition.id}' is already defined${owner ? ` by '${owner.resource}'` : ""}`);
-        const stored = host.define(definition);
+        let stored: HogwartsMpSpellDefinitionInfo;
+        try { stored = host.define(definition); }
+        catch (error) {
+            const older = withoutNewerFields(definition);
+            if (!older.dropped.length) throw error;
+            stored = host.define(older.definition);
+            dependencies.warn?.(`Defined spell '${definition.id}' without ${older.dropped.join(", ")}, which this host refused: ${error instanceof Error ? error.message : String(error)}`);
+        }
         definitionOwners.set(stored.id.toLowerCase(), { id: stored.id, resource, lock: stored.lock });
         retiredLocks.delete(stored.lock);
         void syncAll();

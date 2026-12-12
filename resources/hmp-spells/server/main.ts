@@ -22,7 +22,7 @@ const definitions = typeof Spells !== "undefined" && Spells !== null
     && (["define", "remove", "get", "list"] as const).every((name) => typeof Spells[name] === "function")
     ? Spells
     : null;
-const spells = createSpellService<HmpSpellPlayer>({ core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args) });
+const spells = createSpellService<HmpSpellPlayer>({ core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args), warn: (message) => logger.warn(message) });
 
 // The host checks the base, stats, parts and texts; one it refuses leaves the others defined.
 if (definitions) for (const definition of config.definitions) {

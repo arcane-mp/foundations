@@ -484,15 +484,32 @@ async function run(): Promise<void> {
     assert.strictEqual(older.catalog.resolve("Firestorm"), null);
     older.stop();
     // A 1.10-1.15 host's stored definition has no needsTarget, category or record.
+    // It throws on a field it doesn't know; the spell is defined again without the newer ones, with a warning.
     const legacyHost = fakeHost();
+    const legacyWarnings: string[] = [];
+    const legacyDefine = (input: HogwartsMpSpellDefinitionInput) => {
+        const unknown = input.category !== undefined || input.needsTarget !== undefined || input.stats?.outOfCombatCooldownRate !== undefined
+            || Object.values(input.parts ?? {}).some((part) => part === "none" || String(part).startsWith("/"));
+        if (unknown) throw new TypeError("Spells.define: unknown field");
+        return legacyHost.define(input);
+    };
     const legacy = createSpellService({
         core: core as never,
         config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
-        definitions: { ...legacyHost, get: (id: string) => { const entry = legacyHost.get(id); if (!entry) return null; const { needsTarget, category, record, ...rest } = entry; return rest; } },
+        warn: (message) => legacyWarnings.push(message),
+        definitions: { ...legacyHost, define: legacyDefine, get: (id: string) => { const entry = legacyHost.get(id); if (!entry) return null; const { needsTarget, category, record, ...rest } = entry; return rest; } },
         players: () => [player],
     });
     legacy.definitions.register({ id: "Firestorm", resource: "x", base: "Confringo" });
     assert.deepStrictEqual([legacy.definitions.get("Firestorm")?.needsTarget, legacy.definitions.get("Firestorm")?.category, legacy.definitions.get("Firestorm")?.record], [null, null, null]);
+    assert.deepStrictEqual(legacyWarnings, [], "a definition the old host knows is defined as it was");
+    legacy.definitions.register({ ...shadow, resource: "x" });
+    const kept = legacyHost.get("Shadowbolt");
+    assert.deepStrictEqual([kept?.category, kept?.needsTarget, kept?.record, kept?.stats, kept?.parts], [null, null, shadow.record, {}, {}], "record stays; the newer fields go");
+    assert.strictEqual(legacyWarnings.length, 1);
+    assert.match(legacyWarnings[0], /Shadowbolt' without category, needsTarget, stats\.outOfCombatCooldownRate, parts\.projectile, parts\.onHit, which this host refused/);
+    assert.throws(() => legacy.definitions.register({ id: "Icebolt", resource: "x", base: "Typo", category: "force" }), /not a player spell/, "a definition the stripped retry can't save still throws");
+    assert.throws(() => legacy.definitions.register({ id: "Icebolt", resource: "x", base: "Typo" }), /not a player spell/, "nothing to strip, the host's error stands");
     legacy.stop();
 
     // A lesson gates a grant: only the pending offer's own completed result grants its spell, and

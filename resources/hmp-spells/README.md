@@ -178,8 +178,10 @@ On ArcaneMP `1.18` or newer:
 { "id": "Shadowbolt", "base": "Stupefy", "category": "darkArts", "parts": { "projectile": "none" }, "stats": { "outOfCombatCooldownRate": 1 } }
 ```
 
-The host refuses what it doesn't know, so an older host refuses a definition using a newer stat and
-the others stand. Not every game spell is a player spell to the host: a `projectile` or `onHit` part
+A host older than these fields throws on them, so `hmp-spells` then defines the spell again without
+`category`, `needsTarget`, `stats.outOfCombatCooldownRate` and any `"none"` or asset-path `parts`, and logs
+one warning naming what it dropped: the spell stands there as its base would have it. Only a definition that
+still fails is refused, and the others stand. Not every game spell is a player spell to the host: a `projectile` or `onHit` part
 naming `FiendFyre` is refused as "not a player spell". The host holds up to 128 defined spells, 32 before ArcaneMP `1.17`, whoever defined them.
 
 Gameplay resources can define their own, owner-scoped like rules and providers:

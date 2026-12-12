@@ -46,6 +46,7 @@ export interface SpellDependencies<P extends HmpSpellPlayer> {
     definitions?: HostSpellDefinitions | null;
     players(): P[];
     emit?(eventName: string, ...args: unknown[]): unknown;
+    warn?(message: string): void;
     now?: () => number;
 }
 
