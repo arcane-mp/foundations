@@ -375,6 +375,37 @@ async function run(): Promise<void> {
         assert.strictEqual(repo.stored(50).length, 1);
     }
 
+    {
+        const { service, repo } = setup({ seed: { 70: [beast("o1", "Niffler")] } });
+        await service.ready();
+        let release!: () => void;
+        repo.hold(new Promise<void>((resolve) => { release = resolve; }));
+        const first = service.bag.give(70, { species: "Hippogriff", color: "Default", gender: "male" });
+        const second = service.bag.give(70, { species: "Niffler", color: "Default", gender: "female" });
+        const renamed = service.bag.rename(70, "o1", "Coins");
+        repo.hold(null);
+        release();
+        await Promise.all([first, second, renamed]);
+        assert.deepStrictEqual(repo.stored(70).map((entry) => `${entry.species}:${entry.name}`).sort(), ["Hippogriff:", "Niffler:", "Niffler:Coins"]);
+    }
+
+    {
+        const gwen: FakePlayer = { id: 7, nickname: "Gwen", characterId: 71 };
+        const { service, native, repo } = setup({ players: [gwen], seed: { 71: [beast("g1", "Niffler")] } });
+        gwen.characterId = null;
+        await service.ready();
+        gwen.characterId = 71;
+        let release!: () => void;
+        repo.hold(new Promise<void>((resolve) => { release = resolve; }));
+        const attaching = service.attach(gwen, 71);
+        const caught = service.captured(gwen, native.catchInto(gwen, "Hippogriff"));
+        repo.hold(null);
+        release();
+        await Promise.all([attaching, caught]);
+        await service.bag.give(gwen, { species: "Niffler", color: "Default", gender: "male" });
+        assert.deepStrictEqual(repo.stored(71).map((entry) => entry.species).sort(), ["Hippogriff", "Niffler", "Niffler"]);
+    }
+
     // A catch with no character loaded is not kept anywhere.
     {
         const finn: FakePlayer = { id: 6, nickname: "Finn", characterId: null };

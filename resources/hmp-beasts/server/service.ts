@@ -29,6 +29,7 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
     const cache = new Map<number, HmpStoredBeast[]>();
     // Saves for one character run one after another, so an older bag never lands on a newer one.
     const writes = new Map<number, Promise<void>>();
+    const loads = new Map<number, Promise<{ found: boolean; beasts: HmpStoredBeast[] }>>();
 
     const warn = (message: string) => deps.logger?.warn(message);
     // A function, not a narrowed read: stop() can land during any await.
@@ -45,13 +46,22 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
         if (state === "starting" && readyPromise) await readyPromise.catch(() => undefined);
     }
 
-    async function storedOrNull(characterId: number): Promise<HmpStoredBeast[] | null> {
+    function load(characterId: number): Promise<{ found: boolean; beasts: HmpStoredBeast[] }> {
         const cached = cache.get(characterId);
-        if (cached) return cached;
-        await writes.get(characterId)?.catch(() => undefined);
-        return repository.load(characterId);
+        if (cached) return Promise.resolve({ found: true, beasts: cached });
+        const running = loads.get(characterId);
+        if (running) return running;
+        const loading = (async () => {
+            await writes.get(characterId)?.catch(() => undefined);
+            const row = await repository.load(characterId);
+            return { found: row !== null, beasts: row ?? [] };
+        })();
+        loads.set(characterId, loading);
+        const clear = () => { if (loads.get(characterId) === loading) loads.delete(characterId); };
+        loading.then(clear, clear);
+        return loading;
     }
-    const stored = async (characterId: number): Promise<HmpStoredBeast[]> => (await storedOrNull(characterId)) ?? [];
+    const stored = async (characterId: number): Promise<HmpStoredBeast[]> => (await load(characterId)).beasts;
 
     function persist(characterId: number, beasts: HmpStoredBeast[]): Promise<void> {
         const snapshot = beasts.map(copy);
@@ -96,8 +106,8 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
 
     async function attachNow(player: P, characterId: number, generation = bump(player.id), adopt = false): Promise<void> {
         if (state === "stopped") return;
-        let row: HmpStoredBeast[] | null;
-        try { row = await storedOrNull(characterId); }
+        let row: { found: boolean; beasts: HmpStoredBeast[] };
+        try { row = await load(characterId); }
         catch (error) {
             lastError = `Could not load the bag of character ${characterId}: ${messageOf(error)}`;
             warn(lastError);
@@ -106,18 +116,19 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
         if (generations.get(player.id) !== generation || stopped()) return;
         const bag: PlayerBag = { characterId, entries: new Map() };
         bags.set(player.id, bag);
-        if (native && row === null && adopt) {
+        if (native && !row.found && adopt) {
             // Started mid-session with nothing stored for this character yet: keep what its game already holds.
-            const kept = native.bagOf(player).map((entry): HmpStoredBeast => {
+            const kept = row.beasts;
+            kept.push(...native.bagOf(player).map((entry): HmpStoredBeast => {
                 const beast = { uid: uid(), species: entry.species, color: entry.color, gender: entry.gender, name: entry.name || "", caughtAt: now() };
                 bag.entries.set(entry.id, beast.uid);
                 return beast;
-            });
+            }));
             cache.set(characterId, kept);
             if (kept.length) await persist(characterId, kept).catch(() => undefined);
             return;
         }
-        const beasts = row ?? [];
+        const beasts = row.beasts;
         cache.set(characterId, beasts);
         if (!native) return;
         // Whatever this connection's bag already holds (a restart with a stored bag, a switch whose unload went unseen)
@@ -375,6 +386,7 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
             state = "stopped";
             bags.clear();
             cache.clear();
+            loads.clear();
         },
     };
     return service;

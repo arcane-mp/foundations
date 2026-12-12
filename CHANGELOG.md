@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
+  for each call, and two calls that read it together each changed their own copy and saved it whole, so
+  the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
+  while the player's bag was still loading was lost at the next save. Calls that read the same bag at the
+  same time now share one copy, so each save carries every change before it.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
