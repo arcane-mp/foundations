@@ -255,6 +255,7 @@ fails at once as `unsupported`, the player is told so, and nothing is granted.
 - `loadouts.get/set/unmanage` manage the 0-3 bonus diamonds.
 - `loadouts.getAssignments/setAssignments/setSlot` inspect or change character-scoped slots.
 - `casting.lock/unlock/clear/list/isLocked/state/enabled` hold a player's casting off (see below).
+- `cooldown(player, spell, seconds)` and `clearCooldowns(player)` set and end spell cooldowns (see below).
 - `status()` reports catalog, rule, synchronization, and lifecycle state.
 
 The client resource exposes `loadout`, `setLoadoutSlot`, and explicit `cast` against Foundations state;
@@ -312,6 +313,28 @@ whole lock off: `lock` returns false and nothing is held.
 A cast reported while the caster is locked is refused (see below). The holds need ArcaneMP `1.16` or newer.
 An older client has neither and casts as before; the server still keeps the locks and refuses those casts.
 
+## Cooldowns
+
+The server can put one of a player's spells on cooldown, by its gameplay name as `Spells.loadout()` names it
+(`"Confringo"`) or a defined spell's id:
+
+```ts
+Spells.cooldown(player, "Confringo", 10); // 0-3600 seconds; 0 ends it
+await Spells.clearCooldowns(player);
+```
+
+On ArcaneMP `1.18` or newer the player's own client shows it on the spell bar and the game refuses the cast until
+it runs out (`player.setSpellCooldown`), and `cooldown` returns true. The client is the player's own and can
+ignore it, and the game forgets it when the player rejoins, so the server keeps its own copy, by character, and
+refuses a reported cast of that spell while it runs as it does one under a casting lock (`cooling-down`). A cast
+reported in the first half second is let through, as it may have left before the client heard. The server sends
+the rest of a running cooldown again when the client restarts `hmp-spells` or the character loads.
+
+`clearCooldowns` ends every cooldown `cooldown` set on the player's character and, on their client, those of every
+native spell on their saved loadouts, which is where a cast's own cooldown can run; it resolves to how many spells
+the host was told to clear. On an older host `cooldown` returns false and sets nothing on the client, the server
+still refuses casts by its own copy, and `clearCooldowns` ends only that copy and resolves to 0.
+
 ## Advisory spell-cast event
 
 Native local casts are forwarded to the server and re-emitted as `hmp:spells:cast`. The payload includes
@@ -345,9 +368,10 @@ caster than `maxDistance` cm or, for a defined spell with a `range` stat, that r
 kind of target this host can't list goes unchecked. With `castTargets` off, or on an older host, which reports
 no target, nothing is checked and every target stands.
 
-A refused cast, for a target or because the caster is under a casting lock, raises no `hmp:spells:cast`.
-`hmp:spells:cast-refused` reports it instead, with `player`, `spell`, `name`, `reason` (`casting-locked`,
-`target-missing`, `target-world`, `target-hidden` or `target-range`) and `receivedAt`, and with
+A refused cast, for a target or because the caster is under a casting lock or a server cooldown, raises no
+`hmp:spells:cast`. `hmp:spells:cast-refused` reports it instead, with `player`, `spell`, `name`, `reason`
+(`casting-locked`, `cooling-down`, `target-missing`, `target-world`, `target-hidden` or `target-range`) and
+`receivedAt`, and with
 `fizzleRefusedCasts` (on by default) the caster sees the game's own failed cast, `Spells.fizzle()`: the wand's
 fail sound, a spark at the tip and the failed-cast pose. The spell itself already went off on every screen;
 the refusal only keeps it from counting here. The fizzle needs ArcaneMP `1.16` or newer.

@@ -74,7 +74,7 @@ assert.deepStrictEqual([...definedSpells.keys()], ["firestorm"], "configured def
 assert.ok(warnings.some((message) => message.includes("Could not define spell 'Icebolt'")), "a definition the host refuses leaves the others");
 assert.strictEqual(serverExports.get("catalog").resolve("firestorm"), "Spell_Firestorm");
 assert.strictEqual(serverExports.get("definitions").list("hmp-spells")[0].resource, "hmp-spells");
-assert.deepStrictEqual([...serverExports.keys()], ["catalog", "policy", "rules", "providers", "definitions", "grants", "lessons", "loadouts", "casting", "status"]);
+assert.deepStrictEqual([...serverExports.keys()], ["catalog", "policy", "rules", "providers", "definitions", "grants", "lessons", "loadouts", "casting", "cooldown", "clearCooldowns", "status"]);
 assert.ok(serverHandlers.has("client:hmp-spells:ready"));
 assert.ok(serverHandlers.has("client:hmp-spells:assignments"));
 assert.ok(serverHandlers.has("client:hmp-spells:cast"));
@@ -307,6 +307,8 @@ async function assignmentSaveContract() {
     incantation(player, JSON.stringify({ id: "Spell_Stupefy" }));
     await new Promise(setImmediate);
     assert.strictEqual(serverReplies.length, 1, "past maxPerSecond, and a raw lock id, map to nothing");
+    // A cooldown the server set: kept here on a host without setSpellCooldown, and checked once it is half a second old.
+    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 30), false);
     // A locked caster's incantation is still raised, but the server tells their client to cast nothing.
     await new Promise((resolve) => setTimeout(resolve, 1100));
     serverReplies.length = 0;
@@ -318,6 +320,11 @@ async function assignmentSaveContract() {
     assert.deepStrictEqual(serverEmits.filter((event) => event.name === "hmp:spells:incantation").map((event) => event.payload.id), ["Stupefy"]);
     assert.deepStrictEqual(serverReplies.map((reply) => reply.name), [], "a locked caster is not told to cast");
     assert.strictEqual(casting.unlock(player, "hmp-arena", "speech"), true);
+    serverEmits.length = 0;
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Lumos/DA_LumosSpellRecord", name: "Lumos" }));
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.reason]), [["hmp:spells:cast-refused", "cooling-down"]]);
+    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 0), false);
 
     serverHandlers.get("resourceStop")("hmp-spells");
     assert.deepStrictEqual(removedSpells, ["Firestorm"], "stopping hmp-spells removes the spells it defined");

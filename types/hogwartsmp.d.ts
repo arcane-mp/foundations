@@ -439,6 +439,12 @@ declare global {
         getKeepHealthOnTravel?(): boolean;
         /** Stands a kneeling player up now; false when they are not kneeling. A kneel held by `kneelSeconds: 0` waits for this. */
         endKneel?(): boolean;
+        /**
+         * Puts one of this player's spells (as `Spells.loadout()` names it, or a defined spell's id) on cooldown for 0-3600 s
+         * on their own client, replacing one running; 0 ends it. Throws for a name empty or over 64 characters, or seconds out
+         * of range. The client can ignore it, and a rejoin forgets it. ArcaneMP `1.18` or newer.
+         */
+        setSpellCooldown?(spell: string, seconds: number): void;
         /** Takes this player out of player collision (World.setPlayerCollision) or puts them back; server-owned. */
         setCollidable?(collidable: boolean): void;
         /** Whether this player takes part in player collision; true unless setCollidable(false). */

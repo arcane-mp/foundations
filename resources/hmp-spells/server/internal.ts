@@ -55,6 +55,10 @@ export interface SpellService<P extends HmpSpellPlayer> extends HmpSpellsServer<
     forgetPlayer(player: P): void;
     // A client (re)started hmp-spells and holds nothing; re-send any casting lock the server keeps.
     syncCasting(player: P): void;
+    // Whether a reported cast falls in a cooldown the server set, by the spell's path or id or its name.
+    coolingDown(player: P, spell: string, name: string): boolean;
+    // The game forgets a cooldown on a rejoin; send the player's character's running ones again.
+    syncCooldowns(player: P): number;
     stop(): void;
 }
 

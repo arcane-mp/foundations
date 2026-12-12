@@ -10,7 +10,7 @@ import serviceModule = require("../server/service");
 import clientModule = require("../client/service");
 import loadoutsModule = require("../shared/loadouts");
 import providersModule = require("../shared/providers");
-import type { HmpSpellCooldown, HmpSpellLoadoutAssignments, HmpSpellRule } from "../types";
+import type { HmpSpellCooldown, HmpSpellLoadoutAssignments, HmpSpellPlayer, HmpSpellRule } from "../types";
 
 const { catalog } = catalogModule;
 const { normalizeDefinition, normalizeLesson, normalizeRule, loadConfig } = configModule;
@@ -676,6 +676,57 @@ async function run(): Promise<void> {
     learner.stop();
     client.stop();
     assert.deepStrictEqual(policies.at(-1), { ids: [], loadouts: -1, relock: [] });
+
+    // Cooldowns: the host's goes on the spell bar, and the server keeps its own copy by character.
+    let clock = 10_000;
+    const cooled: string[] = [];
+    const cooler = { id: 9, nickname: "Cooler", emit() {}, setSpellCooldown: (spell: string, seconds: number) => { cooled.push(`${spell} ${seconds}`); } };
+    const timed = createSpellService<HmpSpellPlayer>({
+        core: core as never,
+        config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
+        players: () => [cooler], now: () => clock,
+    });
+    hasActiveCharacter = true;
+    activeCharacterId = 51;
+    assert.strictEqual(timed.cooldown(cooler, "Confringo", 10), true);
+    assert.deepStrictEqual(cooled.splice(0), ["Confringo 10"]);
+    assert.throws(() => timed.cooldown(cooler, "", 1), /1-64 characters/);
+    assert.throws(() => timed.cooldown(cooler, "Confringo", 3601), /0 to 3600/);
+    assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Confringo/DA_ConfringoSpellRecord", "confringo"), false, "a cast already on its way is let through");
+    clock += 1000;
+    assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Confringo/DA_ConfringoSpellRecord", "confringo"), true);
+    assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Lumos/DA_LumosSpellRecord", "Lumos"), false);
+    // A rejoin: the game forgot it, so the client gets what is left.
+    timed.forgetPlayer(cooler);
+    assert.strictEqual(timed.syncCooldowns(cooler), 1);
+    assert.deepStrictEqual(cooled.splice(0), ["Confringo 9"]);
+    activeCharacterId = 52;
+    assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "another character has its own");
+    activeCharacterId = 51;
+    clock += 9000;
+    assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "a cooldown runs out");
+    assert.strictEqual(timed.cooldown(cooler, "Firestorm", 30), true);
+    clock += 1000;
+    assert.strictEqual(timed.cooldown(cooler, "firestorm", 0), true, "0 ends it");
+    assert.strictEqual(timed.coolingDown(cooler, "Firestorm", "Firestorm"), false);
+    cooled.length = 0;
+    // Clearing reaches the set ones and every native spell on the saved loadouts.
+    metadata.set(`51:${ASSIGNMENTS_METADATA_KEY}`, { version: 2, assignments: [["native:Lumos", "native:Accio", null, null], ["native:Lumos", null, null, null], [null, null, null, null], ["record:/MyMod/Spells/DA_A.DA_A", null, null, null]] });
+    timed.cooldown(cooler, "Glacius", 20);
+    cooled.length = 0;
+    assert.strictEqual(await timed.clearCooldowns(cooler), 3);
+    assert.deepStrictEqual(cooled.sort(), ["Accio 0", "Glacius 0", "Lumos 0"]);
+    clock += 1000;
+    assert.strictEqual(timed.coolingDown(cooler, "Glacius", "Glacius"), false);
+    // A host before ArcaneMP 1.18: the server still keeps and refuses by its copy.
+    const olderCooler = { id: 10, nickname: "Older", emit() {} };
+    assert.strictEqual(timed.cooldown(olderCooler, "Glacius", 20), false);
+    clock += 1000;
+    assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), true);
+    assert.strictEqual(await timed.clearCooldowns(olderCooler), 0);
+    assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), false);
+    timed.stop();
+    assert.throws(() => timed.cooldown(cooler, "Glacius", 1), /stopped/);
 }
 
 run().then(() => console.log("hmp-spells tests passed"));

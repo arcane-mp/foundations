@@ -6,6 +6,8 @@ export interface HmpSpellPlayer {
     connected?: boolean;
     emit(eventName: string, payload?: unknown): void;
     sendChat?(message: string): void;
+    /** The host's spell cooldown on the player's own client; ArcaneMP 1.18 or newer. */
+    setSpellCooldown?(spell: string, seconds: number): void;
 }
 
 export interface HmpSpellDefinition {
@@ -239,7 +241,7 @@ export interface HmpSpellCastReport<P = HmpSpellPlayer> {
 }
 
 /** Why the server refused a reported cast. */
-export type HmpSpellCastRefusal = "casting-locked" | "target-missing" | "target-world" | "target-hidden" | "target-range";
+export type HmpSpellCastRefusal = "casting-locked" | "cooling-down" | "target-missing" | "target-world" | "target-hidden" | "target-range";
 
 /** The `hmp:spells:cast-refused` payload: a reported cast the server would not count, so no `hmp:spells:cast` follows. */
 export interface HmpSpellCastRefusedReport<P = HmpSpellPlayer> {
@@ -406,5 +408,16 @@ export interface HmpSpellsServer<P = HmpSpellPlayer> {
     lessons: HmpSpellLessonsApi<P>;
     loadouts: HmpSpellLoadoutsApi<P>;
     casting: HmpSpellCastingApi<P>;
+    /**
+     * Puts a spell (its gameplay name, as `Spells.loadout()` names it, or a defined spell's id) on cooldown for 0-3600
+     * seconds; 0 ends it. The server refuses that spell's reported casts until it runs out and sends it to the player's
+     * client again after a rejoin. True when the host also put it on their spell bar (ArcaneMP 1.18 or newer).
+     */
+    cooldown(player: P, spell: string, seconds: number): boolean;
+    /**
+     * Ends every cooldown `cooldown` set on the player's character and, on the player's own client, those of the spells
+     * on their saved loadouts. How many spells the host was told to clear: 0 before ArcaneMP 1.18.
+     */
+    clearCooldowns(player: P): Promise<number>;
     status(): HmpSpellsStatus;
 }
