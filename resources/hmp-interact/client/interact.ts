@@ -11,8 +11,11 @@ interface ClientInput {
             resource: string; id: string; key: string; label?: string; category?: string; state?: "down" | "up" | "both"; priority?: number;
             when?: () => boolean; handler(key: string, state: "down" | "up"): unknown;
         }): () => boolean;
-        /** The shortcut as registered now, its physical key included after a rebind. */
-        get?(id: string, resource?: string): { key: string } | null;
+        /**
+         * The shortcut as registered now, its physical key included after a rebind; `bound` is false while the player
+         * has its Controls row on no key Key.bind can name.
+         */
+        get?(id: string, resource?: string): { key: string; bound?: boolean } | null;
     };
 }
 
@@ -135,7 +138,7 @@ function createInteractClient(options: {
     game: ClientGame;
     /** The host's Shapes; absent on a host without it, where outlines only warn. */
     shapes?: ClientShapes;
-    /** The keyboard layout's glyph for a key (Key.getLabel); the key in capitals without it. */
+    /** The keyboard layout's glyph for a key (Key.getLabel, used with the Controls page); the key in capitals without it. */
     keyLabel?(key: string): string;
     timers?: TimerApi;
     now?: () => number;
@@ -172,22 +175,32 @@ function createInteractClient(options: {
     /** Shape key -> what it was drawn as, so a resent snapshot redraws only what changed. */
     const drawn = new Map<string, string>();
 
-    /** The key the interact shortcut sits on now: "f" unless the server owner or, on the Controls page, the player rebound it. */
-    function interactKey(): string {
-        try { return String(options.input.shortcuts.get?.("interact", "hmp-interact")?.key || "f"); }
-        catch (_) { return "f"; }
+    /**
+     * The key the interact shortcut sits on now: "f" unless the server owner or, on the Controls page, the player
+     * rebound it; null while the player has its row on no key Key.bind can name.
+     */
+    function interactKey(): string | null {
+        try {
+            const shortcut = options.input.shortcuts.get?.("interact", "hmp-interact");
+            return shortcut?.bound === false ? null : String(shortcut?.key || "f");
+        } catch (_) { return "f"; }
     }
 
-    /** The prompt's glyph for that key; "F" until it is rebound. */
+    /**
+     * The prompt's glyph for that key; "F" until it is rebound. Without a key to name, the prompt still shows, since a
+     * key only the Controls page knows may still fire the row, but with "?" rather than a key that does nothing.
+     */
     function keyGlyph(): string {
         const key = interactKey();
+        if (!key) return "?";
         try { return String(options.keyLabel?.(key) || key.toUpperCase()); }
         catch (_) { return key.toUpperCase(); }
     }
 
     /**
      * Takes the interact key from the game only while this resource offers an action on it, so one press never
-     * also sits on a chair or opens a door; with no prompt here the game's own F works as before.
+     * also sits on a chair or opens a door; with no prompt here the game's own F works as before. A row on no key
+     * Key.bind can name takes nothing, so the game keeps its F.
      */
     function swallow(wanted: boolean): void {
         const setKeySwallowed = options.game.setKeySwallowed;

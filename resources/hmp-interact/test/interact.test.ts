@@ -1049,6 +1049,38 @@ test("the prompt and the swallowed key follow a key the player rebinds on the Co
     client.stop();
 });
 
+test("a row the player left on no nameable key shows no key and takes none from the game", () => {
+    let bound = true;
+    const prompts: unknown[][] = [];
+    const holds: Array<[string, boolean]> = [];
+    const sent: string[] = [];
+    let handler: (() => unknown) | null = null;
+    let when: (() => boolean) | undefined;
+    const client = createInteractClient({
+        events: { on() {}, emitServer: (name: string) => { sent.push(name); } },
+        input: { shortcuts: {
+            register(definition) { handler = () => definition.handler("f", "down"); when = definition.when; return () => true; },
+            get: () => ({ key: "f", bound }),
+        } },
+        hud: { showPrompt: (...args) => prompts.push(args), hidePrompt() {} },
+        localPlayer: { getPosition: () => ({ x: 0, y: 0, z: 0 }) },
+        game: { areControlsLocked: () => false, setKeySwallowed: (pressed: string, swallowed: boolean) => { holds.push([pressed, swallowed]); } },
+        keyLabel: (pressed: string) => pressed.toUpperCase(),
+        timers: { setInterval: () => 1 as unknown as ReturnType<typeof setInterval>, clearInterval() {} },
+    });
+    client.receiveSnapshot({ revision: 1, interactions: [{ id: "stall", label: "Stall", position: { x: 0, y: 0, z: 0 }, promptDistance: 100, promptOffsetZ: 50, priority: 0 }] });
+    assert.deepStrictEqual([prompts.at(-1)?.[0], holds], ["F", [["f", true]]]);
+    bound = false;
+    client.scan();
+    assert.deepStrictEqual(prompts.at(-1), ["?", "Stall", 0, 0, 50], "the prompt stays, without a key");
+    assert.deepStrictEqual(holds, [["f", true], ["f", false]], "the game gets F back");
+    // A key only the Controls page knows still fires the row.
+    assert.strictEqual(when?.(), true);
+    handler!();
+    assert.deepStrictEqual(sent.filter((name) => name === "hmp-interact:trigger").length, 1);
+    client.stop();
+});
+
 test("F is taken from the game only while one of these prompts offers it, and given back otherwise", () => {
     const make = (game: { areControlsLocked(): boolean; setKeySwallowed?(key: string, swallowed: boolean): void }, key = "f") => {
         let position = { x: 0, y: 0, z: 0 };
