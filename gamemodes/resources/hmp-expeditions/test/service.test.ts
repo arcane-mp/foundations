@@ -47,7 +47,7 @@ const tick = async () => { for (let i = 0; i < 5; i++) await new Promise((resolv
 
 interface HistoryEntry { createdAt: string; resource: string; status: "completed" | "pending" | "failed" }
 
-function setup(overrides: Record<string, unknown> = {}, options: { worlds?: boolean; history?: (characterId: number) => Promise<HistoryEntry[]> } = {}) {
+function setup(overrides: Record<string, unknown> = {}, options: { worlds?: boolean; history?: (characterId: number) => Promise<HistoryEntry[]>; owners?: boolean } = {}) {
     const time = clock();
     const makePlayer = (id: number): TestPlayer => ({
         id, nickname: `P${id}`, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, sent: [], said: [], holds: [],
@@ -87,6 +87,19 @@ function setup(overrides: Record<string, unknown> = {}, options: { worlds?: bool
     let spawnFailureAt = 0;
     let capacity = 256;
     let npcWorldResult: boolean | "throw" = true;
+    const owned: Array<[number, number | null]> = [];
+    const refusedOwners = new Set<number>();
+    // An ArcaneMP 1.18 hmp-npcs: owners read back and move, and a claim names any enemy still standing.
+    const ownerApi = options.owners ? {
+        setOwner: (id: number, _resource: string, player: number | null) => {
+            owned.push([id, player]);
+            if (player !== null && refusedOwners.has(player)) return false;
+            spawned.find((npc) => npc.id === id)!.ownerId = player ?? 0;
+            return true;
+        },
+        verifyClaim: (id: number) => living.has(id) ? { id, enemyId: spawned.find((npc) => npc.id === id)!.enemyId, resource: "hmp-expeditions", disposition: "hostile" as const, alive: true, health: 1, maxHealth: 1, scale: 1 } : null,
+        catalog: { get: (id: string) => ({ id, label: id === "Goblin_Melee" ? "Goblin" : id }) },
+    } : {};
     const service = createExpeditionService({
         config, store, activities: activities as never,
         npcs: {
@@ -101,8 +114,12 @@ function setup(overrides: Record<string, unknown> = {}, options: { worlds?: bool
                 if (npcWorldResult === "throw") throw new Error("host refused the world");
                 return npcWorldResult;
             },
-            get: (id) => living.has(id) ? { id, enemyId: "Goblin_Melee", resource: "hmp-expeditions", disposition: "hostile", alive: true, health: 1, maxHealth: 1, scale: 1 } : null,
+            get: (id) => living.has(id) ? {
+                id, enemyId: "Goblin_Melee", resource: "hmp-expeditions", disposition: "hostile", alive: true, health: 1, maxHealth: 1, scale: 1,
+                ...(options.owners ? { ownerId: spawned.find((npc) => npc.id === id)!.ownerId } : {}),
+            } : null,
             status: () => ({ state: "ready", managed: living.size, resources: { "hmp-expeditions": living.size }, catalogSize: 0, maximumManagedNpcs: 512, maximumPerResource: capacity }),
+            ...ownerApi,
         },
         player: (id) => players.find((player) => player.id === id) || null,
         character: (player) => ({ id: player.id * 10, name: `C${player.id}` }),
@@ -118,7 +135,8 @@ function setup(overrides: Record<string, unknown> = {}, options: { worlds?: bool
         now: time.now, setTimer: time.setTimer, clearTimer: time.clearTimer,
     });
     return {
-        time, players, activities, service, store, spawned, destroyed, worldsSet, npcWorlds, rewards, finished,
+        time, players, activities, service, store, spawned, destroyed, worldsSet, npcWorlds, rewards, finished, owned,
+        refuseOwner: (id: number) => { refusedOwners.add(id); },
         failSpawns: () => { failSpawns = true; },
         failAt: (index: number) => { spawnFailureAt = index; },
         setCapacity: (count: number) => { capacity = count; },
@@ -519,5 +537,45 @@ test("pays only fighters still near the final fight", async () => {
     assert.strictEqual(finished[0].result, "cleared");
     assert.deepStrictEqual(finished[0].participants.map((member) => member.rewarded), [true, false]);
     assert.deepStrictEqual(rewards.map(([characterId]) => characterId), [10]);
+    await service.stop();
+});
+
+test("moves a fallen fighter's enemies to those still up and names what felled them (ArcaneMP 1.18)", async () => {
+    const { time, players: [p1, p2, p3], service, spawned, owned, refuseOwner, finished } = setup({}, { owners: true });
+    await service.host(p1, "ruins");
+    await service.join(p2);
+    await service.join(p3);
+    await service.start(p1);
+    time.advance(3000);
+    // Stage 1 for three: 2 goblins plus 2, owners 1, 2, 3, 1.
+    assert.deepStrictEqual(spawned.map((npc) => npc.ownerId), [1, 2, 3, 1]);
+    refuseOwner(2);
+    service.downed(1, spawned[1].id);
+    assert.ok(p3.said.includes("C1 was felled by Goblin"), "every fighter hears it");
+    // Fighter 2 is out of the host's range, so each of fighter 1's goblins passes on to fighter 3.
+    assert.deepStrictEqual(owned, [[500, 2], [500, 3], [503, 2], [503, 3]]);
+    assert.deepStrictEqual(spawned.map((npc) => npc.ownerId), [3, 2, 3, 3]);
+    service.downed(1, spawned[1].id);
+    assert.strictEqual(p3.said.filter((line) => /felled/.test(line)).length, 1, "one line per fighter in 5 seconds");
+    service.downed(2, null);
+    service.downed(2, 9999);
+    assert.ok(!p3.said.some((line) => line.startsWith("C2 was felled")), "no line without one of the run's enemies");
+    assert.deepStrictEqual(spawned.map((npc) => npc.ownerId), [3, 3, 3, 3], "fighter 2's goblin follows");
+    await service.leave(p3);
+    assert.strictEqual(owned.length, 5, "nobody is up to take them: the stage keeps its owners");
+    await tick();
+    assert.strictEqual(finished[0].result, "wiped");
+    await service.stop();
+});
+
+test("a host before ArcaneMP 1.18 keeps its own owners and names no killer", async () => {
+    const { time, players: [p1, p2], service, spawned } = setup();
+    await service.host(p1, "ruins");
+    await service.join(p2);
+    await service.start(p1);
+    time.advance(3000);
+    service.downed(1, spawned[0].id);
+    assert.deepStrictEqual(spawned.map((npc) => npc.ownerId), [1, 2, 1]);
+    assert.ok(!p2.said.some((line) => /felled/.test(line)));
     await service.stop();
 });

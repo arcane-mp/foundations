@@ -30,6 +30,17 @@ The run fails when every fighter left is down at once (a wipe). It also fails af
 `timeLimitSeconds`, and is abandoned when the last fighter leaves. Whenever a run ends, the enemies it
 left standing are removed.
 
+On ArcaneMP `1.18` or newer, when a fighter goes down or leaves, the AI of the standing enemies their
+client runs moves to the fighters still up in turn, through `hmp-npcs` `setOwner`; a fighter the host
+refuses (not in the enemy's world within 300 m) passes to the next. An older host has no `setOwner`, so
+those enemies keep the host's own owner, as before.
+
+When the game names the enemy that killed a fighter (ArcaneMP `1.18` `killerNpcId`), the party hears
+"`<character> was felled by <enemy>`", at most once per fighter in 5 seconds. It is the client's claim,
+said only when `hmp-npcs` `verifyClaim` finds that enemy of this run in the fighter's world within reach;
+a death with no enemy to name (a fall included) and any death on an older host say nothing. It pays and
+fails nothing.
+
 Enemy counts grow with the party but stop at `maxEnemiesPerStage` after scaling, and at the slots
 currently free in `hmp-npcs` (`npcs.status()`). The boss is spawned first and keeps its slot when a pack
 is cut. A run with a stage cut below `maxEnemiesPerStage` for lack of free slots still pays on a clear,

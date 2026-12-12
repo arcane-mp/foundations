@@ -142,7 +142,7 @@ Events.on("chatCommand", (player: HogwartsMpPlayer, message: string, command: st
     void router.handle(player as unknown as ExpeditionPlayer, message, command, args);
 });
 Events.on("npcDied", (npcId: number) => { expeditions.npcDied(Number(npcId)); });
-Events.on("playerDied", (player: HogwartsMpPlayer) => { expeditions.downed(player.id); });
+Events.on("playerDied", (player: HogwartsMpPlayer, killerNpcId?: number | null) => { expeditions.downed(player.id, killerNpcId ?? null); });
 Events.on("playerDowned", (player: HogwartsMpPlayer) => { expeditions.downed(player.id); });
 Events.on("playerDownedEnd", (player: HogwartsMpPlayer) => { expeditions.revived(player.id); });
 Events.on("playerDisconnect", (player: HogwartsMpPlayer) => { editor.forget(player.id); });

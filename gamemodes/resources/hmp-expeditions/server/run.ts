@@ -111,6 +111,9 @@ export class Run {
 
     revived(playerId: number): void { this.down.delete(playerId); }
 
+    /** The fighters still in and not down. */
+    get up(): number[] { return [...this.party].filter((id) => !this.down.has(id)); }
+
     /** A fighter left for good; true when nobody is left. */
     leave(playerId: number): boolean {
         this.party.delete(playerId);

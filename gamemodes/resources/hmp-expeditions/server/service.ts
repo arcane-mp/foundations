@@ -1,5 +1,5 @@
 import type { HmpActivities, HmpActivitySession } from "../../../../resources/hmp-activities/types";
-import type { HmpNpcSnapshot, HmpNpcSpawnInput, HmpNpcStatus } from "../../../../resources/hmp-npcs/types";
+import type { HmpNpcCatalogEntry, HmpNpcSnapshot, HmpNpcSpawnInput, HmpNpcStatus } from "../../../../resources/hmp-npcs/types";
 import type { HmpProgressionRewardTransaction } from "../../../../resources/hmp-progression/types";
 import type { HmpExpedition, HmpExpeditionFinished, HmpExpeditionVector3 } from "../types";
 import type { HudState, ObjectiveState } from "../shared/types";
@@ -14,6 +14,8 @@ const HOLD_OWNER = "hmp-expeditions";
 /** How long a standing enemy may read as gone before the run fails, for its npcDied to arrive. */
 const VANISH_GRACE_MS = 5000;
 const VANISH_CHECK_MS = 2000;
+/** A client reports its own deaths, so one "felled by" line per fighter in this long. */
+const FELLED_GAP_MS = 5000;
 
 export interface ExpeditionPlayer {
     id: number;
@@ -42,6 +44,11 @@ export interface ExpeditionDependencies {
         setVirtualWorld(id: number, resource: string, world: number, map?: string): boolean;
         get(id: number): HmpNpcSnapshot | null;
         status(): HmpNpcStatus;
+        /** Pins an NPC's AI to a player's client; false when the host refuses or predates ArcaneMP 1.18. */
+        setOwner?(id: number, resource: string, player: number | null): boolean;
+        /** The managed NPC a client's combat claim names, when the claim can be true; null otherwise. */
+        verifyClaim?(npcId: number, playerId: number): HmpNpcSnapshot | null;
+        catalog?: { get(id: string): HmpNpcCatalogEntry | null };
     };
     player(id: number): ExpeditionPlayer | null;
     character(player: ExpeditionPlayer): { id: number; name: string } | null;
@@ -75,6 +82,8 @@ interface Party {
     endsAt: number;
     /** Standing enemies hmp-npcs no longer reports alive, and since when. */
     missing: Map<number, number>;
+    /** When each fighter's last "felled by" line went out. */
+    felledAt: Map<number, number>;
 }
 
 export function createExpeditionService(dependencies: ExpeditionDependencies) {
@@ -236,7 +245,7 @@ export function createExpeditionService(dependencies: ExpeditionDependencies) {
         const session = await activities.sessions.create(player, ACTIVITY_ID, { title: expedition.label, metadata: { expedition: expedition.id } });
         parties.set(session.id, {
             sessionId: session.id, expedition, phase: "forming", run: null, members: [], timers: new Set(),
-            world: 0, previousWorld: new Map(), ownerCursor: 0, endsAt: 0, missing: new Map(),
+            world: 0, previousWorld: new Map(), ownerCursor: 0, endsAt: 0, missing: new Map(), felledAt: new Map(),
         });
         byPlayer.set(player.id, session.id);
         return session;
@@ -326,6 +335,43 @@ export function createExpeditionService(dependencies: ExpeditionDependencies) {
         return owner;
     }
 
+    /**
+     * Moves the AI of standing enemies whose owner is down or gone to a fighter still up, in turn; a fighter the host
+     * refuses (not in the enemy's world within 300 m) passes to the next. Before ArcaneMP 1.18 every call is refused
+     * and the host keeps its own owner.
+     */
+    function handOff(party: Party): void {
+        const run = party.run;
+        if (!run || !npcs.setOwner || party.phase === "done") return;
+        const up = run.up.filter((id) => dependencies.player(id));
+        if (!up.length) return;
+        const standing = new Set(up);
+        let turn = 0;
+        for (const id of run.standing()) {
+            let owner: number | undefined;
+            try { owner = npcs.get(id)?.ownerId; } catch (_) { continue; }
+            if (owner === undefined || standing.has(owner)) continue;
+            for (let tries = 0; tries < up.length; tries++) {
+                let moved = false;
+                try { moved = npcs.setOwner(id, RESOURCE, up[turn++ % up.length]); } catch (_) { /* gone */ }
+                if (moved) break;
+            }
+        }
+    }
+
+    /** Names the enemy that felled a fighter, when the client's `killerNpcId` (ArcaneMP 1.18) can be true of this run's enemy. */
+    function felled(party: Party, playerId: number, killerNpcId: number | null): void {
+        if (killerNpcId === null || !npcs.verifyClaim || now() - (party.felledAt.get(playerId) ?? -Infinity) < FELLED_GAP_MS) return;
+        let npc: HmpNpcSnapshot | null = null;
+        try { npc = npcs.verifyClaim(killerNpcId, playerId); } catch (_) { return; }
+        if (!npc || byNpc.get(npc.id) !== party.sessionId) return;
+        party.felledAt.set(playerId, now());
+        const member = party.members.find((entry) => entry.playerId === playerId);
+        let label = npc.enemyId;
+        try { label = npcs.catalog?.get(npc.enemyId)?.label || label; } catch (_) { /* keep the id */ }
+        everyone(party, `${member?.characterName || member?.nickname || "A fighter"} was felled by ${label}`);
+    }
+
     function freeEnemySlots(): number {
         try {
             const status = npcs.status();
@@ -408,10 +454,13 @@ export function createExpeditionService(dependencies: ExpeditionDependencies) {
         else refresh(party);
     }
 
-    function downed(playerId: number): void {
+    /** A fighter died or kneels; `killerNpcId` is the enemy a death's client names (ArcaneMP 1.18), else null. */
+    function downed(playerId: number, killerNpcId: number | null = null): void {
         const party = partyFor(playerId);
         if (!party?.run || (party.phase !== "countdown" && party.phase !== "running")) return;
-        if (party.run.downed(playerId)) { everyone(party, "The whole party has fallen"); void finish(party, "wiped", true); }
+        if (party.run.party.has(playerId)) felled(party, playerId, killerNpcId);
+        if (party.run.downed(playerId)) { everyone(party, "The whole party has fallen"); void finish(party, "wiped", true); return; }
+        handOff(party);
     }
 
     function revived(playerId: number): void {
@@ -430,7 +479,8 @@ export function createExpeditionService(dependencies: ExpeditionDependencies) {
         everyone(party, `${party.members.find((member) => member.playerId === playerId)?.nickname || "A fighter"} left the expedition`);
         if (empty) { void finish(party, "abandoned", true); return; }
         // The last fighter standing can leave during the countdown too; the others may still be down.
-        if (run.wiped) { everyone(party, "The whole party has fallen"); void finish(party, "wiped", true); }
+        if (run.wiped) { everyone(party, "The whole party has fallen"); void finish(party, "wiped", true); return; }
+        handOff(party);
     }
 
     async function leave(player: ExpeditionPlayer): Promise<boolean> {
