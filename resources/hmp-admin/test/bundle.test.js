@@ -84,6 +84,12 @@ const fallResets = [];
 global.Events = { on: (name, handler) => clientHandlers.set(name, handler) };
 global.setInterval = (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; };
 global.clearInterval = () => {};
+const realSetTimeout = global.setTimeout;
+const realClearTimeout = global.clearTimeout;
+const timeouts = [];
+global.setTimeout = (callback, ms) => { const timer = { callback, ms, cleared: false }; timeouts.push(timer); return timer; };
+global.clearTimeout = (timer) => { if (timer) timer.cleared = true; };
+let invulnerable = false;
 global.Key = { isDown: (key) => keys.has(key) };
 global.Game = { areControlsLocked: () => false, notify() {} };
 global.Camera = { capture: () => ({ rotation: { pitch: 0, yaw: 0, roll: 0 } }) };
@@ -97,7 +103,7 @@ global.LocalPlayer = {
     setVisibility: (visible) => { visibility.push(visible); return true; },
     stopPlayerInput: () => { input.push("stop"); return true; },
     restorePlayerInput: () => { input.push("restore"); return true; },
-    stateInfo: { setInvulnerableToDamage: () => true },
+    stateInfo: { setInvulnerableToDamage: (value) => { invulnerable = value; return true; } },
 };
 require(path.resolve(__dirname, "..", "dist", "client.js"));
 assert.ok(clientHandlers.has("hmp-admin:noclip"));
@@ -144,6 +150,46 @@ assert.deepStrictEqual(shown, [false, true], "an ArcaneMP 1.16 host hides the ad
 assert.strictEqual(visibility.length, 4, "the deprecated setVisibility is left alone when setVisible exists");
 delete global.LocalPlayer.setVisible;
 
+const lastTimeout = (ms) => timeouts.filter((timer) => timer.ms === ms).at(-1);
+function leaveNoclip() {
+    flyOneTick([]);
+    const before = intervals.length;
+    clientHandlers.get("hmp-admin:noclip")(JSON.stringify({ enabled: false }));
+    assert.strictEqual(invulnerable, true, "leaving no-clip keeps the fall protection");
+    return before;
+}
+let before = leaveNoclip();
+assert.strictEqual(intervals.length, before + 1, "a host before ArcaneMP 1.17 polls the height");
+for (let tick = 0; tick < 6; tick++) intervals.at(-1).callback();
+assert.strictEqual(invulnerable, false, "a height held still ends the protection");
+leaveNoclip();
+lastTimeout(10000).callback();
+assert.strictEqual(invulnerable, false, "the protection never outlasts 10 s");
+
+let inAir = true;
+global.LocalPlayer.isInAir = () => inAir;
+before = leaveNoclip();
+assert.strictEqual(intervals.length, before, "an ArcaneMP 1.17 host does not poll the height");
+lastTimeout(250).callback();
+assert.strictEqual(intervals.length, before, "a player in the air waits for the landing");
+assert.strictEqual(invulnerable, true);
+clientHandlers.get("localLanded")({ fallCm: 1200 });
+assert.strictEqual(invulnerable, false, "localLanded ends the protection");
+assert.ok(lastTimeout(10000).cleared && lastTimeout(250).cleared === false, "the landing clears the cap");
+inAir = false;
+before = leaveNoclip();
+lastTimeout(250).callback();
+assert.strictEqual(intervals.length, before + 1, "a player not in the air, mounted or in an animal form is watched by height");
+for (let tick = 0; tick < 6; tick++) intervals.at(-1).callback();
+assert.strictEqual(invulnerable, false);
+flyOneTick([]);
+clientHandlers.get("localLanded")({ fallCm: 0 });
+assert.strictEqual(invulnerable, true, "a landing outside the watch leaves no-clip's protection alone");
+clientHandlers.get("hmp-admin:noclip")(JSON.stringify({ enabled: false }));
+clientHandlers.get("resourceStop")("hmp-admin");
+assert.strictEqual(invulnerable, false);
+delete global.LocalPlayer.isInAir;
+
 let stopAlls = 0;
 global.Audio = { stopAll: () => { stopAlls++; return true; } };
 const silenceMode = (enabled) => clientHandlers.get("hmp-admin:silence-mode")(JSON.stringify({ enabled }));
@@ -169,6 +215,9 @@ silenceMode(true);
 clientHandlers.get("resourceStop")("hmp-admin");
 enterRegion("HOG_GreatHall");
 assert.strictEqual(stopAlls, 4, "stopping the resource ends silence mode");
+
+global.setTimeout = realSetTimeout;
+global.clearTimeout = realClearTimeout;
 
 void (async () => {
     await handlers.get("resourceStart")("hmp-admin");

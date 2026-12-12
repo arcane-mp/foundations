@@ -737,6 +737,11 @@ declare global {
         on(eventName: "npcSpellHit", listener: (casterId: number, npcId: number, spell: string, damage: number) => unknown): void;
         /** Client: the local player's anchor ended, the frame after; `reason` is "script" for a `releaseAnchor`. */
         on(eventName: "anchorReleased", listener: (reason: string, at: HogwartsMpVector3) => unknown): void;
+        /**
+         * Client (ArcaneMP `1.17` or newer): the local player landed after a jump or a fall; `fallCm` is the drop from the
+         * highest point. Never while mounted, on a broom or in an animal form.
+         */
+        on(eventName: "localLanded", listener: (info: { fallCm: number }) => unknown): void;
         on(eventName: "playerLocationChanged", listener: (player: HogwartsMpPlayer, current: HogwartsMpPlayerLocation | null, previous: HogwartsMpPlayerLocation | null) => unknown): void;
         /** A player's own map pick, held until every handler has run; one returning `false` refuses it. */
         on(eventName: "playerFastTravelRequest", listener: (player: HogwartsMpPlayer, request: { destinationId: string; from: "map" }) => boolean | void): void;
@@ -1065,6 +1070,8 @@ declare global {
         setVisibility(visible: boolean): boolean;
         /** The name `setVisibility` has from ArcaneMP `1.16`, which deprecates the old one. */
         setVisible?(visible: boolean): boolean;
+        /** Whether the local player is off the ground in a jump or a fall; false while mounted, on a broom or in an animal form. ArcaneMP `1.17` or newer. */
+        isInAir?(): boolean;
         clearVelocity(): boolean;
         /** Skips the next landing's fall damage and measures a fall from here, as the game does after a teleport past 1 m. */
         resetFall(): boolean;

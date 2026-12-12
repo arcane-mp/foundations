@@ -176,6 +176,11 @@ no-clip began plus the real drop, and past 16 m the game kills outright, invulne
 without `resetFall`, leaving no-clip on a roof 20 m above where it began, or 10 m up in the air,
 still kills the admin.
 
+The protection holds until the admin lands, and never longer than 10 seconds. On ArcaneMP `1.17` or
+newer an admin the client reports in the air (`LocalPlayer.isInAir`) keeps it until the game's
+`localLanded` event. An older host, and an admin on the ground, mounted, on a broom or in an animal
+form (where the game raises no landing), keep it until their height has held still for half a second.
+
 Revive player is offered while the target is dead and stands them up through the game's own get-up,
 granted with `admin.freeze`. It needs HogwartsMP `1.10` or newer for `player.revive`; on an older host it
 reports that the host cannot revive. A death the server respawns on its own (server.json
