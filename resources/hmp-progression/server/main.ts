@@ -135,6 +135,7 @@ if (config.enableCommands) Events.on("chatCommand", (player: Player, _message: s
 
 Events.on("resourceStart", async (name?: string) => {
     if (name && name !== "hmp-progression") return;
-    await service.start();
+    try { await service.start(); }
+    catch (error) { logger.error(`Could not start; the next call tries again: ${messageOf(error)}`); return; }
     logger.info("Character progression, replay-safe rewards, and managed talents ready");
 });

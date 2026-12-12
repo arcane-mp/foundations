@@ -201,6 +201,17 @@ async function run(): Promise<void> {
     await service.stop();
     assert.deepStrictEqual(player.commonRooms, [], "stopping takes the access back");
 
+    let failMigrations = 1;
+    const flaky = createHousesService({
+        repository: { ...repository, migrate: async () => { if (failMigrations-- > 0) throw new Error("hmp-mysql is not ready"); } },
+        core: core as never, events: { emit: () => undefined }, logger: { info: () => true, warn: () => true, error: () => true }, config: baseConfig, migrations: [],
+    });
+    await assert.rejects(flaky.start(), /not ready/);
+    assert.strictEqual(flaky.status().state, "degraded");
+    await flaky.start();
+    assert.strictEqual(flaky.status().state, "ready", "the second start succeeds once the database is there");
+    await flaky.stop();
+
     // commonRoomGroups open every common room and follow group changes.
     const warnings: string[] = [];
     const logger = { info: () => true, warn: (message: unknown) => { warnings.push(String(message)); return true; }, error: () => true };

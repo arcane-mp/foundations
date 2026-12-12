@@ -147,6 +147,7 @@ Events.on("chatCommand", (player: HmpEmotePlayer, message: string, command: stri
 
 Events.on("resourceStart", async (name?: string) => {
     if (name && name !== "hmp-emotes") return;
-    await service.ready();
+    try { await service.ready(); }
+    catch (error) { logger.error(`Could not start; the next call tries again: ${error instanceof Error ? error.message : String(error)}`); return; }
     logger.info(`Emotes ready with ${service.status().aliases} alias(es)`);
 });

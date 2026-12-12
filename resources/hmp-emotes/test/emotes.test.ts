@@ -147,4 +147,23 @@ async function playerActivities(): Promise<void> {
     service.stop();
 }
 
-run().then(playerActivities).then(() => console.log("hmp-emotes tests passed"));
+async function retriedStart(): Promise<void> {
+    let failStarts = 1;
+    const service = serviceModule.createEmoteService<HmpEmotePlayer>({
+        database: {} as never,
+        repository: { start: async () => { if (failStarts-- > 0) throw new Error("hmp-mysql is not ready"); }, list: async () => [], put: async () => {} } as never,
+        core: { groups: { has: async () => false }, accounts: { getByPlayer: () => null } } as never,
+        config: {
+            command: "emote", enabled: true, allowAll: false, maxFavorites: 2, maxAliases: 10,
+            editorGroups: [], ui: { url: "fw://resources/hmp-emotes/dist/menu.html" }, aliases: {}, activities: [],
+        },
+        migrations: [], players: () => [], events: { emit() {} }, warn: () => undefined, now: () => 100,
+    });
+    await assert.rejects(service.ready(), /not ready/);
+    assert.strictEqual(service.status().state, "degraded");
+    assert.strictEqual(await service.ready(), true, "the next call starts again once the database is there");
+    assert.strictEqual(service.status().state, "ready");
+    service.stop();
+}
+
+run().then(playerActivities).then(retriedStart).then(() => console.log("hmp-emotes tests passed"));

@@ -118,6 +118,7 @@ if (config.enableCommands) Events.on("chatCommand", (player: Player, _message: u
 
 Events.on("resourceStart", async (name?: string) => {
     if (name && name !== "hmp-houses") return;
-    await houses.start();
+    try { await houses.start(); }
+    catch (error) { logger.error(`Could not start; the next call tries again: ${messageOf(error)}`); return; }
     logger.info("Character houses, native synchronization and House Cup ledger ready");
 });

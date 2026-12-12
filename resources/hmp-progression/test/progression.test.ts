@@ -131,6 +131,21 @@ async function run(): Promise<void> {
     assert.ok(emitted.some((entry) => entry.name === "hmp:progression:changed"));
     await service.stop();
     assert.equal(service.status().state, "stopped");
+
+    let failMigrations = 1;
+    const flaky = createProgressionService({
+        repository: { ...repository, migrate: async () => { if (failMigrations-- > 0) throw new Error("hmp-mysql is not ready"); return {}; } } as never,
+        core: { characters: { active: () => null }, sessions: { all: () => [] } } as never,
+        events: { emit: () => undefined },
+        logger: { info() {}, warn() {}, error() {} } as never,
+        config: { enableCommands: true, command: "progression", adminGroups: [], maximumExperience: 1000, maximumTalentPoints: 10, nativeRequestTimeoutMs: 1000, flooFlames: true, fieldGuide: true },
+        migrations: [],
+    });
+    await assert.rejects(flaky.start(), /not ready/);
+    assert.equal(flaky.status().state, "degraded");
+    await flaky.start();
+    assert.equal(flaky.status().state, "ready", "the second start succeeds once the database is there");
+    await flaky.stop();
     console.log("hmp-progression service tests passed");
 }
 

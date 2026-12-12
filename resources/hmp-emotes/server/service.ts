@@ -45,18 +45,24 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         configured.set(definition.name, { ...definition, source: "config" });
     }
 
-    const startPromise = repository.start(dependencies.migrations)
-        .then(() => repository.list())
-        .then((rows) => {
-            for (const row of rows) persisted.set(row.name, row);
-            state = "ready";
-            return true;
-        })
-        .catch((error: unknown) => {
-            state = "degraded";
-            lastError = error instanceof Error ? error.message : String(error);
-            throw error;
-        });
+    let startPromise: Promise<boolean> | null = null;
+    function started(): Promise<boolean> {
+        startPromise ??= repository.start(dependencies.migrations)
+            .then(() => repository.list())
+            .then((rows) => {
+                for (const row of rows) persisted.set(row.name, row);
+                state = "ready";
+                return true;
+            })
+            .catch((error: unknown) => {
+                state = "degraded";
+                lastError = error instanceof Error ? error.message : String(error);
+                startPromise = null;
+                throw error;
+            });
+        return startPromise;
+    }
+    started().catch(() => undefined);
 
     function effectiveMap(): Map<string, HmpEmoteAliasRecord> {
         const result = new Map<string, HmpEmoteAliasRecord>(configured);
@@ -128,7 +134,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
     }
 
     async function pushAliases(player: P): Promise<boolean> {
-        await startPromise;
+        await started();
         return emit(player, "hmp-emotes:aliases", {
             aliases: Object.fromEntries(publicDefinitions().map((entry) => [entry.name, entry])),
             canEdit: await canEdit(player),
@@ -148,7 +154,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
     }
 
     async function persist(player: P, record: PersistedAlias): Promise<HmpEmoteAliasRecord> {
-        await startPromise;
+        await started();
         await requireEditor(player);
         await repository.put({ ...record, actorAccountId: actorAccountId(player) });
         const stored = { ...record, updatedByAccountId: actorAccountId(player), updatedAt: new Date(now()).toISOString() };
@@ -194,7 +200,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
             return persist(player, { ...definition, source: "database", hidden: false });
         },
         async allow(player: P, raw: HmpEmoteCandidate) {
-            await startPromise;
+            await started();
             await requireEditor(player);
             const path = pathOf(raw?.path);
             const existing = [...effectiveMap().values()].find((entry) => entry.path === path);
@@ -209,7 +215,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
             return persist(player, { ...definition, source: "database", hidden: false });
         },
         async deny(player: P, rawPath: string) {
-            await startPromise;
+            await started();
             await requireEditor(player);
             const path = pathOf(rawPath);
             const matches = [...effectiveMap().values()].filter((entry) => entry.path === path);
@@ -232,7 +238,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         list: publicDefinitions,
         get(rawName: string) { try { return publicDefinitions().find((entry) => entry.name === nameOf(rawName)) || null; } catch (_) { return null; } },
         async play(player: P, rawName: string) {
-            await startPromise;
+            await started();
             if (!config.enabled) return false;
             const definition = emotes.get(rawName);
             if (!definition) return false;
@@ -243,7 +249,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
 
     const ui = Object.freeze({
         async open(player: P) {
-            await startPromise;
+            await started();
             if (!config.enabled) return false;
             openMenus.add(player.id);
             return emit(player, "hmp-emotes:open", {});
@@ -299,7 +305,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         ui,
         activities,
         status: () => ({ state, lastError, aliases: effectiveMap().size, configuredAliases: configured.size, registeredAliases: registered.size, persistedOverrides: persisted.size, readyClients: clients.size, openMenus: openMenus.size, uptimeMs: now() - startedAt }),
-        ready: () => startPromise,
+        ready: () => started(),
         async onClientReady(player: P) {
             clients.add(player.id);
             emit(player, "hmp-emotes:configure", { contract: UI_CONTRACT, url: config.ui.url });

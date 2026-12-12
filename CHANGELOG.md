@@ -37,6 +37,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-progression`, `hmp-houses` and `hmp-emotes` start again after a failed start. Each kept the first
+  start's promise, rejected or not, so a database that was not ready yet when the resource started (or a
+  migration that failed once) left every later call failing with the same error until the resource was
+  restarted by hand: no experience, House points, talents or emote aliases. A failed start is now tried
+  again by the next call that needs it, as `hmp-core` does, and the `resourceStart` handler logs the failure
+  instead of leaving an unhandled rejection.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

@@ -51,6 +51,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         }).catch((error) => {
             state = "degraded";
             lastError = messageOf(error).slice(0, 191);
+            startPromise = null;
             throw error;
         });
         return startPromise;
