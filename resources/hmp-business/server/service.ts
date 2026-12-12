@@ -605,6 +605,7 @@ function createBusinessService(dependencies: BusinessDependencies): BusinessServ
         const { offer, stock } = normalizeOffer(record.business.id, shop.id, raw, boundsFor(record.business.currency));
         if (!inventory.items.get(offer.item)) throw businessError("HMP_BUSINESS_ITEM", `Item '${offer.item}' does not exist.`);
         const before = record.offers.get(offerKey(shop.id, offer.id)) || null;
+        if (before && before.item !== offer.item) throw businessError("HMP_BUSINESS_OFFER", `Offer '${offer.id}' sells ${before.item}; add a new offer for ${offer.item}.`);
         if (offer.unlimited && !before?.unlimited && !trusted) throw businessError("HMP_BUSINESS_ADMIN", "Only an administrator can offer unlimited stock.");
         if (offer.sellPrice !== undefined && !trusted) throw businessError("HMP_BUSINESS_BUYBACK", "Buyback prices derive from the item's reference value; set a buyback ratio instead.");
         if (offer.buybackRatio !== null && offer.buybackRatio !== (before?.buybackRatio ?? null)) {

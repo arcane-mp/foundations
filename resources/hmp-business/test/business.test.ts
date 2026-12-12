@@ -595,3 +595,19 @@ test("derives buyback prices from reference values and keeps managers off their 
     assert.ok(state.inputs.some((dialog) => JSON.stringify(dialog).includes("Buyback share")));
     assert.ok(state.notifications.some((entry) => entry.description.includes("buys back at Ⓖ5")));
 });
+
+test("keeps the item of an existing offer, so shelved stock never becomes another item", async () => {
+    const state = setup();
+    await pippins(state);
+    await state.service.stock.restock(state.josh, "pippins", "hogsmeade", "wiggenweld", 3);
+    assert.strictEqual(state.stocks.get(`${key}:wiggenweld`), 8);
+
+    await assert.rejects(
+        state.service.offers.set("pippins", "hogsmeade", { id: "wiggenweld", item: "native:edurus_potion", buyPrice: 25, maxQuantity: 6 }, { actor: state.josh }),
+        { code: "HMP_BUSINESS_OFFER" },
+    );
+    assert.strictEqual(state.service.offers.get("pippins", "hogsmeade", "wiggenweld")?.item, "native:wiggenweld_potion");
+
+    await state.service.stock.withdraw(state.josh, "pippins", "hogsmeade", "wiggenweld", 8);
+    assert.strictEqual(state.counts.get("native:edurus_potion") ?? 0, 0);
+});
