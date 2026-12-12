@@ -519,6 +519,12 @@ declare global {
         kill(): void;
         setDisposition(disposition: "hostile" | "friendly"): void;
         forceTarget(playerId: number, holdSeconds?: number, applyTicks?: number): void;
+        /**
+         * Has that player's client run its AI (`ownerId`) while they stay in its world within 400 m; 0 or null gives it
+         * back. False when it is dead or the player is not in its world within 300 m. ArcaneMP 1.18 or newer (the
+         * contract declares it static; it is called on the NPC).
+         */
+        setOwner?(playerId: number | null): boolean;
         /** The virtual world scripts put it in; outside Overland it replicates combined with its map. */
         readonly virtualWorld: number;
         /** Moves it into a world within `map` (a `location().areaId`; left out, its current map). An older host ignores `map`. */
@@ -720,6 +726,15 @@ declare global {
         on(eventName: "npcWaypoint", listener: (npc: HogwartsMpNpc, index: number, lap: number) => unknown): void;
         /** An NPC's path or follow ended; "replaced" is raised before the new path's events. */
         on(eventName: "npcMoveEnded", listener: (npc: HogwartsMpNpc, reason: "arrived" | "stopped" | "replaced" | "unreachable" | "targetGone") => unknown): void;
+        /**
+         * A player's game reported their death. `killerNpcId` (ArcaneMP 1.18 or newer; absent before) is the server NPC
+         * whose hit within the last 10 seconds killed them, null for any other death. Client-reported.
+         */
+        on(eventName: "playerDied", listener: (player: HogwartsMpPlayer, killerNpcId?: number | null) => unknown): void;
+        /** A server NPC's hit cost a player `amount` health (ArcaneMP 1.18 or newer). Client-reported. */
+        on(eventName: "playerDamaged", listener: (player: HogwartsMpPlayer, amount: number, npcId: number, enemyId: string) => unknown): void;
+        /** A player's spell struck a server NPC; `damage` is the caster's game's price for it (ArcaneMP 1.18 or newer). Client-reported. */
+        on(eventName: "npcSpellHit", listener: (casterId: number, npcId: number, spell: string, damage: number) => unknown): void;
         /** Client: the local player's anchor ended, the frame after; `reason` is "script" for a `releaseAnchor`. */
         on(eventName: "anchorReleased", listener: (reason: string, at: HogwartsMpVector3) => unknown): void;
         on(eventName: "playerLocationChanged", listener: (player: HogwartsMpPlayer, current: HogwartsMpPlayerLocation | null, previous: HogwartsMpPlayerLocation | null) => unknown): void;
