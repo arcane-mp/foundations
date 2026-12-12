@@ -240,8 +240,10 @@ assert.deepStrictEqual(created, ["Wolf"]);
 const owned: Array<number | null> = [];
 const healths: number[] = [];
 let ownerAnswer = true;
+const arenaHandles: Array<{ alive: boolean }> = [];
 const arena = { create(enemyId: string, at: NativeNpcSpawnOptions | number) {
     const npc = native.create(enemyId, 0, 0, 0, typeof at === "object" ? at.disposition : undefined);
+    arenaHandles.push(npc);
     return Object.assign(npc, {
         position: { x: 0, y: 0, z: 0 }, virtualWorld: 0,
         setHealth(value: number) { healths.push(value); npc.health = value; },
@@ -280,6 +282,23 @@ assert.strictEqual(combat.verifyClaim(troll.id, 3), null, "another virtual world
 assert.strictEqual(combat.verifyClaim(troll.id, 9), null, "no such player");
 assert.strictEqual(combat.verifyClaim(9999, 1), null, "an NPC this service does not manage");
 assert.strictEqual(combat.verifyClaim(null as never, 1), null);
+// Fails closed: a handle that reports no world is in the one setVirtualWorld last gave it, else world 0.
+const unplaced = createNpcsService({
+    config: { maximumManagedNpcs: 2, maximumPerResource: 2 },
+    native: { create: (enemyId: string) => Object.assign(native.create(enemyId, 0, 0, 0), { position: { x: 0, y: 0, z: 0 }, setVirtualWorld() {} }) },
+    player: (id) => fighters.get(id) || null,
+});
+const ghost = unplaced.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 } });
+assert.strictEqual(unplaced.verifyClaim(ghost.id, 3), null, "no world readback is world 0, not any world");
+assert.strictEqual(unplaced.verifyClaim(ghost.id, 1)?.id, ghost.id);
+assert.strictEqual(unplaced.setVirtualWorld(ghost.id, "gauntlet", 7), true);
+assert.strictEqual(unplaced.verifyClaim(ghost.id, 1), null, "placed in world 7 by this service");
+assert.strictEqual(unplaced.verifyClaim(ghost.id, 3)?.id, ghost.id);
+const fallen = combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 } });
+arenaHandles.at(-1)!.alive = false;
+assert.strictEqual(combat.verifyClaim(fallen.id, 1), null, "a dead NPC names no claim");
+assert.strictEqual(combat.playerDied(1, fallen.id), false);
+combat.destroy(fallen.id, "gauntlet");
 assert.strictEqual(combat.playerDied(1, troll.id), true);
 assert.strictEqual(combat.playerDied(1, null), false, "a death with no NPC to name");
 assert.strictEqual(combat.playerDamaged(1, 42.5, troll.id), true);

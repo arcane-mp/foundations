@@ -15,7 +15,8 @@ import type {
 } from "../types";
 import type { NativeNpc, NativeNpcSpawnOptions, NativeNpcs, NpcsServiceOptions } from "./internal";
 
-interface ManagedNpc { resource: string; npc: NativeNpc }
+/** `world` is the last world setVirtualWorld gave it, for a handle that reports none. */
+interface ManagedNpc { resource: string; npc: NativeNpc; world?: number }
 
 interface NpcsService extends HmpNpcs {
     died(id: number): boolean;
@@ -198,6 +199,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         // Without a map, the call an older host's world-only setVirtualWorld knows.
         if (map === undefined) npc.setVirtualWorld(virtualWorld);
         else npc.setVirtualWorld(virtualWorld, map);
+        entry.world = virtualWorld;
         return true;
     }
 
@@ -247,7 +249,10 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         const player = entry ? options.player?.(who) : null;
         if (!entry || !player) return null;
         const npc = entry.npc;
-        if (typeof npc.virtualWorld === "number" && Number(player.virtualWorld || 0) !== npc.virtualWorld) return null;
+        if (!npc.alive) return null;
+        // The host's readback, else the world this service last gave it; either side unknown is the shared world 0.
+        const world = typeof npc.virtualWorld === "number" ? npc.virtualWorld : entry.world ?? 0;
+        if (Number(player.virtualWorld ?? 0) !== Number(world)) return null;
         const from = npc.position;
         const to = player.position;
         if (!from || !to) return null;
@@ -400,7 +405,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
                 try { npc.destroy(); } catch { /* Best effort rollback. */ }
                 throw error;
             }
-            const entry = { resource, npc };
+            const entry: ManagedNpc = { resource, npc };
             managed.set(npc.id, entry);
             return snapshot(entry);
         },
