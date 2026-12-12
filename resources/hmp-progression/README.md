@@ -112,10 +112,11 @@ and the like). A join loads without the player's save, so without it these come 
   characters without control characters; anything else is dropped. Each connection may report 256 at
   once and 8 a second after that; the rest is not kept, with one warning. `gameSaveLimit` (default
   `2000`, 1-20000) caps the rows, and the beacons, kept per character; new ones past it are dropped, with
-  one warning per character.
+  one warning per character and kind until the resource restarts.
 
 It needs ArcaneMP `1.18` or newer for `player.setSaveData`, `player.setBeaconComplete` and their events; an
-older host logs a warning once and keeps nothing.
+older host logs a warning once and keeps nothing. The two tables are created by the resource's migrations
+on every host, whether `gameSave` is on or not, and stay empty while it is off.
 
 ## Events
 
