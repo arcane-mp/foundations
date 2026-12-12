@@ -309,6 +309,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         async onClientReady(player: P) {
             clients.add(player.id);
             emit(player, "hmp-emotes:configure", { contract: UI_CONTRACT, url: config.ui.url });
+            emit(player, "hmp-emotes:keys", { menu: config.enabled ? config.menuKey || "" : "" });
             emit(player, "hmp-emotes:activities", { activities: config.enabled && hostActivities(player) ? offeredActivities() : [] });
             await ui.sync(player);
             return true;

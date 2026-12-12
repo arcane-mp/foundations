@@ -60,8 +60,22 @@ stored in `hmp_emote_aliases` with the editor's account ID and update time. Favo
 under the `hmp-emotes:favorites` core metadata key and capped to keep event payloads below the Framework
 limit.
 
+`menuKey` gives the menu a key, named as `Key.bind` names keys; `""`, the default, gives it none and only
+the commands open it. On ArcaneMP `1.18` or newer the key is an **Open the emote menu** row of the game's
+Controls page (group **Emotes**), through `hmp-lib`'s shortcuts, with `menuKey` as its default, so players
+can rebind it; an older host binds `menuKey` with `Key.bind`. A press asks the server, which opens the menu
+as `/emote menu` does, rate-limited with the menu's other requests:
+
+```json
+{
+  "menuKey": "o"
+}
+```
+
+Pick a key the game leaves free: the game still sees the key too.
+
 Environment overrides are `HMP_EMOTES_CONFIG`, `HMP_EMOTES_COMMAND`, `HMP_EMOTES_ENABLED`,
-`HMP_EMOTES_ALLOW_ALL`, and `HMP_EMOTES_UI_URL`. `HMP_EMOTES_BROWSE_UNALIASED` and the equivalent
+`HMP_EMOTES_ALLOW_ALL`, `HMP_EMOTES_UI_URL`, and `HMP_EMOTES_MENU_KEY`. `HMP_EMOTES_BROWSE_UNALIASED` and the equivalent
 configuration property remain accepted as compatibility names for `allowAll`.
 
 ## Player activities

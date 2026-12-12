@@ -52,6 +52,7 @@ assert.match(menu, /em:activities/);
 assert.ok(serverHandlers.has("client:hmp-emotes:ready"));
 assert.ok(serverHandlers.has("client:hmp-emotes:alias-set"));
 assert.ok(serverHandlers.has("client:hmp-emotes:allow-toggle"));
+assert.ok(serverHandlers.has("client:hmp-emotes:menu-request"));
 assert.ok(commands.has("emote"));
 
 const clientExports = new Map();
@@ -91,6 +92,18 @@ clientHandlers.get("hmp-emotes:open")();
 assert.ok(webHandlers.has("allowToggle"));
 assert.strictEqual(shortcuts.length, 5);
 assert.deepStrictEqual(clientEmits.map((entry) => entry.name), ["hmp-emotes:ready"]);
+// No menuKey, no row; one becomes a Controls row on ArcaneMP 1.18 whose press asks the server for the menu.
+clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "" }));
+assert.strictEqual(shortcuts.length, 5);
+clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "o" }));
+const menuKey = shortcuts.at(-1);
+assert.deepStrictEqual([menuKey.id, menuKey.key, menuKey.label, menuKey.category], ["menu", "o", "Open the emote menu", "Emotes"]);
+assert.strictEqual(menuKey.when(), false, "the menu is open already");
+clientHandlers.get("hmp-emotes:close")();
+assert.strictEqual(menuKey.when(), true);
+menuKey.handler("o", "down");
+assert.strictEqual(clientEmits.at(-1).name, "hmp-emotes:menu-request");
+clientHandlers.get("hmp-emotes:open")();
 // An older host has no player activities: the menu is offered none.
 const offered = JSON.stringify({ activities: [{ id: "kite", variants: ["ravenclaw"] }, { id: "cards", variants: [] }] });
 clientHandlers.get("hmp-emotes:activities")(offered);

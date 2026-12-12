@@ -81,6 +81,11 @@ Events.onClient("hmp-emotes:alias-set", (player, raw) => {
     });
 });
 Events.onClient("hmp-emotes:menu-closed", (player) => service.ui.close(player));
+// The menu key from the game's Controls page opens the menu as /emote menu does.
+Events.onClient("hmp-emotes:menu-request", (player) => {
+    if (!actions.allow(player.id)) return;
+    run(player, () => service.ui.open(player));
+});
 Events.onClient("hmp-emotes:result", (player, raw) => {
     const text = String(parse(raw).text || "").trim().slice(0, 500);
     if (text) player.sendChat?.(`[emotes] ${text}`);

@@ -12,6 +12,8 @@ export interface EmoteConfig {
     maxAliases: number;
     editorGroups: Array<{ key: string; minimumGrade?: number }>;
     ui: { url: string };
+    /** The default key of the menu's row on the game's Controls page, as Key.bind names it; "" offers none. */
+    menuKey?: string;
     aliases: Record<string, string | Partial<HmpEmoteDefinition>>;
     /** The player activities offered through /emote and the menu; [] offers none. */
     activities: HmpEmoteActivityId[];

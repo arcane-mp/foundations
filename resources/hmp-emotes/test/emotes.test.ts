@@ -83,6 +83,7 @@ async function run(): Promise<void> {
     assert.ok(emitted.some((event) => event.name === "hmp-emotes:play"));
     await service.onClientReady(player);
     assert.ok(emitted.some((event) => event.name === "hmp-emotes:configure"));
+    assert.deepStrictEqual(JSON.parse(String(emitted.find((event) => event.name === "hmp-emotes:keys")?.payload)), { menu: "" }, "no menuKey by default");
     assert.strictEqual(service.status().state, "ready");
     service.stop();
     assert.strictEqual(service.status().state, "stopped");

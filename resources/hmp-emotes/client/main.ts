@@ -57,6 +57,8 @@ let previewOn = true;
 let controls: HmpControlLease | null = null;
 let placing: EmoteRow | null = null;
 let stopped = false;
+let menuKey = "";
+let removeMenuKey: (() => boolean) | null = null;
 // A host before HogwartsMP 1.11 has no player activities, so the menu offers none.
 const canStartActivities = typeof LocalPlayer.startActivity === "function";
 let activities: Array<{ id: string; variants: string[] }> = [];
@@ -266,7 +268,32 @@ for (const definition of [
     { id: "place-cancel", key: "escape", handler: () => placeStop(false) },
 ]) Input.shortcuts.register({ resource: "hmp-emotes", id: definition.id, key: definition.key, state: "down", priority: 1000, when: () => placing !== null, handler: definition.handler });
 
+/**
+ * The server's menuKey, a row of the game's Controls page on ArcaneMP 1.18 or newer (a plain Key.bind before);
+ * a press asks the server, which opens the menu as /emote menu does.
+ */
+function setMenuKey(key: string): void {
+    if (key === menuKey) return;
+    removeMenuKey?.();
+    removeMenuKey = null;
+    menuKey = "";
+    if (!key || stopped) return;
+    try {
+        removeMenuKey = Input.shortcuts.register({
+            resource: "hmp-emotes", id: "menu", key, label: "Open the emote menu", category: "Emotes", state: "down",
+            when: () => !visible && placing === null && !stopped, handler: () => server("hmp-emotes:menu-request"),
+        });
+        menuKey = key;
+    } catch (error) {
+        console.warn(`[hmp-emotes] could not bind the menu key '${key}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
 Events.on("hmp-emotes:configure", configure);
+Events.on("hmp-emotes:keys", (raw: unknown) => {
+    const value = parse(raw);
+    setMenuKey(typeof value.menu === "string" ? value.menu.trim().toLowerCase() : "");
+});
 Events.on("hmp-emotes:open", showMenu);
 Events.on("hmp-emotes:close", hideMenu);
 Events.on("hmp-emotes:stop", stopEmote);
