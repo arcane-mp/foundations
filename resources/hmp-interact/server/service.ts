@@ -74,6 +74,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     /** During a scan, each followed entity as resolved once for every player; null outside a scan. */
     let scanResolved: Map<string, ReturnType<InteractEntities["resolve"]>> | null = null;
     let warnedEntities = false;
+    let warnedRides = false;
     let entityTimer: unknown;
     let revision = 0;
     let stopped = false;
@@ -109,6 +110,21 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         return !definition.entity || entityPrompts;
     }
 
+    /** A seat on a world object, which its sitter rides. */
+    function ridden(definition: HmpInteractionDefinition<P>): boolean {
+        return Boolean(definition.seat && definition.entity?.kind === "worldObject");
+    }
+
+    /** Whether the host can carry this player on the seat's object; before ArcaneMP 1.17 the seat stays inert, with one warning. */
+    function canRide(player: P, definition: HmpInteractionDefinition<P>): boolean {
+        if (!ridden(definition) || (typeof player.attachTo === "function" && typeof player.detach === "function")) return true;
+        if (!warnedRides) {
+            warnedRides = true;
+            logger.warn(`[hmp-interact] '${definition.id}' seats players on a world object, which needs ArcaneMP 1.17 or newer; it stays inert`);
+        }
+        return false;
+    }
+
     /** Where the interaction is for this player now: its position, or its entity's while it shares their world. */
     function anchorOf(player: P, definition: HmpInteractionDefinition<P>): { x: number; y: number; z: number } | null {
         const followed = definition.entity;
@@ -140,7 +156,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             ...(messages.standUp === DEFAULT_MESSAGES.standUp ? {} : { standUp: messages.standUp }),
             interactions: [...interactions.values()]
                 .filter((definition) => definition.virtualWorld === undefined || definition.virtualWorld === virtualWorld)
-                .filter((definition) => followable(definition) && matchesContext(player, definition))
+                .filter((definition) => followable(definition) && canRide(player, definition) && matchesContext(player, definition))
                 .filter((definition) => !(definition.entity?.kind === "player" && definition.entity.id === Number(player.id)))
                 .map((definition) => outlines ? { ...publicZone(definition), radius: definition.radius } : publicZone(definition)),
         };
@@ -257,6 +273,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (!definition || (resource && definition.resource !== resource)) return false;
         interactions.delete(id);
         if (owns(definition)) unpublish(definition);
+        release(definition);
         lockedInteractions.delete(id);
         seats.delete(id);
         for (const reported of nearby.values()) reported.delete(id);
@@ -305,7 +322,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     function inRange(player: P, definition: HmpInteractionDefinition<P>): number | null {
         if (!player.position || ![player.position.x, player.position.y, player.position.z].every((value) => Number.isFinite(Number(value)))) return null;
         if (definition.virtualWorld !== undefined && Number(player.virtualWorld || 0) !== definition.virtualWorld) return null;
-        if (!matchesContext(player, definition)) return null;
+        if (!canRide(player, definition) || !matchesContext(player, definition)) return null;
         // A moving interaction is measured from where its entity is on the server now, never from the client.
         const anchor = anchorOf(player, definition);
         if (!anchor) return null;
@@ -330,14 +347,70 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         const owner = playerId(player);
         for (const [id, occupant] of seats) if (occupant === owner) seats.delete(id);
         seats.set(definition.id, owner);
-        if (emit(player, "hmp-interact:seat", { id: definition.id, ...seat })) return true;
+        if (ridden(definition) ? ride(player, definition) : emit(player, "hmp-interact:seat", { id: definition.id, ...seat })) return true;
         seats.delete(definition.id);
         return false;
     }
 
+    /** Carries the player on the seat's world object on every client, holding the seat's clip as the pose while it moves. */
+    function ride(player: P, definition: HmpInteractionDefinition<P>): boolean {
+        const seat = definition.seat;
+        let object: unknown;
+        try { object = dependencies.entities?.resolve("worldObject", Number(definition.entity?.id))?.handle; }
+        catch (_) { object = undefined; }
+        if (!seat || !object || typeof player.attachTo !== "function") return false;
+        let attached = false;
+        try {
+            attached = player.attachTo(object, {
+                offset: seat.position,
+                ...(seat.yaw === undefined ? {} : { yaw: seat.yaw }),
+                ...(seat.clip ? { pose: seat.clip } : {}),
+            }) === true;
+        } catch (error) {
+            logger.warn(`[hmp-interact] '${definition.id}' could not seat a rider`, error);
+        }
+        if (!attached) return false;
+        if (emit(player, "hmp-interact:seat", { id: definition.id, ridden: true })) return true;
+        unride(player);
+        return false;
+    }
+
+    function unride(player: P): boolean {
+        try { return player.detach?.() === true; }
+        catch (_) { return false; }
+    }
+
+    /** Takes the rider off a seat on a world object that goes away; their client drops the seat with the next snapshot. */
+    function release(definition: HmpInteractionDefinition<P>): void {
+        const occupant = seats.get(definition.id);
+        if (occupant === undefined || !ridden(definition)) return;
+        const rider = dependencies.players().find((candidate) => Number(candidate?.id) === occupant);
+        if (rider) unride(rider);
+    }
+
     function stand(player: P, rawId: string): boolean {
         const id = String(rawId || "").trim();
-        return seats.get(id) === playerId(player) && seats.delete(id);
+        const owner = playerId(player);
+        const definition = interactions.get(id);
+        if (!definition || !ridden(definition)) return seats.get(id) === owner && seats.delete(id);
+        // The client only asks: the seat is free once the host reports playerDetached, which detach raises.
+        if (seats.get(id) === owner && unride(player)) return true;
+        if (seats.get(id) === owner) seats.delete(id);
+        emit(player, "hmp-interact:unseat", { id });
+        return false;
+    }
+
+    /** The host ended a ride: a stand-up, the object destroyed, a death, a teleport or a disconnect. */
+    function detached(player: P, objectId: number): boolean {
+        const owner = Number(player?.id);
+        for (const [id, occupant] of seats) {
+            const definition = interactions.get(id);
+            if (occupant !== owner || !definition || !ridden(definition) || definition.entity?.id !== objectId) continue;
+            seats.delete(id);
+            emit(player, "hmp-interact:unseat", { id });
+            return true;
+        }
+        return false;
     }
 
     async function execute(player: P, definition: HmpInteractionDefinition<P>, option: HmpInteractionOption<P> | null): Promise<boolean> {
@@ -445,7 +518,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             const virtualWorld = Number(player.virtualWorld || 0);
             for (const definition of followed) {
                 if (definition.virtualWorld !== undefined && definition.virtualWorld !== virtualWorld) continue;
-                if (!player.position || !matchesContext(player, definition)) continue;
+                if (!player.position || !canRide(player, definition) || !matchesContext(player, definition)) continue;
                 const anchor = anchorOf(player, definition);
                 if (!anchor) continue;
                 const measured = distance(player.position, anchor);
@@ -494,7 +567,10 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         stopped = true;
         scheduleEntities();
         const count = interactions.size;
-        for (const definition of interactions.values()) if (owns(definition)) unpublish(definition);
+        for (const definition of interactions.values()) {
+            if (owns(definition)) unpublish(definition);
+            release(definition);
+        }
         interactions.clear();
         activePlayers.clear();
         lockedInteractions.clear();
@@ -518,6 +594,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         unregisterResource,
         disconnect,
         stand,
+        detached,
         setOutlines,
         scanEntities,
         stop,

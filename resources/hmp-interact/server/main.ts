@@ -28,7 +28,7 @@ const entities: InteractEntities = {
         const found: LiveEntity | null | undefined = kind === "player"
             ? (typeof PlayerManager.getById === "function" ? PlayerManager.getById(id) : PlayerManager.getAll().find((player) => player.id === id))
             : manager(kind)?.getAll().find((entity) => entity.id === id);
-        return found ? { position: found.position, virtualWorld: found.virtualWorld } : null;
+        return found ? { position: found.position, virtualWorld: found.virtualWorld, handle: found } : null;
     },
 };
 const interact = createInteractService<HmpInteractPlayer>({
@@ -60,6 +60,8 @@ Events.onClient("hmp-interact:trigger", (player, raw: unknown) => {
     interact.trigger(player, payloadId(raw)).catch((error) => logger.error("interaction trigger failed", error));
 });
 Events.onClient("hmp-interact:stand", (player, raw: unknown) => interact.stand(player, payloadId(raw)));
+// ArcaneMP 1.17 or newer; an older host never raises it, and never seats a rider.
+Events.on("playerDetached", (player: HmpInteractPlayer, object: { id: number } | null) => interact.detached(player, Number(object?.id)));
 Events.on("playerConnect", (player: HmpInteractPlayer) => interact.sync(player));
 Events.on("playerDisconnect", (player: HmpInteractPlayer) => interact.disconnect(player));
 Events.on("playerLocationChanged", (player: HmpInteractPlayer) => interact.sync(player));

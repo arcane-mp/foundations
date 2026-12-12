@@ -50,6 +50,7 @@ assert.deepStrictEqual([...serverExports.keys()], ["register", "unregister", "ge
 assert.ok(serverHandlers.has("client:hmp-interact:ready"));
 assert.ok(serverHandlers.has("client:hmp-interact:trigger"));
 assert.ok(serverHandlers.has("client:hmp-interact:stand"));
+assert.ok(serverHandlers.has("playerDetached"), "the host reports a rider's stand-up");
 serverExports.get("register")({
     id: "smoke.prop", resource: "smoke", label: "Prop", position: { x: 0, y: 0, z: 0 }, handler() {},
     object: { model: "/Game/Smoke.Smoke", streamRange: 20000, drawDistance: 0, material: "/Game/M_Smoke.M_Smoke" },

@@ -157,11 +157,13 @@ function normalizeInteraction<P>(raw: HmpInteractionDefinition<P>): HmpInteracti
     const interactionId = id(raw.id, "interaction id");
     const resource = id(raw.resource, "interaction resource");
     const follows = raw.entity === undefined || raw.entity === null ? undefined : entity(raw.entity, interactionId);
+    // A world object carries its seat's rider along (ArcaneMP 1.17 `player.attachTo`).
+    const ridden = follows?.kind === "worldObject" && Boolean(raw.seat);
     if (follows) {
         if (raw.position !== undefined) throw new TypeError(`interaction '${interactionId}' takes a position or an entity, not both`);
-        // A prop, a character or a seat stays where it was placed, so none of them can ride on a moving entity.
+        // A prop, a character or an anchored seat stays where it was placed, so none of them can ride on a moving entity.
         for (const field of ["object", "character", "seat"] as const) {
-            if (raw[field]) throw new TypeError(`interaction '${interactionId}' cannot follow an entity with ${field === "object" ? "a world object" : `a ${field}`}`);
+            if (raw[field] && !(field === "seat" && ridden)) throw new TypeError(`interaction '${interactionId}' cannot follow an entity with ${field === "object" ? "a world object" : `a ${field}`}`);
         }
     }
     const position = follows ? undefined : raw.position;
@@ -214,6 +216,13 @@ function normalizeInteraction<P>(raw: HmpInteractionDefinition<P>): HmpInteracti
     if (seat) {
         if (!seat.position || (raw.seat?.exit !== undefined && !seat.exit)) throw new TypeError(`interaction '${interactionId}' needs a finite seat position and exit`);
         if (options.length) throw new TypeError(`interaction '${interactionId}' cannot seat a menu of options`);
+        if (ridden) {
+            // The seat is an offset in the object's frame; the host stands a rider up where they are.
+            if (seat.exit) throw new TypeError(`interaction '${interactionId}' cannot give a seat on a world object an exit`);
+            if (Math.hypot(seat.position.x, seat.position.y, seat.position.z) > radius) throw new TypeError(`interaction '${interactionId}' must seat within its radius`);
+            // The host throws on a pose that is not an asset path.
+            if (raw.seat?.clip !== undefined && raw.seat.clip !== "" && !assetPath(raw.seat.clip)) throw new TypeError(`interaction '${interactionId}' has an invalid seat clip`);
+        }
         // anchor places the player exactly, so a mistyped seat would carry them off rather than sit them down.
         for (const spot of [seat.position, seat.exit]) {
             if (spot && position && Math.hypot(spot.x - Number(position.x), spot.y - Number(position.y), spot.z - Number(position.z)) > radius) {

@@ -36,6 +36,8 @@ interface Seat {
     id: string;
     clip?: string;
     exit?: { x: number; y: number; z: number };
+    /** The server carries the player on the interaction's world object; the host holds the pose, not this client. */
+    ridden?: boolean;
 }
 
 interface ClientGame {
@@ -251,7 +253,7 @@ function createInteractClient(options: {
     function scan(): HmpInteractionClientZone | HmpInteractionClientEntityZone | null {
         if (!enabled || stopped || options.game.areControlsLocked()) { hide(); return null; }
         // A seated player's F stands them up, whichever zone is nearest.
-        const seated = seat && zones.get(seat.id);
+        const seated = seat && (seat.ridden ? entityZones.get(seat.id) : zones.get(seat.id));
         if (seated) {
             active = seated;
             show(seated, standUpLabel);
@@ -272,6 +274,11 @@ function createInteractClient(options: {
     function sit(payload: unknown): boolean {
         const value = parse(payload);
         const id = String(value.id || "");
+        if (!stopped && id && value.ridden === true) {
+            seat = { id, ridden: true };
+            scan();
+            return true;
+        }
         const at = point(value.position);
         if (stopped || !id || !at) return false;
         const yaw = typeof value.yaw === "number" && Number.isFinite(value.yaw) ? { yaw: value.yaw } : {};
@@ -304,7 +311,8 @@ function createInteractClient(options: {
     /** Ends the seat this resource holds, whoever released the anchor. */
     function seatEnded(): void {
         const current = seat;
-        if (!current) return;
+        // A ride holds no anchor; the server reports its end.
+        if (!current || current.ridden) return;
         seat = null;
         if (current.clip) {
             try { options.localPlayer.playClip?.(""); }
@@ -317,11 +325,25 @@ function createInteractClient(options: {
     function standUp(): void {
         const current = seat;
         if (!current) return;
+        if (current.ridden) {
+            // Only a request: the server takes the rider off and answers with hmp-interact:unseat.
+            options.events.emitServer("hmp-interact:stand", JSON.stringify({ id: current.id }));
+            return;
+        }
         try {
             if (current.exit) options.localPlayer.releaseAnchor?.(current.exit);
             else options.localPlayer.releaseAnchor?.();
         } catch (_) { /* the host already released it */ }
         seatEnded();
+    }
+
+    /** The server freed the player's seat on a world object: they stood up, or the host ended the ride. */
+    function unseat(payload: unknown): boolean {
+        const id = String(parse(payload).id || "");
+        if (!seat || seat.id !== id) return false;
+        seat = null;
+        scan();
+        return true;
     }
 
     /** Rings each streamed zone's radius, and its prompt distance when nearer, while the server says outlines are on. */
@@ -384,7 +406,11 @@ function createInteractClient(options: {
         swallowWanted = value.swallowKey !== false;
         standUpLabel = typeof value.standUp === "string" && value.standUp ? value.standUp : "Stand up";
         // The seat's interaction went away, or the player left its world or area.
-        if (seat && !zones.has(seat.id)) standUp();
+        if (seat && !(seat.ridden ? entityZones.has(seat.id) : zones.has(seat.id))) {
+            standUp();
+            // A ride this client no longer lists has no prompt to stand up with.
+            seat = null;
+        }
         outlines = value.outlines === true;
         outline();
         scan();
@@ -449,6 +475,7 @@ function createInteractClient(options: {
     options.events.on("hmp-interact:seat", sit);
     // Death, a kneel, a teleport, a server hold or a map load end the anchor without this resource.
     options.events.on("anchorReleased", seatEnded);
+    options.events.on("hmp-interact:unseat", unseat);
     const timer = timers.setInterval(scan, 100);
     options.events.emitServer("hmp-interact:ready", "{}");
 

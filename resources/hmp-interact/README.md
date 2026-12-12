@@ -261,6 +261,42 @@ Seats need HogwartsMP `1.10` or newer for `LocalPlayer.anchor`. On an older host
 runs its handler, the player stays standing, and the seat is free again at once. A host before ArcaneMP
 `1.16` that refuses `seated` seats the player without it, and they can cast while seated.
 
+### Seats that ride a world object
+
+A seat can also sit on a moving prop: a boat, a cart, a carriage the server moves. Give the interaction
+an `entity` of kind `worldObject` with a `seat`, and the player rides the object through the host's
+`player.attachTo` on every client, theirs and later arrivals' included, moving and turning with it:
+
+```ts
+// `boat` is a WorldObject the server moves.
+Interact.register({
+    id: "lake.boat.bow",
+    resource: "hmp-boats",
+    label: "Sit",
+    entity: { kind: "worldObject", id: boat.id },
+    radius: 300,
+    seat: {
+        position: { x: 0, y: 80, z: 20 },
+        yaw: 180,
+        clip: "/Game/Animation/Human/Stations/Sitting/HUF_STN_SIT_Bench_Idle_EatingApple_ANM.HUF_STN_SIT_Bench_Idle_EatingApple_ANM",
+    },
+});
+```
+
+- `position` is where the feet go, in centimetres in the object's own frame, within `radius` of its
+  origin; `yaw` is in degrees against the object. `clip` must be an asset path; the host holds it as the
+  pose for as long as the ride lasts, so the client plays nothing.
+- A ride takes no `exit`: the player stands up where they are. `seated` does not apply to it.
+- F still reads **Stand up**, over the object, but the client only asks: the server calls
+  `player.detach()` and frees the seat when the host reports `playerDetached`. The host also ends the
+  ride when the object is destroyed, or the player dies, travels or disconnects, and the seat is free
+  again. Unregistering the interaction and stopping `hmp-interact` take the rider off.
+- A player on a broom or a beast cannot ride; the seat is handed back.
+
+Riding needs ArcaneMP `1.17` or newer for `player.attachTo`, `player.detach` and `playerDetached`. On an
+older host the seat registers but stays inert, with one warning: no prompt, no trigger. Other moving
+interactions on the same object work as before. Every other kind of entity still refuses a seat.
+
 ## Moving interactions
 
 An interaction can follow a live entity instead of standing at a `position`: a peddler NPC walking its
@@ -292,8 +328,9 @@ Interact.register({
 - F is checked like any other interaction: the server measures `radius` from where the entity is on the
   server when the trigger arrives, and again after a menu or progress. An entity in another virtual world
   than the player's, or one that is gone, does nothing. A player's own entity never prompts them.
-- The registration stays when its entity goes away; unregister it with the entity. It takes no `object`,
-  `character` or `seat`, which stay where they were placed, and `position` and `entity` are exclusive.
+- The registration stays when its entity goes away; unregister it with the entity. It takes no `object`
+  or `character`, which stay where they were placed, nor a `seat` except on a world object
+  ([seats that ride](#seats-that-ride-a-world-object)); `position` and `entity` are exclusive.
 
 | Key in `data/hmp-interact.json` | Environment | Default | Meaning |
 |---|---|---|---|

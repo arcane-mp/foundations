@@ -428,6 +428,14 @@ declare global {
         /** Ends the drive as "released", only this owner's when given; false when none matched. */
         stopMoving?(owner?: string): boolean;
         moving?(): HogwartsMpPlayerMoving | null;
+        /**
+         * Rides a world object on every client: `offset` (cm, the object's frame) is where the feet go, `yaw` is against the
+         * object and `pose` an AnimSequence held meanwhile. Ends with detach, the object's destruction, a disconnect, a death
+         * or travel, which playerDetached reports. False on a broom or a beast, dead, or for an object that is gone. ArcaneMP 1.17 or newer.
+         */
+        attachTo?(object: HogwartsMpEntity, options?: { offset?: HogwartsMpVector3; yaw?: number; pose?: string }): boolean;
+        /** Takes this player off the object they ride (playerDetached reports "script"); false when they rode nothing. ArcaneMP 1.17 or newer. */
+        detach?(exit?: { x: number; y: number; z: number; yaw?: number }): boolean;
         location?(): HogwartsMpPlayerLocation | null;
         /** Whether `viewer` sees this player: their setVisibleFor override, else setVisible. True for the player themselves. */
         isVisibleFor?(viewer: HogwartsMpPlayer): boolean;
@@ -724,6 +732,8 @@ declare global {
         on(eventName: "playerTeleportComplete", listener: (player: HogwartsMpPlayer, requestId: number, status: number, completion: HogwartsMpTeleportCompletion) => unknown): void;
         on(eventName: "playerMapTravelComplete", listener: (player: HogwartsMpPlayer, requestId: number, status: number, completion: HogwartsMpMapTravelCompletion) => unknown): void;
         on(eventName: "playerHoldEnded", listener: (player: HogwartsMpPlayer, owner: string, reason: string) => unknown): void;
+        /** A player stopped riding a world object (`player.attachTo`); with "objectDestroyed" the object is already gone. ArcaneMP 1.17 or newer. */
+        on(eventName: "playerDetached", listener: (player: HogwartsMpPlayer, object: HogwartsMpEntity, reason: "script" | "objectDestroyed" | "disconnect" | "death" | "teleport") => unknown): void;
         /** A key or Alohomora the player's client refused: on a lock the server holds (`selector`), or one only their policy locks (`selector` empty). */
         on(eventName: "doorUnlockRequest", listener: (player: HogwartsMpPlayer, door: { selector: string; name: string; id: string }) => unknown): void;
         /**

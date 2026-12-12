@@ -12,6 +12,10 @@ export interface HmpInteractPlayer {
     virtualWorld?: number;
     emit(eventName: string, payload?: unknown): void;
     location?(): HogwartsMpPlayerLocation | null;
+    /** Rides a world object on every client until `detach`; `playerDetached` reports the end (ArcaneMP 1.17 or newer). */
+    attachTo?(object: unknown, options?: { offset?: HmpInteractVector3; yaw?: number; pose?: string }): boolean;
+    /** Takes the player off the object they ride; false when they rode nothing (ArcaneMP 1.17 or newer). */
+    detach?(): boolean;
 }
 
 export interface HmpInteractionGroupRequirement {
@@ -107,16 +111,20 @@ export interface HmpInteractionCharacter {
     prop?: HmpInteractionCharacterProp;
 }
 
+/** On an interaction that follows a `worldObject`, the player rides the object (ArcaneMP 1.17 or newer). */
 export interface HmpInteractionSeat {
-    /** Floor-level sit point in world centimetres, such as a seat mesh's `AnimStart` socket. Within `radius`. */
+    /**
+     * Floor-level sit point in world centimetres, such as a seat mesh's `AnimStart` socket. Within `radius`.
+     * On a world object: where the feet go, in centimetres in the object's own frame, within `radius` of its origin.
+     */
     position: HmpInteractVector3;
-    /** Facing while seated, in degrees; the current facing when omitted. */
+    /** Facing while seated, in degrees; the current facing when omitted. On a world object, against the object. */
     yaw?: number;
     /** AnimSequence path held as the seated pose. */
     clip?: string;
-    /** Floor-level point to stand up at, clear of a table; omitted, the player stands up in place. Within `radius`. */
+    /** Floor-level point to stand up at, clear of a table; omitted, the player stands up in place. Within `radius`. Not on a world object. */
     exit?: HmpInteractVector3;
-    /** `false` lets the seated player cast; by default spells and Protego are refused while seated (ArcaneMP 1.16 or newer). */
+    /** `false` lets the seated player cast; by default spells and Protego are refused while seated (ArcaneMP 1.16 or newer). Not on a world object. */
     seated?: boolean;
 }
 
@@ -140,7 +148,8 @@ export interface HmpInteractionDefinition<P = HmpInteractPlayer> {
     position?: HmpInteractVector3;
     /**
      * Follow a live entity instead of a fixed position: the prompt rides over its body and the server
-     * measures the radius from where the entity is when F is pressed. Not with `object`, `character` or `seat`.
+     * measures the radius from where the entity is when F is pressed. Not with `object` or `character`, and
+     * a `seat` only on a `worldObject`, which the seated player rides (ArcaneMP 1.17 or newer).
      */
     entity?: HmpInteractionEntity;
     /** Server-side activation radius in centimetres. */
@@ -166,7 +175,7 @@ export interface HmpInteractionDefinition<P = HmpInteractPlayer> {
     object?: HmpInteractionWorldObject;
     /** Spawn a replicated Framework Character (dressed, stationary human) at `position`, owned by this interaction. */
     character?: HmpInteractionCharacter;
-    /** Seat the player once the handler succeeds; F stands them up. One player per seat; not with `options`. */
+    /** Seat the player once the handler succeeds; F stands them up. One player per seat; not with `options`. With a `worldObject` entity, they ride it. */
     seat?: HmpInteractionSeat;
     handler?(context: HmpInteractionContext<P>): unknown | Promise<unknown>;
     options?: ReadonlyArray<HmpInteractionOption<P>>;

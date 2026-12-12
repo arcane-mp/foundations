@@ -96,7 +96,8 @@ export interface InteractCharacters {
 
 /** Where a live entity is now, from the host's entity managers; null once it is gone. */
 export interface InteractEntities {
-    resolve(kind: HmpInteractionEntityKind, id: number): { position: HmpInteractVector3; virtualWorld?: number } | null;
+    /** `handle` is the host's own entity, which a seat on a world object hands to `player.attachTo`. */
+    resolve(kind: HmpInteractionEntityKind, id: number): { position: HmpInteractVector3; virtualWorld?: number; handle?: unknown } | null;
 }
 
 export interface InteractTimers {
@@ -130,8 +131,13 @@ export interface InteractDependencies<P extends HmpInteractPlayer> {
 export interface InteractService<P extends HmpInteractPlayer> extends HmpInteractServer<P> {
     unregisterResource(resource: string): number;
     disconnect(player: P): boolean;
-    /** The player's client reports them standing up from the interaction's seat, or never seated. */
+    /**
+     * The player's client reports them standing up from the interaction's seat, or never seated. On a seat that rides a
+     * world object it only asks: the server takes them off and frees the seat once the host reports `playerDetached`.
+     */
     stand(player: P, id: string): boolean;
+    /** The host's `playerDetached`: the player no longer rides the world object with this network id. */
+    detached(player: P, objectId: number): boolean;
     /** Outlines each zone in the player's snapshot on their screen, or stops; toggles when `enabled` is omitted. */
     setOutlines(player: P, enabled?: boolean): boolean;
     /** Tells each player which moving interactions are within their prompt distance now; the entity timer runs it. */
