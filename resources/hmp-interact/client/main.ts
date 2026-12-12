@@ -10,6 +10,7 @@ const interact = createInteractClient({
     localPlayer: LocalPlayer,
     game: Game,
     shapes: typeof Shapes === "undefined" ? undefined : Shapes,
+    keyLabel: (key: string) => Key.getLabel(key),
 });
 
 Exports.register("setEnabled", interact.setEnabled);

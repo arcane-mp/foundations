@@ -372,6 +372,12 @@ works as before. A seated player's **Stand up** prompt holds the key too.
 game. Swallowing needs ArcaneMP `1.16` or newer; on an older client the game still sees F, so a press next
 to one of its chairs can both run an interaction and sit the player down.
 
+On ArcaneMP `1.18` or newer the key is an **Interact** row in the game's Controls page (group
+**Interaction**, under the server's name), F by default. A player who rebinds it there presses their own
+key: the prompt shows that key's glyph (`Key.getLabel`) and the swallow moves to it within one scan,
+giving F back to the game. A rebind raises no event, so the client reads the key as it draws. An older
+host keeps F through `Key.bind` and the prompt keeps reading F.
+
 ## Player-facing texts
 
 The texts `hmp-interact` shows itself can be changed under `messages` in `data/hmp-interact.json`, to
