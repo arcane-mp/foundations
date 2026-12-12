@@ -368,9 +368,14 @@ Spells.castRecord(player, "Nox"); // the room went dark
 ```
 
 It is the server's word, not the player's, so the spell policy is not consulted. It returns false and sends
-nothing while a casting lock holds the player, or a block names that spell; `"Nox"` goes through both, since
-putting a light out casts nothing at anyone. The client refuses it too if a lock reached it first. Short names
-and Nox need ArcaneMP `1.18` or newer; an older client casts only a record path, or nothing without
+nothing while a casting lock holds the player, a block names that spell, or a cooldown set through `cooldown` covers
+it (from the moment it is set; the host does not say whether `castRecord` waits out the game's own). `"Nox"` goes
+through all three, since putting a light out casts nothing at anyone. A block names a game spell by its record, so a
+short name counts as its `DA_<name>SpellRecord` (`"Lumos"` as `DA_LumosSpellRecord`); a block that names a spell by
+anything else, such as `"Bombarda"` for the record `DA_ExpulsoSpellRecord`, does not catch it here, though the
+client's host block still refuses what the record names. True means it was sent, not that the game cast it. The client
+refuses it too if a lock reached it first. Short names, game record paths and Nox need ArcaneMP `1.18` or newer; an
+older client casts only a plugin-rooted mod record (a `/Game` path is refused there), or nothing without
 `Spells.castRecord`. Spell providers still take only plugin-rooted record paths: the host does not say whether
 `castRecord` honours the policy's spell locks, so a slot naming a game spell by short name could cast one the
 policy keeps from the player.

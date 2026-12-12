@@ -468,13 +468,25 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         return granted;
     }
 
+    // A block names a game spell by its record (DA_<name>SpellRecord or its path); a short name is that record here.
+    function castBlocked(player: P, spell: string): boolean {
+        return casting.isBlocked(player, spell) || (!spell.startsWith("/") && casting.isBlocked(player, `DA_${spell}SpellRecord`));
+    }
+
+    // The host doesn't say whether castRecord waits out the game's cooldown: the server's copy is checked here, at once
+    // and by the path's spell folder too.
+    function castCoolingDown(player: P, spell: string): boolean {
+        const name = spell.startsWith("/") ? (/\/Spells\/([^/]+)\//i.exec(spell)?.[1] ?? "") : spell;
+        return cooldowns.coolingDown(player, spell, name, false);
+    }
+
     // The server's word, not the player's: the game's own spell by record path or short name, or "Nox" to put out
-    // Lumos. Nothing but Nox is sent to a locked player, nor a spell a block names.
+    // Lumos. Nothing but Nox is sent to a locked player, nor a spell a block names or a server cooldown covers.
     function castRecord(player: P, rawSpell: string): boolean {
         if (stopped) throw new Error("hmp-spells is stopped");
         const spell = String(rawSpell ?? "").trim();
         if (!/^(?:[A-Za-z][A-Za-z0-9_]{1,63}|\/[A-Za-z0-9_/.-]{1,299})$/.test(spell)) throw new TypeError("spell must be a short name or a record path");
-        if (spell.toLowerCase() !== "nox" && (casting.isLocked(player) || casting.isBlocked(player, spell))) return false;
+        if (spell.toLowerCase() !== "nox" && (casting.isLocked(player) || castBlocked(player, spell) || castCoolingDown(player, spell))) return false;
         if (spell.toLowerCase() === "nox") sendingNox(player);
         player.emit("hmp-spells:cast-record", JSON.stringify({ spell }));
         return true;

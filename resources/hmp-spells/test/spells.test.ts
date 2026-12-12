@@ -875,6 +875,20 @@ async function run(): Promise<void> {
     assert.strictEqual(recorder.noxPending(newer), true);
     clock += 1500;
     assert.strictEqual(recorder.noxPending(newer), false, "and it closes");
+    // Nor past the server's own cooldown, from the moment it is set, by short name or path; nor a block's record by its
+    // short name.
+    assert.strictEqual(recorder.castRecord(caster, "Accio"), false, "the block's record by its short name");
+    recorder.casting.unblock(caster, "hmp-arena");
+    recorded.length = 0;
+    recorder.cooldown(caster, "Accio", 10, arena);
+    assert.strictEqual(recorder.castRecord(caster, "Accio"), false);
+    assert.strictEqual(recorder.castRecord(caster, "/Game/Spells/Accio/DA_AccioSpellRecord.DA_AccioSpellRecord"), false);
+    assert.strictEqual(recorder.castRecord(caster, "Nox"), true);
+    recorder.cooldown(caster, "Accio", 0, arena);
+    recorder.casting.block(caster, { resource: "hmp-arena", id: "dark", spells: ["DA_LumosSpellRecord"] });
+    assert.strictEqual(recorder.castRecord(caster, "Lumos"), false);
+    assert.strictEqual(recorder.castRecord(caster, "Accio"), true);
+    assert.deepStrictEqual(recorded, ["Nox", "Accio"]);
     recorder.stop();
     assert.throws(() => recorder.cooldown(cooler, "Glacius", 1, arena), /stopped/);
 

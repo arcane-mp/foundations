@@ -183,14 +183,15 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
         return told;
     }
 
-    function coolingDown(player: P, spell: string, name: string): boolean {
+    // `grace` false: no cast is on its way, as for one the server is about to send.
+    function coolingDown(player: P, spell: string, name: string, grace = true): boolean {
         const held = table.get(ownerOf(player));
         if (!held) return false;
         const at = now();
         // By name or id, or by lock: "Spell_Wingardium" and "Wingardium" are one spell.
         const keys = [spell, name].filter(Boolean).map((key) => key.toLowerCase());
         const locks = [spell, name].map((key) => key ? dependencies.resolveLock(key) : null).filter(Boolean);
-        return [...held.values()].some((entry) => at < entry.until && at - entry.startedAt >= COOLDOWN_GRACE_MS
+        return [...held.values()].some((entry) => at < entry.until && (!grace || at - entry.startedAt >= COOLDOWN_GRACE_MS)
             && (keys.includes(entry.spell.toLowerCase()) || (!!entry.lock && locks.includes(entry.lock))));
     }
 
