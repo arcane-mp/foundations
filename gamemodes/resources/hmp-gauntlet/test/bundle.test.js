@@ -58,6 +58,7 @@ const activities = {
     },
 };
 
+let nameFails = false;
 const board = new Map();
 const bests = new Map();
 const services = {
@@ -67,7 +68,7 @@ const services = {
         command: { createRouter: () => ({ register: (name, handler) => { commands.set(name, handler); return () => true; }, handle: async () => false }) },
     },
     "hmp-core": {
-        characters: { active: (player) => ({ id: player.id * 10, name: `Character ${player.id}` }) },
+        characters: { active: (player) => { if (nameFails) throw new Error("hmp-core is restarting"); return { id: player.id * 10, name: `Character ${player.id}` }; } },
         metadata: {
             getCharacter: async (id, key) => bests.get(`${id}:${key}`),
             setCharacter: async (id, key, value) => { bests.set(`${id}:${key}`, value); return value; },
@@ -131,9 +132,15 @@ async function runServer() {
     assert.ok(host.messages.includes(felledLine) && guest.messages.includes(felledLine));
     assert.ok(hostRun.length > 0);
     assert.deepStrictEqual(owned, hostRun.map((id) => [id, "hmp-gauntlet", guest.id]));
-    serverHandlers.get("playerDied")(guest, null);
+    // The host is back up; the guest falls while the felled line cannot be written, and still goes down.
+    serverHandlers.get("playerDownedEnd")(host);
+    nameFails = true;
+    serverHandlers.get("playerDied")(guest, killer.id);
+    nameFails = false;
+    assert.ok(!guest.messages.some((line) => line.startsWith("[GAUNTLET] Character 2 was felled")), "the line failed");
+    assert.deepStrictEqual(owned.at(-1).slice(1), ["hmp-gauntlet", host.id], "the guest counts as down: their enemies move to the host");
+    serverHandlers.get("playerDied")(host, null);
     await tick();
-    assert.ok(!guest.messages.some((line) => line.startsWith("[GAUNTLET] Character 2 was felled")), "no line without a killer NPC");
     assert.deepStrictEqual(lifecycle.at(-1).result, { won: false, score: 7, wave: 2 });
     assert.deepStrictEqual(destroyed.map((entry) => entry.id).sort(), spawned.map((npc) => npc.id).sort());
     assert.deepStrictEqual(guest.sent.at(-1), { event: "hmp-gauntlet:hud", payload: { active: false } });

@@ -557,7 +557,8 @@ function felled(player: GauntletPlayer, killerNpcId: number | null | undefined):
 }
 
 Events.on("playerDied", (player: GauntletPlayer, killerNpcId?: number | null) => {
-    felled(player, killerNpcId);
+    // The line goes out first, while the run is still there; a failure in it never keeps the fighter up.
+    try { felled(player, killerNpcId); } catch (error) { logger.warn(`Could not name what felled ${player.id}: ${errorMessage(error)}`); }
     markDown(player);
 });
 Events.on("playerDowned", markDown);
