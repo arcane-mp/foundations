@@ -36,12 +36,14 @@ ends each player can dodge again. This needs HogwartsMP `1.11` or newer for `Loc
 on an older host duelists can still dodge, and each client logs one warning.
 
 `resetCooldowns` (default `true`) ends both duelists' spell cooldowns as the fight starts, after the
-countdown, so a spell cast before it carries no cooldown into the fight. Through `hmp-spells`'s
-`clearCooldowns`, it ends on each duelist's own client the game's cooldowns of the spells on their saved
-loadouts and the defined spells they may cast; a cooldown another resource set through `hmp-spells` (a
-penalty, say) stands. This needs ArcaneMP `1.18` or newer for
-`player.setSpellCooldown`, and a running `hmp-spells`, which `hmp-duels` does not require; without either,
-cooldowns run on into the fight as before. `false` leaves them alone.
+countdown, so a spell cast before it carries no cooldown into the fight. It is on by default, so a server on
+ArcaneMP `1.18` or newer with `hmp-spells` running gets it without changing anything: each duelist's own client is
+sent 0, through `hmp-spells`'s `clearCooldowns`, for every spell on their saved loadouts and every defined spell
+they may cast. That ends the game's own cooldowns from their casts before the fight, and any cooldown a resource set
+straight through `player.setSpellCooldown`; a cooldown another resource set through `hmp-spells` (a penalty, say)
+stands, and the client is sent what is left of it. A spell on no saved loadout keeps its cooldown. This needs
+`player.setSpellCooldown` (ArcaneMP `1.18`) and a running `hmp-spells`, which `hmp-duels` does not require; without
+either, cooldowns run on into the fight as before. `false` leaves them alone on every host.
 
 Commands (a player id takes a `#`, as in `/duel #5`):
 
