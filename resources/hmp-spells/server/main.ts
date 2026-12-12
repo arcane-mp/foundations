@@ -70,7 +70,22 @@ Events.on("hmp:character:unloaded", (payload: unknown) => { const player = playe
 // world-load reset instead of only during the early account/character handshake.
 Events.on("worldReady", safeSync);
 Events.on("loadingFinished", safeSync);
-Events.on("hmp:groups:changed", () => spells.policy.syncAll().catch((error) => logger.warn(`Could not refresh spell policies: ${messageOf(error)}`)));
+function groupChangePlayers(change: unknown): HmpSpellPlayer[] | undefined {
+    const value = change as { scope?: unknown; ownerId?: unknown; group?: { scope?: unknown } } | null;
+    const scope = value?.group?.scope ?? value?.scope;
+    const ownerId = Number(value?.ownerId);
+    if ((scope !== "account" && scope !== "character") || !Number.isSafeInteger(ownerId)) return undefined;
+    try {
+        return core.sessions.all()
+            .filter((session) => (scope === "account" ? session.account?.id : session.character?.id) === ownerId)
+            .map((session) => session.player);
+    } catch (_) { return undefined; }
+}
+Events.on("hmp:groups:changed", (change: unknown) => {
+    const players = groupChangePlayers(change);
+    (players ? Promise.all(players.map((player) => spells.policy.sync(player))) : spells.policy.syncAll())
+        .catch((error) => logger.warn(`Could not refresh spell policies: ${messageOf(error)}`));
+});
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-spells") {
         if (holdScan) clearInterval(holdScan);

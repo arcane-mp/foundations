@@ -35,6 +35,15 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   to the host's `-1000000` to `1000000`, and refuses the game's awards. Off, nothing changes; a host without
   `HousePoints` skips it. The hourglasses keep the last ledger standings after `hmp-houses` stops.
 
+### Changed
+
+- `hmp-doors` and `hmp-spells` re-resolve only the players a group change is about. Every
+  `hmp:groups:changed` re-resolved every online player, which reads their groups and character metadata from
+  the database and sends each a new policy; hmp-houses and hmp-jobs set groups on every character load, so a
+  wave of logins cost queries for every player online at each one. A change that names an account or a
+  character now re-resolves the sessions it names, as `hmp-blips` already does, and one that names nobody
+  still re-resolves everyone.
+
 ### Fixed
 
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers

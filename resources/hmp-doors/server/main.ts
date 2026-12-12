@@ -51,7 +51,22 @@ Events.on("hmp:session:ready", (session: unknown) => {
 });
 Events.on("hmp:character:loaded", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) safeSync(player); });
 Events.on("hmp:character:unloaded", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) safeSync(player); });
-Events.on("hmp:groups:changed", () => doors.policy.syncAll().catch((error) => logger.warn(`Could not refresh door policies: ${messageOf(error)}`)));
+function groupChangePlayers(change: unknown): HmpDoorPlayer[] | undefined {
+    const value = change as { scope?: unknown; ownerId?: unknown; group?: { scope?: unknown } } | null;
+    const scope = value?.group?.scope ?? value?.scope;
+    const ownerId = Number(value?.ownerId);
+    if ((scope !== "account" && scope !== "character") || !Number.isSafeInteger(ownerId)) return undefined;
+    try {
+        return core.sessions.all()
+            .filter((session) => (scope === "account" ? session.account?.id : session.character?.id) === ownerId)
+            .map((session) => session.player);
+    } catch (_) { return undefined; }
+}
+Events.on("hmp:groups:changed", (change: unknown) => {
+    const players = groupChangePlayers(change);
+    (players ? Promise.all(players.map((player) => doors.policy.sync(player))) : doors.policy.syncAll())
+        .catch((error) => logger.warn(`Could not refresh door policies: ${messageOf(error)}`));
+});
 Events.on("doorUnlockRequest", (player: HmpDoorPlayer, door: DoorUnlockRequest) => {
     doors.unlockRequested(player, door).catch((error) => logger.warn(`Could not answer #${player.id}'s unlock request: ${messageOf(error)}`));
 });

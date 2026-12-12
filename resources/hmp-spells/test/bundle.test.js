@@ -323,7 +323,22 @@ async function assignmentSaveContract() {
     assert.deepStrictEqual(removedSpells, ["Firestorm"], "stopping hmp-spells removes the spells it defined");
 }
 
-assignmentSaveContract().then(() => console.log("hmp-spells bundle contract passed")).catch((error) => {
+async function groupChangeContract() {
+    const synced = [];
+    const owner = { id: 2, nickname: "Owner", emit: (name) => { if (name === "hmp-spells:policy") synced.push(2); } };
+    const other = { id: 3, nickname: "Other", emit: (name) => { if (name === "hmp-spells:policy") synced.push(3); } };
+    core.sessions.all = () => [{ player: owner, playerId: 2, account: { id: 20 }, character: { id: 200 } }, { player: other, playerId: 3, account: { id: 30 }, character: { id: 300 } }];
+    const everyone = global.PlayerManager.getAll;
+    global.PlayerManager.getAll = () => [owner, other];
+    const groupsChanged = async (change) => { synced.length = 0; serverHandlers.get("hmp:groups:changed")(change); await new Promise((resolve) => setTimeout(resolve, 20)); return [...synced].sort(); };
+    assert.deepStrictEqual(await groupsChanged({ action: "set", ownerId: 200, group: { scope: "character", key: "auror", grade: 1 } }), [2], "a character group change syncs its character");
+    assert.deepStrictEqual(await groupsChanged({ action: "remove", scope: "account", ownerId: 30, key: "admin" }), [3], "an account group removal syncs its account");
+    assert.deepStrictEqual(await groupsChanged(undefined), [2, 3], "a change that names nobody syncs everyone");
+    global.PlayerManager.getAll = everyone;
+    delete core.sessions.all;
+}
+
+groupChangeContract().then(assignmentSaveContract).then(() => console.log("hmp-spells bundle contract passed")).catch((error) => {
     console.error(error);
     process.exitCode = 1;
 });
