@@ -217,10 +217,117 @@ function inputContract() {
     assert.strictEqual(bound.size, 0);
 }
 
+function keybindContract() {
+    const bound = new Map<string, (key: string, state: "down" | "up") => void>();
+    const defined = new Map<string, { label: string; category: string; key: string }>();
+    const playerKeys = new Map<string, string | null>();
+    const listeners = new Map<string, (id: string) => unknown>();
+    const warnings: unknown[][] = [];
+    const keybinds = {
+        define(id: string, options: { label: string; category: string; key: string }) {
+            if (["escape", "f9", "f12"].includes(options.key)) throw new RangeError(`the Controls page cannot offer '${options.key}'`);
+            defined.set(id, options);
+        },
+        undefine(id: string) { defined.delete(id); },
+        getKey(id: string) {
+            if (!defined.has(id)) throw new TypeError(`no keybind '${id}'`);
+            return playerKeys.has(id) ? playerKeys.get(id)! : defined.get(id)!.key;
+        },
+    };
+    const input = createInputApi({
+        key: {
+            bind(key: string, _state: "both", handler: (key: string, state: "down" | "up") => void) { bound.set(key, handler); return true; },
+            unbind(key: string, _state: "both", handler: (key: string, state: "down" | "up") => void) { if (bound.get(key) !== handler) return false; return bound.delete(key); },
+            isDown: () => false,
+        },
+        game: { lockControls() {}, areControlsLocked: () => false },
+        console: { warn: (...args: unknown[]) => warnings.push(args), error: () => undefined },
+        keybinds,
+        events: { on(eventName: string, listener: (id: string) => unknown) { listeners.set(eventName, listener); } },
+    });
+    const press = (id: string) => { listeners.get("keybindPressed")!(id); listeners.get("keybindReleased")!(id); };
+
+    const fired: string[] = [];
+    // A labelled shortcut becomes a Controls row and is dispatched by id; an unlabelled one stays on Key.bind.
+    input.shortcuts.register({ resource: "hmp-interact", id: "interact", key: "f", label: "Interact", category: "Interaction", handler: () => fired.push("interact") });
+    assert.deepStrictEqual(defined.get("hmp-interact.interact"), { label: "Interact", category: "Interaction", key: "f" });
+    assert.strictEqual(bound.has("f"), false, "a keybind binds no raw key");
+    assert.deepStrictEqual(input.shortcuts.get("interact", "hmp-interact"), { id: "interact", resource: "hmp-interact", key: "f", state: "down", priority: 0, enabled: true, label: "Interact", category: "Interaction", keybind: "hmp-interact.interact" });
+    press("hmp-interact.interact");
+    assert.deepStrictEqual(fired, ["interact"], "down fires; up is not this shortcut's state");
+    press("someone-else.interact");
+    assert.deepStrictEqual(fired, ["interact"], "an id hmp-lib never defined is ignored");
+
+    // The player's pick from Controls is read when needed: no event announces it.
+    playerKeys.set("hmp-interact.interact", "G");
+    assert.strictEqual(input.shortcuts.get("interact", "hmp-interact")?.key, "g");
+    // Priorities still rank across both kinds: a raw G at a higher priority takes the rebound key while eligible.
+    let placing = true;
+    input.shortcuts.register({ resource: "hmp-emotes", id: "place", key: "g", priority: 1000, when: () => placing, handler: () => fired.push("place") });
+    press("hmp-interact.interact");
+    bound.get("g")!("g", "down");
+    assert.deepStrictEqual(fired, ["interact", "place"], "the raw arrival runs the winner, the keybind's own arrival does not");
+    placing = false;
+    press("hmp-interact.interact");
+    bound.get("g")!("g", "down");
+    assert.deepStrictEqual(fired, ["interact", "place", "interact"]);
+
+    // Two keybinds tied on one key: neither runs, and the conflict counts once per press.
+    input.shortcuts.register({ resource: "hmp-spell", id: "cast", key: "g", label: "Cast", handler: () => fired.push("cast") });
+    press("hmp-interact.interact");
+    press("hmp-spell.cast");
+    assert.deepStrictEqual(fired, ["interact", "place", "interact"]);
+    assert.strictEqual(input.status().conflicts, 1);
+    assert.strictEqual(warnings.length, 1);
+    assert.strictEqual(input.shortcuts.setEnabled("cast", false, "hmp-spell"), true);
+
+    // A key the Controls page refuses stays on Key.bind, as on an older host.
+    input.shortcuts.register({ resource: "hmp-audio", id: "voice-up", key: "f12", label: "Voices louder", handler: () => fired.push("louder") });
+    assert.strictEqual(input.shortcuts.get("voice-up", "hmp-audio")?.keybind, null);
+    assert.ok(bound.has("f12"));
+    assert.match(String(warnings.at(-1)?.[0]), /stays on Key\.bind 'f12'/);
+    bound.get("f12")!("f12", "down");
+    assert.strictEqual(fired.at(-1), "louder");
+
+    // A server rebind changes the default; the player's own pick still wins.
+    assert.strictEqual(input.shortcuts.rebind("interact", "e", "hmp-interact"), true);
+    assert.strictEqual(defined.get("hmp-interact.interact")?.key, "e");
+    assert.strictEqual(input.shortcuts.get("interact", "hmp-interact")?.key, "g");
+    playerKeys.delete("hmp-interact.interact");
+    assert.strictEqual(input.shortcuts.get("interact", "hmp-interact")?.key, "e");
+    // Rebound to a key Controls refuses, it moves to Key.bind.
+    assert.strictEqual(input.shortcuts.rebind("interact", "escape", "hmp-interact"), true);
+    assert.strictEqual(defined.has("hmp-interact.interact"), false);
+    assert.ok(bound.has("escape"));
+
+    assert.strictEqual(input.status().keybinds, 1);
+    assert.strictEqual(input.cleanup("hmp-spell"), 1);
+    assert.strictEqual(defined.has("hmp-spell.cast"), false, "a stopped resource's rows leave the Controls page");
+    input.shortcuts.register({ resource: "hmp-duels", id: "clash-push", key: "e", label: "Push", handler: () => undefined });
+    input.stop();
+    assert.strictEqual(defined.size, 0);
+    assert.strictEqual(bound.size, 0);
+    listeners.get("keybindPressed")!("hmp-duels.clash-push");
+
+    // A host without Keybinds (before ArcaneMP 1.18) keeps every shortcut on Key.bind, labels or not.
+    const older = new Map<string, unknown>();
+    const legacy = createInputApi({
+        key: { bind(key: string) { older.set(key, true); return true; }, unbind(key: string) { return older.delete(key); }, isDown: () => false },
+        game: { lockControls() {}, areControlsLocked: () => false },
+        events: { on() {} },
+    });
+    legacy.shortcuts.register({ resource: "hmp-interact", id: "interact", key: "f", label: "Interact", handler: () => undefined });
+    assert.ok(older.has("f"));
+    assert.strictEqual(legacy.shortcuts.get("interact")?.keybind, null);
+    assert.strictEqual(legacy.status().keybinds, 0);
+    legacy.stop();
+}
+
 (async () => {
     sharedContracts();
     configContract();
     inputContract();
+    keybindContract();
     await playerAndCommandContract();
     console.log("hmp-lib source contract passed");
 })().catch((error: unknown) => {

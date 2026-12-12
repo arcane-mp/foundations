@@ -7,7 +7,8 @@ const locale = require("../shared/locale");
 const logger = require("../shared/logger");
 const { createInputApi } = require("./input");
 
-const input = createInputApi({ key: Key, game: Game, console });
+// ArcaneMP 1.18 or newer puts labelled shortcuts on the game's Controls page; an older host keeps Key.bind.
+const input = createInputApi({ key: Key, game: Game, console, keybinds: typeof Keybinds === "undefined" ? null : Keybinds, events: Events });
 const api = { text, number, position, validation, rateLimit, locale, logger, input };
 for (const [name, value] of Object.entries(api)) Exports.register(name, value);
 

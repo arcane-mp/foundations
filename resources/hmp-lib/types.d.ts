@@ -19,7 +19,15 @@ export interface HmpControlLease extends HmpInputOwner { release(): boolean }
 export type HmpShortcutState = "down" | "up" | "both";
 
 export interface HmpShortcutDefinition extends HmpInputOwner {
+    /** The key, as Key.bind names it; with a `label` on ArcaneMP 1.18 or newer, the default the player can rebind. */
     key: string;
+    /**
+     * The row's text on the game's Controls page (ArcaneMP 1.18 or newer), where the player rebinds the key. Without
+     * one, or on an older host, the shortcut stays on `key` through Key.bind.
+     */
+    label?: string;
+    /** The Controls group the row sits in; the resource name when omitted. */
+    category?: string;
     state?: HmpShortcutState;
     /** Higher eligible priority owns the physical edge. Equal top priorities are rejected as ambiguous. */
     priority?: number;
@@ -30,10 +38,15 @@ export interface HmpShortcutDefinition extends HmpInputOwner {
 }
 
 export interface HmpShortcutInfo extends HmpInputOwner {
+    /** The key that fires it now: the player's pick from Controls for a keybind, else its default. */
     key: string;
     state: HmpShortcutState;
     priority: number;
     enabled: boolean;
+    label?: string;
+    category?: string;
+    /** The id it has on the game's Controls page (`<resource>.<id>`), or null while it sits on Key.bind. */
+    keybind: string | null;
 }
 
 export interface HmpInputApi {
@@ -54,7 +67,7 @@ export interface HmpInputApi {
     };
     /** Remove every lease and shortcut belonging to a resource. */
     cleanup(resource: string): number;
-    status(): { controlOwners: number; shortcuts: number; physicalKeys: number; conflicts: number };
+    status(): { controlOwners: number; shortcuts: number; physicalKeys: number; keybinds: number; conflicts: number };
 }
 
 export interface HmpTextCleanOptions {

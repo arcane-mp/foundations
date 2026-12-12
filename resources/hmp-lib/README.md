@@ -78,6 +78,32 @@ single underlying key handler while chat/CEF owns input or controls are locked.
 Raw `Key.bind` remains available for non-Foundations resources, but it does not participate in this
 arbitration. Resources included in the Foundations stack should register through `Hmp.input`.
 
+### The game's Controls page
+
+On ArcaneMP `1.18` or newer a shortcut with a `label` becomes a row of the game's own Controls page, under
+the server's name, in a group named by `category` (the resource name when omitted). `key` is then only the
+default: the player rebinds it there like the game's own keys, and keeps that key on their machine for this
+server.
+
+```ts
+Hmp.input.shortcuts.register({
+    resource: "hmp-robes", id: "open-wardrobe", key: "r",
+    label: "Open the wardrobe", category: "Wardrobe",
+    handler: () => Events.emitServer("hmp-robes:open", "{}"),
+});
+```
+
+The host sends a keybind's presses only to the resource that defined it, so `hmp-lib` defines every row
+itself, as `<resource>.<id>`, hears `keybindPressed` and `keybindReleased`, and dispatches them by id
+through the same priority and `when` checks as any other shortcut. Ranking uses the key each row sits on
+now, so a rebound key still yields to a higher-priority shortcut on that key. A rebind raises no event:
+`shortcuts.get` and `list` read the player's key when called, so show `get(...).key` (with `Key.getLabel`)
+rather than the default. `rebind` changes a row's default; a key the player picked still wins.
+
+Unlabelled shortcuts, a host before `1.18`, and a key the Controls page cannot offer (escape, f9, f12,
+f13 to f24, the wheel, or past the host's 256 rows) stay on `Key.bind` exactly as before; the last case
+logs one warning. `status().keybinds` counts the rows defined.
+
 ## Commands
 
 A router belongs to the consuming resource. Register its `handle` function with `Events` from that

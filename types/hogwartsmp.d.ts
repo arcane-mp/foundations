@@ -791,6 +791,8 @@ declare global {
          * false refuses it: no prompt, and the interact button does nothing on it. The answer holds until `WorldLoot.refresh()`.
          */
         on(eventName: "worldLootRequest", listener: (loot: HogwartsMpWorldLootInfo) => boolean | void): void;
+        /** Client (ArcaneMP `1.18` or newer): a key this resource defined with `Keybinds.define`, pressed or let go. */
+        on(eventName: "keybindPressed" | "keybindReleased", listener: (id: string) => unknown): void;
         on<TArgs extends unknown[]>(eventName: string, listener: (...args: TArgs) => unknown): void;
         onClient<TArgs extends unknown[]>(eventName: string, listener: (player: HogwartsMpPlayer, ...args: TArgs) => unknown): void;
         emit(eventName: string, ...args: unknown[]): unknown;
@@ -1079,6 +1081,17 @@ declare global {
         isDown(key: string): boolean;
         /** The current keyboard layout's label for a physical key, as `bind` names it (uppercase text or a name such as Enter). Throws for an unknown key. */
         getLabel(key: string): string;
+    };
+    /**
+     * Client (ArcaneMP `1.18` or newer): keys a resource offers on the game's Controls page, where the player rebinds them.
+     * `keybindPressed`/`keybindReleased` name the id and reach only the resource that defined it; a rebind raises nothing.
+     */
+    const Keybinds: {
+        /** Defines or redefines a row; `key` is the default, and the player's pick wins. Throws for escape, f9, f12, f13-f24, the wheel, a field over 64 bytes or a 257th keybind. */
+        define(id: string, options: { label: string; category: string; key: string }): void;
+        undefine(id: string): void;
+        /** The key that fires it now, named as `Key.bind` names keys; null when it sits on nothing `Key.bind` can name. Throws for an id this resource has not defined. */
+        getKey(id: string): string | null;
     };
     const Hud: {
         showPrompt(key: string, label: string, x: number, y: number, z: number): void;
