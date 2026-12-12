@@ -41,6 +41,8 @@ export interface DoorConfig {
     gateSchedule: "local" | "freeze";
     /** Gate state the server holds for every player while the resource runs, by selector. */
     heldGates: Record<string, HmpDoorHeldGate>;
+    /** "session" holds an Arithmancy door a player solves open for everyone until the resource stops. */
+    arithmancy: { share: "off" | "session" };
     rules: HmpDoorRule[];
 }
 
@@ -52,7 +54,15 @@ export interface DoorDependencies<P extends HmpDoorPlayer> {
     /** Absent where the host has no server `Doors` builtin. */
     doors?: NativeServerDoors;
     gates?: NativeServerGates;
-    logger?: Pick<HmpLogger, "warn">;
+    logger?: Pick<HmpLogger, "warn"> & Partial<Pick<HmpLogger, "info">>;
+}
+
+/** The host's `gateSolved` payload (ArcaneMP `1.17` or newer): a gate the player's own game reports solved. */
+export interface GateSolve {
+    /** Actor name; may match several placements. */
+    name: string;
+    /** Path name, which matches this placement alone. */
+    path: string;
 }
 
 /** The host's `doorUnlockRequest` payload; `selector` is empty for a lock only the player's own policy holds. */
@@ -65,6 +75,8 @@ export interface DoorUnlockRequest {
 export interface DoorService<P extends HmpDoorPlayer> extends HmpDoorsServer<P> {
     /** Answers a request on a pickable lock this resource holds with `Doors.allowUnlock`; true once allowed. */
     unlockRequested(player: P, door: DoorUnlockRequest): Promise<boolean>;
+    /** Holds a solved Arithmancy door open for everyone when `arithmancy.share` allows it; true once held. */
+    gateSolved(player: P, gate: GateSolve): boolean;
     stop(): void;
 }
 

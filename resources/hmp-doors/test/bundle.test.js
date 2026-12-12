@@ -111,6 +111,9 @@ void (async () => {
     assert.strictEqual(await command("gateset", "locked", "BP_Smoke_Gate"), "[doors] held for everyone: BP_Smoke_Gate [name] locked=true open=true");
     assert.strictEqual(await command("gatesheld"), "[doors] 1 gate(s) held: BP_Smoke_Gate [name] locked=true open=true");
     assert.match(await command("gateset", "ajar", "BP_Smoke_Gate"), /Usage: \/doors gateset <locked\|unlocked\|open\|closed\|release>/);
+    const setsBeforeSolve = gateSets.length;
+    serverHandlers.get("gateSolved")(player, { name: "BP_ArithmancyDoor", path: "/Game/Arith.Arith:PersistentLevel.BP_ArithmancyDoor" });
+    assert.strictEqual(gateSets.length, setsBeforeSolve, "a solved Arithmancy door stays in the solver's game unless arithmancy.share is on");
     serverHandlers.get("resourceStop")("hmp-doors");
     assert.deepStrictEqual(held.slice(-2), [["BP_Smoke_Door", { lockLevel: null }], ["BP_Smoke_Door", { locked: null }]]);
     assert.deepStrictEqual(shares, [false, true]);

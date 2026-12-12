@@ -1,9 +1,13 @@
 import policyModule = require("./policy");
 import type { HmpDoorHeldGate, HmpDoorPlayer, HmpDoorResolution } from "../types";
-import type { DoorDependencies, DoorService, DoorUnlockRequest } from "./internal";
+import type { DoorDependencies, DoorService, DoorUnlockRequest, GateSolve } from "./internal";
 
 const { evaluateRules, lockLevels, pickableLocks, mayPick } = policyModule;
 const METADATA_KEY = "hmp-doors:grants";
+/** A player shares at most one solved Arithmancy door this often; solving one takes longer. */
+const SHARE_INTERVAL_MS = 10000;
+/** The most solved gates held open at once; the game has far fewer Arithmancy doors. */
+const SHARE_LIMIT = 64;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 function cleanDoorName(value: unknown): string {
@@ -23,6 +27,10 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     let heldGates = holdGates();
     const picks = pickableLocks(config.rules);
     let heldPicks = holdPickableLocks();
+    // Gates a deny or lock rule names are never shared: a server hold would open them past every player's policy.
+    const keptShut = new Set(config.rules.filter((rule) => rule.action !== "allow" && Array.isArray(rule.gates)).flatMap((rule) => rule.gates as string[]));
+    const sharedGates = new Set<string>();
+    const lastShare = new Map<number, number>();
 
     // A shared unlock is held for everyone and beats every player's policy. The setting is host-wide, so the
     // one found here is put back when the resource stops.
@@ -118,6 +126,42 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         return !stopped && dependencies.doors?.allowUnlock?.(player, selector) === true;
     }
 
+    // The solver's game reports the solve, and the server never sees a gate, so a claim is held to a rate and a cap
+    // and never overrides a gate the rules keep shut or anything held on it: a staff lock or close always wins.
+    function gateSolved(player: P, gate: GateSolve): boolean {
+        const native = dependencies.gates;
+        if (stopped || config.arithmancy.share === "off" || !native) return false;
+        const path = typeof gate?.path === "string" ? gate.path.trim() : "";
+        const name = typeof gate?.name === "string" ? gate.name.trim() : "";
+        if (!path || path.length > 512 || name.length > 200 || !core.sessions.isReady(player)) return false;
+        const at = now();
+        if (at - (lastShare.get(Number(player.id)) ?? Number.NEGATIVE_INFINITY) < SHARE_INTERVAL_MS) return false;
+        lastShare.set(Number(player.id), at);
+        if (sharedGates.has(path) || sharedGates.size >= SHARE_LIMIT || keptShut.has(path) || (name && keptShut.has(name))) return false;
+        for (const selector of name ? [path, name] : [path]) {
+            const held = native.get(selector);
+            if (held && (held.locked === true || held.open !== null)) return false;
+        }
+        try {
+            if (!native.set(path, { open: true })) return false;
+        } catch (error) {
+            logger?.warn(`Could not share the solved gate '${path}': ${messageOf(error)}`);
+            return false;
+        }
+        sharedGates.add(path);
+        logger?.info?.(`${player.nickname || `#${player.id}`} solved '${path}'; it is held open for everyone`);
+        return true;
+    }
+
+    function releaseSharedGates(): void {
+        for (const path of sharedGates) {
+            try { dependencies.gates?.set(path, { open: null }); }
+            catch (error) { logger?.warn(`Could not release the solved gate '${path}': ${messageOf(error)}`); }
+        }
+        sharedGates.clear();
+        lastShare.clear();
+    }
+
     function activeCharacter(player: P) {
         return core.characters.active(player);
     }
@@ -189,6 +233,7 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         policy: Object.freeze({ resolve, sync, syncAll }),
         grants: Object.freeze({ list, grant, revoke, clear }),
         unlockRequested,
+        gateSolved,
         status: () => ({ state: stopped ? "stopped" as const : "ready" as const, rules: config.rules.length, syncedPlayers: synced.size, uptimeMs: now() - startedAt }),
         stop: () => {
             if (!stopped && typeof hostShareUnlocks === "boolean") dependencies.doors?.setShareUnlocks?.(hostShareUnlocks);
@@ -197,6 +242,7 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
             releaseLockLevels();
             releasePickableLocks();
             releaseGates();
+            releaseSharedGates();
         },
     });
 }

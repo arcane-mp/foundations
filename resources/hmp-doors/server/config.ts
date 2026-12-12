@@ -102,6 +102,14 @@ function normalizeHeldGates(raw: unknown): Record<string, HmpDoorHeldGate> {
     return held;
 }
 
+function normalizeArithmancy(raw: unknown): DoorConfig["arithmancy"] {
+    if (raw === undefined) return { share: "off" };
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("hmp-doors arithmancy must be an object");
+    const share = (raw as Record<string, unknown>).share ?? "off";
+    if (share !== "off" && share !== "session") throw new TypeError("hmp-doors arithmancy.share must be off or session");
+    return { share };
+}
+
 function loadConfig(Hmp: HmpLibServer<HmpDoorPlayer>, options: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): DoorConfig {
     const env = options.env || process.env;
     const defaults: DoorConfig = {
@@ -111,6 +119,7 @@ function loadConfig(Hmp: HmpLibServer<HmpDoorPlayer>, options: { env?: NodeJS.Pr
         shareUnlocks: false,
         gateSchedule: "local",
         heldGates: {},
+        arithmancy: { share: "off" },
         rules: [{ priority: 1000, action: "allow", doors: "*" }],
     };
     const loaded = Hmp.config.load<DoorConfig & Record<string, unknown>>(env.HMP_DOORS_CONFIG || "data/hmp-doors.json", {
@@ -132,6 +141,7 @@ function loadConfig(Hmp: HmpLibServer<HmpDoorPlayer>, options: { env?: NodeJS.Pr
         shareUnlocks: loaded.shareUnlocks,
         gateSchedule: loaded.gateSchedule,
         heldGates: normalizeHeldGates(loaded.heldGates),
+        arithmancy: normalizeArithmancy(loaded.arithmancy),
         rules: loaded.rules.map(normalizeRule),
     };
 }

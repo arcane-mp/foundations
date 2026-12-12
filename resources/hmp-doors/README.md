@@ -20,6 +20,7 @@ Create `data/hmp-doors.json` or copy the supplied example:
   "shareUnlocks": false,
   "gateSchedule": "local",
   "heldGates": {},
+  "arithmancy": { "share": "off" },
   "rules": [
     { "priority": 1000, "action": "allow", "doors": "*" },
     { "priority": 500, "action": "deny", "doors": ["BP_Door_Headmaster"] },
@@ -189,6 +190,22 @@ leaves every gate to the game. The `arithmancyDoor` kind needs ArcaneMP `1.17`: 
 rest of the policy without it and leaves its Arithmancy doors to the game. `heldGates`, `gateset` and
 `gatesheld` need `1.10` for the server `Gates` builtin. On an
 older host `hmp-doors` logs a warning for `heldGates` at startup and the commands say they are unavailable.
+
+### Solved Arithmancy doors
+
+A player who solves an Arithmancy door opens it in their own game only. `"arithmancy": { "share": "session" }`
+holds it open for every player through the server's `Gates.set` (its `open` axis, under the door's path name)
+until `hmp-doors` stops; `"off"`, the default, leaves each solve in the solver's game. Nothing survives a
+restart: `hmp-doors` has no server-wide storage to keep a solve in.
+
+The solve is reported by the solver's own game, so a modified client can claim one, and the server cannot check
+which gate it names. A shared claim is therefore held to one per player every 10 seconds and 64 gates in all,
+and it is refused for a gate a `deny` or `lock` rule names (by actor or path name) and for one already held
+locked, open or closed under its path or actor name: a staff lock or close always wins. Each shared door is
+logged with its solver.
+
+Sharing needs ArcaneMP `1.17` or newer for the `gateSolved` event. An older host never reports a solve; asked
+to share without the server `Gates` builtin, `hmp-doors` logs a warning at startup.
 
 ## API
 

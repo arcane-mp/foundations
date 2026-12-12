@@ -721,6 +721,11 @@ declare global {
         on(eventName: "playerHoldEnded", listener: (player: HogwartsMpPlayer, owner: string, reason: string) => unknown): void;
         /** A key or Alohomora the player's client refused: on a lock the server holds (`selector`), or one only their policy locks (`selector` empty). */
         on(eventName: "doorUnlockRequest", listener: (player: HogwartsMpPlayer, door: { selector: string; name: string; id: string }) => unknown): void;
+        /**
+         * ArcaneMP `1.17` or newer: a player solved an Arithmancy door in their own game and it opened there only.
+         * `name` may match several placements, `path` this one alone. Client-reported.
+         */
+        on(eventName: "gateSolved", listener: (player: HogwartsMpPlayer, gate: { name: string; path: string }) => unknown): void;
         on(eventName: "playerMoveEnded", listener: (player: HogwartsMpPlayer, owner: string, reason: HogwartsMpPlayerMoveEnd) => unknown): void;
         /** An NPC's path reached `waypoints[index]`, before its wait; `lap` counts completed laps. */
         on(eventName: "npcWaypoint", listener: (npc: HogwartsMpNpc, index: number, lap: number) => unknown): void;

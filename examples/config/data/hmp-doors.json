@@ -10,6 +10,9 @@
   "shareUnlocks": false,
   "gateSchedule": "local",
   "heldGates": {},
+  "arithmancy": {
+    "share": "off"
+  },
   "rules": [
     {
       "priority": 1000,

@@ -155,6 +155,11 @@ async function run(): Promise<void> {
     assert.throws(() => configFrom({ heldGates: [] }), /heldGates must be an object/);
     assert.throws(() => configFrom({ heldGates: { BP_Gate: {} } }), /must hold locked, open, or both/);
     assert.throws(() => configFrom({ heldGates: { BP_Gate: { locked: "yes" } } }), /locked must be a boolean/);
+    assert.deepStrictEqual(configFrom({}).arithmancy, { share: "off" }, "a solved Arithmancy door stays in the solver's game by default");
+    assert.deepStrictEqual(configFrom({ arithmancy: { share: "session" } }).arithmancy, { share: "session" });
+    assert.deepStrictEqual(configFrom({ arithmancy: {} }).arithmancy, { share: "off" });
+    assert.throws(() => configFrom({ arithmancy: { share: "persist" } }), /arithmancy.share must be off or session/);
+    assert.throws(() => configFrom({ arithmancy: "session" }), /arithmancy must be an object/);
 
     const player = { id: 7, nickname: "Test", emitted: [] as Array<{ name: string; payload: unknown }>, emit(name: string, payload?: unknown) { this.emitted.push({ name, payload }); } };
     const metadata = new Map<string, unknown>();
@@ -169,7 +174,7 @@ async function run(): Promise<void> {
             setCharacter: async (_id: number, key: string, value: unknown) => { metadata.set(key, value); return value; },
         },
     };
-    const service = createDoorService({ core: core as never, config: { command: "doors", enableCommands: true, adminGroups: [], shareUnlocks: false, gateSchedule: "local", heldGates: {}, rules }, players: () => [player] });
+    const service = createDoorService({ core: core as never, config: { command: "doors", enableCommands: true, adminGroups: [], shareUnlocks: false, gateSchedule: "local", heldGates: {}, arithmancy: { share: "off" as const }, rules }, players: () => [player] });
 
     // hmp-core creates its session after an awaited database round-trip, so playerConnect beats it.
     // Syncing then must be a quiet no-op, not a logged failure.
@@ -193,7 +198,7 @@ async function run(): Promise<void> {
     // Each level is held when the service starts, and stopping releases that axis alone.
     const warnings: string[] = [];
     const logger = { warn: (message: unknown) => { warnings.push(String(message)); return true; } };
-    const config = { command: "doors", enableCommands: true, adminGroups: [], shareUnlocks: false, gateSchedule: "local" as const, heldGates: {}, rules: leveled };
+    const config = { command: "doors", enableCommands: true, adminGroups: [], shareUnlocks: false, gateSchedule: "local" as const, heldGates: {}, arithmancy: { share: "off" as const }, rules: leveled };
     const levelCalls: Array<[string, unknown]> = [];
     const heldLevels = new Map<string, 1 | 2 | 3>();
     const leveledService = createDoorService({
@@ -271,6 +276,50 @@ async function run(): Promise<void> {
     createDoorService({ core: core as never, config: { ...config, rules, heldGates }, players: () => [], logger }).stop();
     assert.strictEqual(warnings.length, 1);
     assert.match(warnings[0], /heldGates needs a HogwartsMP host with the server Gates builtin/);
+
+    // A solved Arithmancy door is held open for everyone only when sharing is on, at a rate, and never past a hold or
+    // a rule that keeps the gate shut.
+    const DOOR = "/Game/Maps/HW/Arith.Arith:PersistentLevel.BP_ArithmancyDoor_2";
+    const solveSets: Array<[string, unknown]> = [];
+    const solveHeld = new Map<string, { selector: string; kind: "name" | "path"; locked: boolean | null; open: boolean | null }>();
+    const solveHost = {
+        set: (selector: string, state: object) => { solveSets.push([selector, state]); return true; },
+        get: (selector: string) => solveHeld.get(selector) || null, list: () => [],
+    };
+    let clock = 100000;
+    const shareRules = [...rules, normalizeRule({ priority: 1, action: "lock", gates: ["BP_Sealed_Arithmancy"] }, 9)];
+    const solving = (share: "off" | "session", gates?: typeof solveHost) => createDoorService({ core: core as never, config: { ...config, rules: shareRules, arithmancy: { share } }, players: () => [player], logger, gates, now: () => clock });
+    const solve = (service: ReturnType<typeof solving>, path: string, name = "BP_ArithmancyDoor") => service.gateSolved(player, { path, name });
+    const closed = solving("off", solveHost);
+    assert.strictEqual(solve(closed, DOOR), false, "sharing is off by default");
+    closed.stop();
+    assert.strictEqual(solve(solving("session"), DOOR), false, "a host without the server Gates builtin shares nothing");
+    const shared = solving("session", solveHost);
+    assert.strictEqual(solve(shared, DOOR), true);
+    assert.deepStrictEqual(solveSets, [[DOOR, { open: true }]], "only the open axis is held, by path");
+    assert.strictEqual(solve(shared, `${DOOR}_3`), false, "a second claim inside the interval is refused");
+    clock += 10000;
+    assert.strictEqual(solve(shared, DOOR), false, "a door already shared is not held twice");
+    clock += 10000;
+    assert.strictEqual(solve(shared, "/Game/Maps/HW/Arith.Arith:PersistentLevel.BP_Sealed_Arithmancy", "BP_Sealed_Arithmancy"), false, "a gate a lock rule names stays shut");
+    clock += 10000;
+    solveHeld.set("BP_Vault_Arithmancy", { selector: "BP_Vault_Arithmancy", kind: "name", locked: true, open: null });
+    assert.strictEqual(solve(shared, `${DOOR}_4`, "BP_Vault_Arithmancy"), false, "a held lock wins");
+    clock += 10000;
+    solveHeld.set(`${DOOR}_5`, { selector: `${DOOR}_5`, kind: "path", locked: null, open: false });
+    assert.strictEqual(solve(shared, `${DOOR}_5`), false, "a held close wins");
+    clock += 10000;
+    assert.strictEqual(shared.gateSolved(player, { path: "x".repeat(513), name: "" }), false, "an oversized path is refused");
+    clock += 10000;
+    assert.strictEqual(shared.gateSolved(player, null as never), false);
+    clock += 10000;
+    sessionReady = false;
+    assert.strictEqual(solve(shared, `${DOOR}_6`), false, "a player without a session shares nothing");
+    sessionReady = true;
+    assert.strictEqual(solveSets.length, 1);
+    shared.stop();
+    assert.deepStrictEqual(solveSets.at(-1), [DOOR, { open: null }], "a stop lets go of every shared door");
+    assert.strictEqual(solve(shared, `${DOOR}_7`), false);
 
     // A pickable lock is held at start; a request on it from a player it lets pick is answered with allowUnlock.
     warnings.length = 0;
