@@ -74,6 +74,8 @@ function ledgerDatabase(balances: Array<[number, number]>, ledger: { from: numbe
     return { database, rows };
 }
 
+let rejectEvents = false;
+
 function setup() {
     let accountSequence = 0;
     let transactionSequence = 0;
@@ -241,7 +243,7 @@ function setup() {
             async input(_player: unknown, value: unknown) { inputs.push(value); return inputChoices.shift() ?? null; },
             async alert(_player: unknown, value: unknown) { alerts.push(value); return alertChoices.shift() ?? null; },
         } as never,
-        events: { emit(name: string, payload: unknown) { events.push({ name, payload }); } },
+        events: { emit(name: string, payload: unknown) { events.push({ name, payload }); return rejectEvents ? Promise.reject(new AggregateError([new Error("listener failed")])) : undefined; } },
         logger: { info: () => true, warn: () => true, error: () => true },
         migrations: [],
         now: () => clock,
@@ -324,6 +326,26 @@ test("exchanges native Galleons for bank balance in both directions", async () =
     assert.strictEqual(withdrawn.status, "completed");
     assert.strictEqual(state.counts.get("native:galleons"), 75);
     assert.strictEqual((await state.service.accounts.get(account.id))?.balance, 25);
+});
+
+test("a listener that rejects is logged, not left as an unhandled rejection", async () => {
+    const state = setup();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    rejectEvents = true;
+    try {
+        const account = await state.service.accounts.personal(state.player);
+        assert.strictEqual((await state.service.transactions.credit(account, 10, { resource: "test", reference: "rejected-credit" })).status, "completed");
+        assert.strictEqual((await state.service.cash.deposit(state.player, account, 20, { reference: "rejected-in" })).status, "completed");
+        assert.strictEqual((await state.service.cash.withdraw(state.player, account, 5, { reference: "rejected-out" })).status, "completed");
+        await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+        rejectEvents = false;
+        process.off("unhandledRejection", onUnhandled);
+    }
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(state.events.some((event) => event.name === "hmp:banking:withdrawn"));
 });
 
 test("compensates a withdrawal when native cash delivery fails", async () => {

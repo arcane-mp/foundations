@@ -144,7 +144,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
     async function broadcastAliases(): Promise<void> {
         const aliases = Object.fromEntries(publicDefinitions().map((entry) => [entry.name, entry]));
         for (const player of dependencies.players()) emit(player, "hmp-emotes:aliases", { aliases });
-        dependencies.events.emit("hmp:emotes:aliases-changed", publicDefinitions());
+        void Promise.resolve(dependencies.events.emit("hmp:emotes:aliases-changed", publicDefinitions())).catch((error: unknown) => dependencies.warn?.(`An aliases listener failed: ${error instanceof Error ? error.message : String(error)}`));
     }
 
     async function persist(player: P, record: PersistedAlias): Promise<HmpEmoteAliasRecord> {

@@ -52,8 +52,7 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
 
     const playerId = (player: Player | number): number => positiveId(typeof player === "object" ? player.id : player, "player or character id");
     const emit = (name: string, payload: unknown): void => {
-        try { events.emit(name, payload); }
-        catch (error) { logger.warn(`[hmp-jobs] listener for '${name}' failed`, error); }
+        void Promise.resolve(events.emit(name, payload)).catch((error: unknown) => { logger.warn(`[hmp-jobs] listener for '${name}' failed`, error); });
     };
 
     function jobValue(rawJobId: string): HmpJobDefinition<Player> {

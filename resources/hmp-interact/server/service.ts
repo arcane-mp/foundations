@@ -382,7 +382,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             if (handler) await handler(contextFor(player, definition, option));
             if (definition.seat && !sit(player, definition)) return false;
             cooldowns.set(key, now() + (option?.cooldownMs ?? definition.cooldownMs ?? 0));
-            events.emit("hmp:interact:used", contextFor(player, definition, option));
+            void Promise.resolve(events.emit("hmp:interact:used", contextFor(player, definition, option))).catch((error: unknown) => logger.warn("[hmp-interact] a used listener failed", error));
             return true;
         } catch (error) {
             logger.error(`[hmp-interact] '${definition.id}' handler failed`, error);

@@ -20,7 +20,7 @@ function hostAtLeast(version: unknown, major: number, minor: number): boolean {
 // NPC.create takes a mod's enemy class from ArcaneMP 1.16. The contract has no member to test for that, so the
 // host's own release decides; an unknown or older release keeps the verified catalog only.
 const moddedEnemies = typeof ExecutionEnvironment !== "undefined" && hostAtLeast(ExecutionEnvironment.modVersion, 1, 16);
-const service = createNpcsService({ config, native: NPC, moddedEnemies, emit: (eventName, payload) => { Events.emit(eventName, payload); } });
+const service = createNpcsService({ config, native: NPC, moddedEnemies, emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); } });
 
 Exports.register("catalog", service.catalog);
 Exports.register("spawn", service.spawn);

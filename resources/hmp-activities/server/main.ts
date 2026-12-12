@@ -12,7 +12,7 @@ const logger = Hmp.logger.create("hmp-activities");
 const config = loadConfig(Hmp);
 const activities = createActivityService({
     core, config,
-    emit: (name, payload) => Events.emit(name, payload),
+    emit: (name, payload) => { void Promise.resolve(Events.emit(name, payload)).catch((error: unknown) => logger.warn(`A ${name} listener failed`, error)); },
     warn: (message) => logger.warn(message),
 });
 

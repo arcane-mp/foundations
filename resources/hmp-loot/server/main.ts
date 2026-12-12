@@ -40,7 +40,7 @@ const service = createLootService<HmpLootPlayer>({
     core,
     players: () => PlayerManager.getAll() as HmpLootPlayer[],
     logger,
-    emit: (eventName, payload) => { Events.emit(eventName, payload); },
+    emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); },
     send: (player, eventName, payload) => { player.emit?.(eventName, payload); },
 });
 

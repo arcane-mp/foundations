@@ -727,7 +727,7 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
         if (sameWaypoint(waypoint, previous)) return false;
         if (waypoint) waypoints.set(id, waypoint);
         else waypoints.delete(id);
-        events.emit("hmp:blips:waypoint", { player, waypoint: getWaypoint(id), previous });
+        void Promise.resolve(events.emit("hmp:blips:waypoint", { player, waypoint: getWaypoint(id), previous })).catch((error: unknown) => logger.warn("[hmp-blips] a waypoint listener failed", error));
         for (const share of [...waypointShares.values()]) {
             if (share.playerId !== id) continue;
             try { await showWaypointShare(share); }

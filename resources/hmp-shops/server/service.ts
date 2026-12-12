@@ -287,8 +287,7 @@ function createShopsService(dependencies: ShopsDependencies): ShopsService {
             if (moved !== started.amount) throw new Error("inventory accepted only part of the purchase");
             granted = true;
             const completed = await repository.finish(reference, "completed");
-            try { events.emit("hmp:shop:purchased", { player, character: started.character, shop, offer, transaction: completed }); }
-            catch (error) { logger.warn("A purchase listener failed", error); }
+            void Promise.resolve(events.emit("hmp:shop:purchased", { player, character: started.character, shop, offer, transaction: completed })).catch((error: unknown) => { logger.warn("A purchase listener failed", error); });
             return completed;
         } catch (error) {
             if (reference) {
@@ -346,8 +345,7 @@ function createShopsService(dependencies: ShopsDependencies): ShopsService {
                 if (!paid) throw new Error(`currency provider '${provider.id}' refused the sale payment`);
             }
             const completed = await repository.finish(reference, "completed");
-            try { events.emit("hmp:shop:sold", { player, character: started.character, shop, offer, transaction: completed }); }
-            catch (error) { logger.warn("A sale listener failed", error); }
+            void Promise.resolve(events.emit("hmp:shop:sold", { player, character: started.character, shop, offer, transaction: completed })).catch((error: unknown) => { logger.warn("A sale listener failed", error); });
             return completed;
         } catch (error) {
             if (reference) {

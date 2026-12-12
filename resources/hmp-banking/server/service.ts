@@ -303,8 +303,7 @@ function createBankingService(dependencies: BankingDependencies): BankingService
             }
             try {
                 const completed = await repository.apply(reference, true);
-                try { events.emit("hmp:banking:transaction", { transaction: completed }); }
-                catch (error) { logger.warn("A banking transaction listener failed", error); }
+                void Promise.resolve(events.emit("hmp:banking:transaction", { transaction: completed })).catch((error: unknown) => { logger.warn("A banking transaction listener failed", error); });
                 return completed;
             } catch (error) {
                 try {
@@ -343,8 +342,7 @@ function createBankingService(dependencies: BankingDependencies): BankingService
         const reconciled = resolution === "complete"
             ? await repository.apply(reference, true)
             : await repository.fail(reference, resolution === "compensate" ? "compensated" : "failed", clean(error, 191), resolution === "compensate" && transaction.appliedAt !== null);
-        try { events.emit("hmp:banking:reconciled", { transaction: reconciled, resolution }); }
-        catch (listenerError) { logger.warn("A bank reconciliation listener failed", listenerError); }
+        void Promise.resolve(events.emit("hmp:banking:reconciled", { transaction: reconciled, resolution })).catch((listenerError: unknown) => { logger.warn("A bank reconciliation listener failed", listenerError); });
         return reconciled;
     }
 
@@ -396,8 +394,7 @@ function createBankingService(dependencies: BankingDependencies): BankingService
             if (moved !== started.amount) throw new Error("inventory removed only part of the cash deposit");
             applyAttempted = true;
             const completed = await repository.apply(reference, true);
-            try { events.emit("hmp:banking:deposited", { player, character: started.character, account: started.account, transaction: completed }); }
-            catch (error) { logger.warn("A bank deposit listener failed", error); }
+            void Promise.resolve(events.emit("hmp:banking:deposited", { player, character: started.character, account: started.account, transaction: completed })).catch((error: unknown) => { logger.warn("A bank deposit listener failed", error); });
             return completed;
         } catch (error) {
             if (reference) {
@@ -448,8 +445,7 @@ function createBankingService(dependencies: BankingDependencies): BankingService
             moved = await inventory.inventory.add(player, cashItem, started.amount);
             if (moved !== started.amount) throw new Error("inventory accepted only part of the cash withdrawal");
             const completed = await repository.finish(reference);
-            try { events.emit("hmp:banking:withdrawn", { player, character: started.character, account: started.account, transaction: completed }); }
-            catch (error) { logger.warn("A bank withdrawal listener failed", error); }
+            void Promise.resolve(events.emit("hmp:banking:withdrawn", { player, character: started.character, account: started.account, transaction: completed })).catch((error: unknown) => { logger.warn("A bank withdrawal listener failed", error); });
             return completed;
         } catch (error) {
             if (reference) {
@@ -593,8 +589,7 @@ function createBankingService(dependencies: BankingDependencies): BankingService
                 if (await ui.alert(player, { title: `Send ${money(amount, currency)} to ${destination.label}?`, content: destination.number, confirmLabel: "Transfer", cancel: true }) !== "confirm") return null;
                 const transaction = await transfer(account, destination, amount, { resource: "hmp-banking", actor: player, memo });
                 ui.notify(player, { description: `Transferred ${money(amount, currency)}.`, tone: "success" });
-                try { events.emit("hmp:banking:transferred", { player, account, destination, transaction }); }
-                catch (error) { logger.warn("A bank transfer listener failed", error); }
+                void Promise.resolve(events.emit("hmp:banking:transferred", { player, account, destination, transaction })).catch((error: unknown) => { logger.warn("A bank transfer listener failed", error); });
                 return transaction;
             }
             return null;

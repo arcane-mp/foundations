@@ -24,6 +24,9 @@ function grantedRooms(value: unknown): HmpHouseId[] {
 
 function createHousesService(dependencies: HousesDependencies): HousesService {
     const { repository, core, events, logger, config, migrations } = dependencies;
+    function emit(eventName: string, payload: Record<string, unknown>): void {
+        void Promise.resolve(events.emit(eventName, payload)).catch((error: unknown) => { logger.warn(`[hmp-houses] a ${eventName} listener failed: ${messageOf(error)}`); });
+    }
     const now = dependencies.now || Date.now;
     const startedAt = now();
     const syncedPlayers = new Set<number>();
@@ -131,7 +134,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         await project(targetCharacterId, house);
         const player = typeof target === "number" ? onlinePlayer(targetCharacterId) : target;
         if (player) applyNative(player, house);
-        if (result.previousHouse !== house) events.emit("hmp:houses:changed", { player, character: player ? core.characters.active(player) : null, membership: result.membership, previousHouse: result.previousHouse });
+        if (result.previousHouse !== house) emit("hmp:houses:changed", { player, character: player ? core.characters.active(player) : null, membership: result.membership, previousHouse: result.previousHouse });
         return result.membership;
     }
 
@@ -143,7 +146,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         await project(targetCharacterId, null);
         const player = typeof target === "number" ? onlinePlayer(targetCharacterId) : target;
         if (player) applyNative(player, null);
-        if (previousHouse) events.emit("hmp:houses:changed", { player, character: player ? core.characters.active(player) : null, membership: null, previousHouse });
+        if (previousHouse) emit("hmp:houses:changed", { player, character: player ? core.characters.active(player) : null, membership: null, previousHouse });
         return previousHouse !== null;
     }
 
@@ -202,7 +205,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         }
         pendingTransactions = (await repository.pendingPoints(200)).length;
         if (shouldEmit) {
-            events.emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house) });
+            emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house) });
             await followLeader();
             await queueHourglasses();
         }
@@ -219,7 +222,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         const transaction = shouldEmit ? await repository.applyPoint(reference, config.allowNegativePoints) : existing;
         pendingTransactions = (await repository.pendingPoints(200)).length;
         if (shouldEmit) {
-            events.emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house), recovered: true });
+            emit("hmp:houses:points", { transaction, standing: await repository.standing(transaction.house), recovered: true });
             await followLeader();
             await queueHourglasses();
         }

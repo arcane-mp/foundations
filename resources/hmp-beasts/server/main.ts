@@ -45,7 +45,7 @@ const service = createBeastService<HmpBeastPlayer>({
         try { yaw = Number(actor.location?.()?.yaw) || 0; } catch { /* facing is a nicety; the position is enough */ }
         return { x: position.x, y: position.y, z: position.z, yaw };
     },
-    emit: (eventName, payload) => { Events.emit(eventName, payload); },
+    emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); },
     logger,
 });
 

@@ -387,7 +387,7 @@ function emitCompletion(finished: RunState, won: boolean, cancelled: boolean): v
             activitySessionId: finished.activitySessionId,
             finishedAt: new Date().toISOString(),
         };
-        Events.emit(`${RESOURCE}:complete`, completion);
+        void Promise.resolve(Events.emit(`${RESOURCE}:complete`, completion)).catch((error: unknown) => logger.warn("A completion listener failed", error));
     } catch (error) {
         logger.warn(`Could not emit completion: ${errorMessage(error)}`);
     }

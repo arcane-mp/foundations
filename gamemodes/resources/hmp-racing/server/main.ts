@@ -50,7 +50,7 @@ const racing = createRacingService({
     },
     emit: (player, event, payload) => player.emit(event, payload),
     say: (player, message) => player.sendChat?.(`[RACE] ${message}`),
-    finished: (event: HmpRacingFinished) => { Events.emit(`${RESOURCE}:finished`, event); },
+    finished: (event: HmpRacingFinished) => { void Promise.resolve(Events.emit(`${RESOURCE}:finished`, event)).catch((error: unknown) => logger.warn("A finished listener failed", error)); },
     warn: (message) => logger.warn(message),
 });
 

@@ -139,8 +139,7 @@ function createBusinessService(dependencies: BusinessDependencies): BusinessServ
     let treasuryWarned = false;
 
     const emit = (name: string, payload: unknown): void => {
-        try { events.emit(name, payload); }
-        catch (error) { logger.warn(`[hmp-business] listener for '${name}' failed`, error); }
+        void Promise.resolve(events.emit(name, payload)).catch((error: unknown) => { logger.warn(`[hmp-business] listener for '${name}' failed`, error); });
     };
 
     function playerId(player: Player): number {

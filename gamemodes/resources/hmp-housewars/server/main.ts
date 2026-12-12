@@ -36,7 +36,7 @@ const battles = createHouseWarsService({
     total: (house, since) => Houses.points.total(house, { resource: RESOURCE, since }),
     emit: (player, event, payload) => player.emit(event, payload),
     say: (player, message) => player.sendChat?.(`[HOUSES] ${message}`),
-    finished: (event: HmpHouseWarsFinished) => { Events.emit(`${RESOURCE}:finished`, event); },
+    finished: (event: HmpHouseWarsFinished) => { void Promise.resolve(Events.emit(`${RESOURCE}:finished`, event)).catch((error: unknown) => logger.warn("A finished listener failed", error)); },
     warn: (message) => logger.warn(message),
 });
 

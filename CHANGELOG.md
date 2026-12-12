@@ -37,6 +37,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- A listener that throws on an event a Foundations resource raises is now logged instead of becoming an
+  unhandled rejection charged to that resource. `Events.emit` returns a promise that rejects when a handler
+  fails, and `hmp-banking`, `hmp-shops`, `hmp-business` and `hmp-jobs` wrapped it in a `try` that never saw
+  the rejection, while `hmp-activities`, `hmp-beasts`, `hmp-blips`, `hmp-duels`, `hmp-emotes`, `hmp-houses`,
+  `hmp-interact`, `hmp-loot`, `hmp-npcs`, `hmp-pvp`, `hmp-spells` and the expeditions, gauntlet, house wars
+  and racing gamemodes did not handle it at all. Handlers still run at once, as before.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

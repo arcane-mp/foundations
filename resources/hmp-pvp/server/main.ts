@@ -67,7 +67,7 @@ const pvp = createPvpService({
     vitals: (id) => Pvp.getVitals(id),
     applyMode,
     modeChanged: (enabled, context) => {
-        Events.emit("hmp:pvp:lethal-mode-changed", { enabled, ...context });
+        void Promise.resolve(Events.emit("hmp:pvp:lethal-mode-changed", { enabled, ...context })).catch((error: unknown) => logger.warn("A lethal-mode listener failed", error));
     },
     warn: (message) => logger.warn(message),
 });

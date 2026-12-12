@@ -63,7 +63,7 @@ const expeditions = createExpeditionService({
     history: (characterId) => Progression.history(characterId, 200),
     emit: (player, event, payload) => player.emit(event, payload),
     say: (player, message) => player.sendChat?.(`[EXPEDITION] ${message}`),
-    finished: (event: HmpExpeditionFinished) => { Events.emit(`${RESOURCE}:finished`, event); },
+    finished: (event: HmpExpeditionFinished) => { void Promise.resolve(Events.emit(`${RESOURCE}:finished`, event)).catch((error: unknown) => logger.warn("A finished listener failed", error)); },
     warn: (message) => logger.warn(message),
 });
 

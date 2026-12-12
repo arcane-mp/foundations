@@ -58,7 +58,7 @@ function announceRating(recorded: RecordedDuel, draft: MatchDraft): void {
         loserPlayerId: loserHeld ? draft.loser.playerId : null,
         unrated: recorded.unrated,
     };
-    Events.emit("hmp:duels:rated", payload);
+    void Promise.resolve(Events.emit("hmp:duels:rated", payload)).catch((error: unknown) => logger.warn(`A duel rating listener failed: ${messageOf(error)}`));
     for (const [side, held, change] of [[draft.winner, winnerHeld, match.winner], [draft.loser, loserHeld, match.loser]] as const) {
         if (!held) continue;
         const player = PlayerManager.getById(side.playerId);
@@ -150,7 +150,7 @@ const clashes = createClashService<HmpDuelPlayer>({
             });
         } catch (error) { logger.warn(`Could not show the clash strip: ${messageOf(error)}`); }
     },
-    finished: (event: HmpDuelClashEvent) => { Events.emit("hmp:duels:clashed", event); },
+    finished: (event: HmpDuelClashEvent) => { void Promise.resolve(Events.emit("hmp:duels:clashed", event)).catch((error: unknown) => logger.warn(`A clash listener failed: ${messageOf(error)}`)); },
     warn: (message) => logger.warn(message),
 });
 

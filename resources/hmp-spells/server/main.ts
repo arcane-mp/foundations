@@ -13,13 +13,16 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 const Hmp = Imports.get<HmpLibServer<HmpSpellPlayer>>("hmp-lib");
 const core = Imports.get<HmpCore<HmpSpellPlayer>>("hmp-core");
 const logger = Hmp.logger.create("hmp-spells");
+function emitEvent(name: string, ...args: unknown[]): void {
+    void Promise.resolve(Events.emit(name, ...args)).catch((error: unknown) => { logger.warn(`A ${name} listener failed: ${messageOf(error)}`); });
+}
 const config = loadConfig(Hmp);
 // The server's Spells global arrived with Spells.define; an older host has no defined spells at all.
 const definitions = typeof Spells !== "undefined" && Spells !== null
     && (["define", "remove", "get", "list"] as const).every((name) => typeof Spells[name] === "function")
     ? Spells
     : null;
-const spells = createSpellService<HmpSpellPlayer>({ core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => Events.emit(name, ...args) });
+const spells = createSpellService<HmpSpellPlayer>({ core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args) });
 
 // The host checks the base, stats, parts and texts; one it refuses leaves the others defined.
 if (definitions) for (const definition of config.definitions) {
@@ -159,7 +162,7 @@ const targetLookup: TargetLookup = {
 // A refused cast reaches no hmp:spells:cast listener, and its caster sees the game's own failed cast.
 function refuseCast(player: HmpSpellPlayer, spell: string, name: string, reason: HmpSpellCastRefusal, now: number): void {
     const report: HmpSpellCastRefusedReport<HmpSpellPlayer> = { player, spell, name, reason, receivedAt: new Date(now).toISOString() };
-    Events.emit("hmp:spells:cast-refused", report);
+    emitEvent("hmp:spells:cast-refused", report);
     if (config.fizzleRefusedCasts) player.emit("hmp-spells:fizzle", JSON.stringify({ spell: name, reason }));
     logger.debug(`Refused ${name || spell} from #${player.id}: ${reason}`);
 }
@@ -212,7 +215,7 @@ function reportSpell(eventName: "hmp:spells:cast" | "hmp:spells:stopped", player
             } } : {}),
             receivedAt: new Date(now).toISOString(),
         };
-        Events.emit(eventName, report);
+        emitEvent(eventName, report);
     }).catch((error) => logger.debug(`Ignored spell report for #${id}: ${messageOf(error)}`));
 }
 
@@ -258,7 +261,7 @@ Events.onClient("hmp-spells:incantation", (player: HmpSpellPlayer, raw: unknown)
             player, character: resolution.character, id, name: spell.name, lockId: spell.lockId,
             advisory: true, receivedAt: new Date(now).toISOString(),
         };
-        Events.emit("hmp:spells:incantation", report);
+        emitEvent("hmp:spells:incantation", report);
         // A player under a casting lock is never told to cast; Spells.cast on their client need not honour the hold.
         if (config.speech.cast && !spells.casting.isLocked(player)) player.emit("hmp-spells:speech-cast", JSON.stringify({ id }));
     }).catch((error) => logger.debug(`Ignored incantation from #${player.id}: ${messageOf(error)}`));
