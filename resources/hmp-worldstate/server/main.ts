@@ -53,7 +53,16 @@ function safeSync(player: HmpWorldStatePlayer): void {
     catch (error) { logger.warn(`Could not sync world state to #${player.id}: ${messageOf(error)}`); }
 }
 
-Events.onClient("hmp-worldstate:ready", safeSync);
+const readies = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 10_000 });
+Events.onClient("hmp-worldstate:ready", (player: HmpWorldStatePlayer) => {
+    if (!readies.allow(Number(player.id))) return;
+    safeSync(player);
+});
+Events.on("playerDisconnect", (player: HmpWorldStatePlayer) => {
+    readies.reset(Number(player.id));
+    reports.reset(Number(player.id));
+    service.forget(player);
+});
 Events.on("hmp:character:loaded", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) safeSync(player); });
 Events.onClient("hmp-worldstate:breakable", (player: HmpWorldStatePlayer, raw: unknown) => {
     if (!config.breakables.enabled) return;

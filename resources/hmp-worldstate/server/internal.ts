@@ -46,6 +46,7 @@ export interface WorldStateDependencies<P extends HmpWorldStatePlayer> {
 export interface WorldStateService<P extends HmpWorldStatePlayer> extends Omit<HmpWorldStateServer<P>, "commonRooms"> {
     /** Runs migrations and loads the store once; later calls return the same promise. */
     ready(): Promise<void>;
+    forget(player: P): boolean;
     stop(): void;
 }
 

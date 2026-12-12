@@ -70,6 +70,17 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
         return out;
     }
 
+    function serializedSnapshot(): { raw: string; entries: number } {
+        const payload = snapshot();
+        return { raw: JSON.stringify(payload), entries: Object.values(payload.systems).reduce((sum, rows) => sum + rows.length, 0) };
+    }
+
+    function send(player: P, serialized: { raw: string; entries: number }): number {
+        player.emit("hmp-worldstate:sync", serialized.raw);
+        synced.add(Number(player.id));
+        return serialized.entries;
+    }
+
     async function ready(): Promise<void> {
         if (!readyPromise) {
             readyPromise = (async () => {
@@ -165,14 +176,13 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
             return () => record.subscribers.delete(handler);
         },
         sync(player: P): number {
-            const payload = snapshot();
-            player.emit("hmp-worldstate:sync", JSON.stringify(payload));
-            synced.add(Number(player.id));
-            return Object.values(payload.systems).reduce((sum, rows) => sum + rows.length, 0);
+            return send(player, serializedSnapshot());
         },
         syncAll(): number {
             const players = dependencies.players();
-            for (const player of players) stateApi.sync(player);
+            if (!players.length) return 0;
+            const serialized = serializedSnapshot();
+            for (const player of players) send(player, serialized);
             return players.length;
         },
     });
@@ -210,6 +220,7 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
             lastError,
         }),
         ready,
+        forget: (player: P) => synced.delete(Number(player.id)),
         stop: () => { state = "stopped"; synced.clear(); },
     };
     return service;

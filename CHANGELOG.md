@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-worldstate` builds and serialises its snapshot once for a `syncAll`, instead of once per player, so a
+  resync or the start-up push costs one `JSON.stringify` however many players are online. It answers at most
+  three `hmp-worldstate:ready` messages per player every 10 seconds, so a modified client can no longer have
+  the whole snapshot rebuilt and sent at will, and it drops a disconnected player from `syncedPlayers`, which
+  only ever grew.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
