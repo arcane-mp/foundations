@@ -17,7 +17,7 @@ const voiceVolume = typeof Voice !== "undefined" && typeof Web !== "undefined" &
     ? createVoiceVolume({
         voice: Voice,
         web: Web,
-        keys: Key,
+        shortcuts: Hmp.input.shortcuts,
         emitServer: (eventName, payload) => Events.emitServer(eventName, payload),
         after: (handler, ms) => setTimeout(handler, ms),
         cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),

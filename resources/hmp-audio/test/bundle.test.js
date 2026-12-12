@@ -118,7 +118,20 @@ const clientExports = new Map();
 const clientHandlers = new Map();
 const clientEmits = [];
 global.Exports = { register: (name, value) => clientExports.set(name, value) };
-global.Imports = { get: () => ({ logger: { create: () => logger } }) };
+// hmp-lib's shortcuts, as an older host binds them: one Key.bind per key, which refuses a key it does not know.
+const bindings = new Map();
+const registered = [];
+let binds = 0;
+const shortcuts = {
+    register(definition) {
+        if (definition.key === "badkey") throw new Error("unknown key");
+        binds++;
+        registered.push(definition);
+        bindings.set(definition.key, definition.handler);
+        return () => bindings.delete(definition.key);
+    },
+};
+global.Imports = { get: () => ({ logger: { create: () => logger }, input: { shortcuts } }) };
 global.Events = {
     on: (name, handler) => clientHandlers.set(name, handler),
     emitServer: (name, payload) => clientEmits.push({ name, payload }),
@@ -148,16 +161,11 @@ clientHandlers.get("resourceStop")("hmp-audio");
 // percentage for a moment without taking focus, then hides and saves.
 const views = new Map();
 const volumes = [];
-const bindings = new Map();
 const timers = [];
-let binds = 0;
 let nextView = 0;
 let gain = 1.2;
 global.Voice = { setVolume: (volume) => { volumes.push(volume); gain = volume; }, getVolume: () => gain };
-global.Key = {
-    bind: (key, state, handler) => { if (key === "badkey") throw new Error("unknown key"); binds++; bindings.set(key, handler); return true; },
-    unbind: (key) => bindings.delete(key),
-};
+global.Key = {};
 global.Web = {
     createView: (url, options) => { const id = ++nextView; views.set(id, { url, options, handlers: new Map(), emitted: [] }); return id; },
     destroyView: (id) => views.delete(id),
@@ -175,6 +183,11 @@ clientHandlers.get("hmp-audio:voice-keys")(keys);
 clientHandlers.get("hmp-audio:voice-keys")(keys);
 assert.deepStrictEqual([...bindings.keys()], ["pageup", "pagedown"], "the server's two keys are bound");
 assert.strictEqual(binds, 2, "keys sent again on each step of a join are not bound again");
+// On ArcaneMP 1.18 they are Controls rows the player can rebind, with the server's keys as defaults.
+assert.deepStrictEqual(registered.map(({ resource, id, key, label, category }) => [resource, id, key, label, category]), [
+    ["hmp-audio", "voice-up", "pageup", "Turn voices up", "Voice chat"],
+    ["hmp-audio", "voice-down", "pagedown", "Turn voices down", "Voice chat"],
+]);
 bindings.get("pageup")();
 assert.deepStrictEqual(volumes, [1.3], "the first press starts from the gain the host already holds");
 clientHandlers.get("hmp-audio:voice-volume")(JSON.stringify({ volume: 1.5 }));

@@ -2,7 +2,8 @@
 // game's volume settings never reach it; Voice.setVolume does (1 is normal, 4 the most).
 //
 // Two keys from the server's config (voiceVolume.upKey and downKey, Page Up and Page Down by default) turn
-// the voices up or down by voiceVolume.step percent. A small panel shows the percentage at the top left for
+// the voices up or down by voiceVolume.step percent. On ArcaneMP 1.18 or newer they are rows of the game's
+// Controls page, through hmp-lib's shortcuts, and the config's keys are their defaults. A small panel shows the percentage at the top left for
 // a moment, without taking focus: the player keeps moving and no cursor shows. The server keeps the choice
 // for the player's account.
 import sharedVoice = require("../shared/voice");
@@ -25,15 +26,15 @@ export interface VoiceWeb {
     emit(view: number, eventName: string, payload?: unknown): boolean;
 }
 
-export interface VoiceKeys {
-    bind(key: string, state: "down", handler: () => void): boolean;
-    unbind(key: string, state: "down", handler: () => void): boolean;
+/** hmp-lib's shortcuts: a labelled one is a Controls row the player can rebind. */
+export interface VoiceShortcuts {
+    register(definition: { resource: string; id: string; key: string; label?: string; category?: string; state?: "down"; handler(): unknown }): () => boolean;
 }
 
 export interface VoiceVolumeOptions {
     voice: NativeVoice | null;
     web: VoiceWeb;
-    keys: VoiceKeys;
+    shortcuts: VoiceShortcuts;
     emitServer(eventName: string, payload: string): void;
     after(handler: () => void, ms: number): unknown;
     cancel(timer: unknown): void;
@@ -62,6 +63,7 @@ export function createVoiceVolume(options: VoiceVolumeOptions) {
     let hideTimer: unknown = null;
     let changed = false;
     let bound: VoiceVolumeKeys | null = null;
+    let unregister: Array<() => boolean> = [];
     const up = () => press(1);
     const down = () => press(-1);
 
@@ -122,14 +124,15 @@ export function createVoiceVolume(options: VoiceVolumeOptions) {
 
     function unbind(): void {
         if (!bound) return;
-        try { options.keys.unbind(bound.upKey, "down", up); } catch {}
-        try { options.keys.unbind(bound.downKey, "down", down); } catch {}
+        for (const remove of unregister) { try { remove(); } catch {} }
+        unregister = [];
         bound = null;
     }
 
     /**
      * Binds the server's keys; a key the host does not know is warned about and left unbound. The server
-     * sends the keys on every step of a join, so keys already bound are kept as they are.
+     * sends the keys on every step of a join, so keys already bound are kept as they are. A player's own
+     * key from the Controls page outlasts a new default.
      */
     function configure(keys: VoiceVolumeKeys): "bound" | "kept" | null {
         const step = Number(keys?.step);
@@ -138,9 +141,9 @@ export function createVoiceVolume(options: VoiceVolumeOptions) {
         if (bound && bound.upKey === keys.upKey && bound.downKey === keys.downKey && bound.step === step && bound.label === label) return "kept";
         unbind();
         bound = { upKey: keys.upKey, downKey: keys.downKey, step, label };
-        for (const [key, handler] of [[bound.upKey, up], [bound.downKey, down]] as const) {
+        for (const [id, key, label, handler] of [["voice-up", bound.upKey, "Turn voices up", up], ["voice-down", bound.downKey, "Turn voices down", down]] as const) {
             try {
-                options.keys.bind(key, "down", handler);
+                unregister.push(options.shortcuts.register({ resource: "hmp-audio", id, key, label, category: "Voice chat", state: "down", handler }));
             } catch (error) {
                 options.warn?.(`Could not bind the voice volume key '${key}': ${error instanceof Error ? error.message : String(error)}`);
             }
