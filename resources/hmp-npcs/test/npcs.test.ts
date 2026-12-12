@@ -239,7 +239,7 @@ assert.deepStrictEqual(created, ["Wolf"]);
 // ArcaneMP 1.18: a spawn health, the AI's owner, and client combat claims relayed only when they can be true.
 const owned: Array<number | null> = [];
 const healths: number[] = [];
-let ownerAnswer = true;
+let ownerAnswer: boolean | undefined = true;
 const arenaHandles: Array<{ alive: boolean }> = [];
 const arena = { create(enemyId: string, at: NativeNpcSpawnOptions | number) {
     const npc = native.create(enemyId, 0, 0, 0, typeof at === "object" ? at.disposition : undefined);
@@ -274,6 +274,9 @@ assert.strictEqual(combat.setOwner(troll.id, "gauntlet", fighters.get(1)!), true
 assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 2), true);
 assert.strictEqual(combat.setOwner(troll.id, "gauntlet", null), true);
 assert.deepStrictEqual(owned, [1, 2, null]);
+ownerAnswer = undefined;
+assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 1), true, "a host that answers nothing took it");
+owned.pop();
 ownerAnswer = false;
 assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 2), false, "the host's refusal (out of range, another world) is surfaced");
 assert.strictEqual(combat.setOwner(troll.id, "intruder", 1), false, "another resource cannot take its AI");

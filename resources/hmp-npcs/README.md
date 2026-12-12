@@ -88,7 +88,9 @@ nobody is near; before `1.18` it is lost there and the NPC starts at full.
 in the NPC's world within 400 m; `null` gives it back to the host's own choice. It is false for an NPC
 another resource spawned, a dead NPC, a player who is not in its world within 300 m (the host's refusal),
 and on a host before ArcaneMP `1.18`, which has no `npc.setOwner` and keeps its own owner. The contract
-declares `NPC.setOwner` static, but it is a call on the NPC, which `hmp-npcs` checks for when it runs.
+declares `NPC.setOwner` static, but it is a call on the NPC, which `hmp-npcs` checks for when it runs: an
+NPC handle without it answers false. Only the host's explicit `false` is a refusal; a call it answers with
+nothing counts as taken, so a caller does not go on to hand the AI to the next player as well.
 
 Wave composition, encounter behavior, rewards, and boss rules belong to the consuming gamemode.
 The catalog documents inert or encounter-dependent entries but does not hide them.

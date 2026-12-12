@@ -47,8 +47,8 @@ export interface NativeNpc {
     home?: HmpNpcVector3 | null;
     /** Absent on a host before NPC follow. */
     follow?(target: { id: number }, options?: HmpNpcFollowOptions): boolean;
-    /** Pins its AI to a player's client; false when dead or the player is not in its world within 300 m. ArcaneMP 1.18 or newer. */
-    setOwner?(playerId: number | null): boolean;
+    /** Pins its AI to a player's client; false when dead or the player is not in its world within 300 m. ArcaneMP 1.18 or newer (the contract declares it static). */
+    setOwner?(playerId: number | null): boolean | void;
 }
 
 /** `NPC.create`'s options form; a host before it throws a TypeError for it. */

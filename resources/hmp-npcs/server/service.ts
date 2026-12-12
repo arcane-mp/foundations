@@ -248,7 +248,9 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         const entry = managed.get(key);
         // npc.setOwner arrived in ArcaneMP 1.18; an older host keeps its own choice of owner.
         if (!entry || entry.resource !== owner || typeof entry.npc.setOwner !== "function") return false;
-        return entry.npc.setOwner(playerId || null) === true;
+        // The contract answers false for a refusal. Anything else counts as taken: reading an unanswered call as a
+        // refusal would have a caller try the next player, and every such call would move the AI again.
+        return entry.npc.setOwner(playerId || null) !== false;
     }
 
     /** A connected player's map, as `location().areaId` names it; undefined while it is unknown. */
