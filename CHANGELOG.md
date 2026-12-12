@@ -19,11 +19,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   with `wheel.key` (K by default); the server plays a pick after it checks the player may play it.
 - `hmp-spells` passes `category`, `needsTarget`, `stats.outOfCombatCooldownRate`, `record` and asset-path
   or `"none"` parts to `Spells.define`, and holds 128 defined spells. New exports: `cooldown` and
-  `clearCooldowns` (`player.setSpellCooldown`, with a server-side copy that refuses reported casts and is
-  sent again after a rejoin), per-owner `casting.block` (`Spells.blockCasts`), and `castRecord`
+  `clearCooldowns` (`player.setSpellCooldown`, kept per owner in character metadata, refusing reported casts
+  and sent again after a rejoin; a caller clears only its own), per-owner `casting.block` (`Spells.blockCasts`), and `castRecord`
   (`Spells.castRecord`, including `"Nox"`); `castingLock.putOutLumos` (off by default) puts Lumos out when
   a lock begins. A host that refuses the newer definition fields gets the spell without them and a warning.
-- `hmp-duels` clears both duellists' spell cooldowns when the fight starts (`resetCooldowns`, on by
+- `hmp-duels` clears the spell cooldowns it set on both duellists when the fight starts (`resetCooldowns`, on by
   default).
 - `hmp-npcs` exports `setOwner` and `verifyClaim`, relays checked `npcSpellHit`, `playerDamaged` and
   `killerNpcId` claims as `hmp:npcs:spellHit`, `hmp:npcs:playerDamaged` and `hmp:npcs:playerKilled`, and

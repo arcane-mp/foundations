@@ -144,12 +144,14 @@ them override `pvpHit` or `pvpDefeat`, and never grants a reward on them. `setSp
 
 - `hmp-lib`: a shortcut registered with a `label` becomes a row of the game's Controls page
   (`Keybinds.define`, as `<resource>.<id>`), dispatched from `keybindPressed`/`keybindReleased` with the
-  same priority and `when` checks. `shortcuts.get` and `list` read the player's current key. An older host,
+  same priority and `when` checks among rows; a row is not ranked against `Key.bind` shortcuts.
+  `shortcuts.get` and `list` read the player's current key. An older host,
   an unlabelled shortcut or a key the page refuses keeps `Key.bind`.
 - `hmp-interact`: the interact key is an "Interact" Controls row, the prompt shows the bound key and the
   key swallow follows a rebind. An interaction that follows a `worldObject` can have a `seat`: the player
   rides the object through `player.attachTo` with the seat clip as the pose, and the seat is freed when the
-  host reports `playerDetached`; only a player whose `attachment()` is that object is detached. An older
+  host reports `playerDetached`; only a player whose `attachment()` is that object is detached, and a
+  player another resource already carries is refused the seat. An older
   host keeps F, and such a seat registers but stays inert with one warning.
 - `hmp-duels`: the clash push key is a Controls row whose default is `pushKey`, and a player's strip shows
   the key they bound. With `resetCooldowns` (on by default) the duellists' cooldowns are cleared through
@@ -162,15 +164,16 @@ them override `pvpHit` or `pvpDefeat`, and never grants a reward on them. `setSp
   An optional `menuKey` opens the menu. An older host gets no wheel, and `menuKey` uses `Key.bind`.
 - `hmp-spells`: `Spells.define` receives `category`, `needsTarget`, `stats.outOfCombatCooldownRate` and
   `parts` set to `"none"` or asset paths, `record` is passed on, and the table holds 128 spells from `1.17`.
-  `cooldown` uses `player.setSpellCooldown` and the server keeps a per-character copy that refuses reported
-  casts and is sent again after a rejoin. `casting.block` blocks single spells per owner with
+  `cooldown` uses `player.setSpellCooldown`. The server keeps each owner's cooldowns per character in
+  hmp-core metadata, refuses reported casts while one runs and sends the longest one again once the world
+  is ready; `clearCooldowns` ends only the caller's own. `casting.block` blocks single spells per owner with
   `Spells.blockCasts`. `castRecord` and the opt-in `castingLock.putOutLumos` use `Spells.castRecord`. An
   older host keeps the server-side refusals, and a host that refuses the newer definition fields gets the
   spell defined without them, with a warning.
 - `hmp-npcs`: `setOwner(id, resource, player)` pins an NPC's AI to a player's client with
   `npc.setOwner`. `npcSpellHit`, `playerDamaged` and `killerNpcId` are relayed as `hmp:npcs:spellHit`,
   `hmp:npcs:playerDamaged` and `hmp:npcs:playerKilled` only for a live managed NPC in the player's virtual
-  world within 150 m, rate-limited; `verifyClaim` exposes the same check. A spawn `health` sets the starting
+  world and map within 150 m, rate-limited; `verifyClaim` exposes the same check. A spawn `health` sets the starting
   health. An older host has no `setOwner` (always `false`), raises none of the events, and loses `health`
   on an NPC nobody is near.
 - `hmp-gauntlet` and `hmp-expeditions`: when a fighter goes down or leaves, the enemies their client ran
@@ -179,7 +182,8 @@ them override `pvpHit` or `pvpDefeat`, and never grants a reward on them. `setSp
   shows no such line.
 - `hmp-doors`: `arithmancy.share: "session"` (off by default) holds a solved Arithmancy door open for
   everyone until the resource stops. Only Arithmancy door paths are taken, rate-limited and capped per
-  account, and never past a deny or lock rule or a staff hold. `/doors list` and `/doors gates` copy the
+  account, and never past a deny or lock rule or a staff hold; with 64 doors shared, the oldest one that
+  only one account reported makes room for a new one. `/doors list` and `/doors gates` copy the
   nearest path with `Game.setClipboard`. An older host reports no solve and prints paths only.
 - `hmp-characters`: "Copy JSON" and "Copy Look JSON" write the game's clipboard with `Game.setClipboard`.
   An older host keeps the page's browser copy.
