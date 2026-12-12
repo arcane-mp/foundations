@@ -31,13 +31,13 @@ const repository: ProgressionRepository = {
     },
     applyReward: async (reference, maximum) => {
         const transaction = rewards.get(reference)!;
-        if (transaction.status === "completed") return transaction;
+        if (transaction.status === "completed") return { applied: false, transaction };
         const profile = getProfile(transaction.characterId);
         const next = transaction.operation === "set" ? transaction.amount : profile.experiencePoints + transaction.amount;
         if (next < 0 || next > maximum) throw new Error("experience out of range");
         transaction.balanceBefore = profile.experiencePoints; transaction.balanceAfter = next; transaction.status = "completed"; transaction.completedAt = "now";
         profile.experiencePoints = next; profile.revision++;
-        return transaction;
+        return { applied: true, transaction };
     },
     failReward: async (reference, error) => { const transaction = rewards.get(reference)!; transaction.status = "failed"; transaction.error = error; return transaction; },
     rewardHistory: async (id) => [...rewards.values()].filter((entry) => entry.characterId === id),
@@ -129,6 +129,30 @@ async function run(): Promise<void> {
     const set = await service.progression.set(42, 250, { reference: "admin:set", resource: "test" });
     assert.equal(set.balanceAfter, 250);
     assert.ok(emitted.some((entry) => entry.name === "hmp:progression:changed"));
+
+    const changed = () => emitted.filter((entry) => entry.name === "hmp:progression:changed").length;
+    const changedBefore = changed();
+    const twice = { reference: "quest:twice", resource: "test" };
+    const beginReward = repository.beginReward;
+    let begun = 0;
+    let bothBegun = () => {};
+    const together = new Promise<void>((resolve) => { bothBegun = resolve; });
+    repository.beginReward = async (draft) => {
+        const result = await beginReward(draft);
+        const read = { ...result, transaction: { ...result.transaction } };
+        if (++begun === 2) bothBegun();
+        await together;
+        return read;
+    };
+    const [firstAward, secondAward] = await Promise.all([service.progression.add(42, 5, twice), service.progression.add(42, 5, twice)]);
+    repository.beginReward = beginReward;
+    assert.equal(firstAward.id, secondAward.id);
+    assert.equal(getProfile(42).experiencePoints, 255);
+    assert.equal(changed(), changedBefore + 1, "one reward was announced twice");
+    await repository.beginReward({ reference: "quest:recovered", characterId: 42, operation: "add", amount: 7, actorCharacterId: null, resource: "test", reason: "", metadata: {} });
+    const recovered = await service.progression.recover("quest:recovered");
+    assert.equal(recovered.balanceAfter, 262);
+    assert.equal(changed(), changedBefore + 2, "a recovered reward was not announced");
     await service.stop();
     assert.equal(service.status().state, "stopped");
     console.log("hmp-progression service tests passed");

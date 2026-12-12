@@ -85,13 +85,13 @@ async function run(): Promise<void> {
         },
         applyPoint: async (reference, allowNegative) => {
             const existing = transactions.get(reference)!;
-            if (existing.status === "completed") return existing;
+            if (existing.status === "completed") return { applied: false, transaction: existing };
             const balance = standings.get(existing.house)! + existing.amount;
             if (!allowNegative && balance < 0) throw new Error("negative");
             standings.set(existing.house, balance);
             const completed = { ...existing, status: "completed" as const, balanceAfter: balance, completedAt: now() };
             transactions.set(reference, completed);
-            return completed;
+            return { applied: true, transaction: completed };
         },
         failPoint: async (reference, error) => {
             const existing = transactions.get(reference)!;
@@ -198,6 +198,21 @@ async function run(): Promise<void> {
     await service.characterLoaded(player);
     assert.deepStrictEqual(player.commonRooms, ["Hufflepuff"]);
     characterMetadata.delete(COMMON_ROOMS_KEY);
+
+    const announced = () => emitted.filter((event) => event.name === "hmp:houses:points").length;
+    const announcedBefore = announced();
+    const pointsBefore = (await service.points.get("hufflepuff")).points;
+    const twice = { reference: "quidditch:match-2:winner", resource: "hmp-quidditch" };
+    const [first, second] = await Promise.all([service.points.award("hufflepuff", 5, twice), service.points.award("hufflepuff", 5, twice)]);
+    assert.strictEqual(first.id, second.id);
+    assert.strictEqual((await service.points.get("hufflepuff")).points, pointsBefore + 5);
+    assert.strictEqual(announced(), announcedBefore + 1, "one transaction was announced twice");
+    const raced = { reference: "quidditch:match-3:winner", resource: "hmp-quidditch" };
+    await repository.beginPoint({ reference: raced.reference, house: "hufflepuff", amount: 3, actorCharacterId: null, resource: raced.resource, reason: "", metadata: {} });
+    await Promise.all([service.points.recover(raced.reference), service.points.award("hufflepuff", 3, raced)]);
+    assert.strictEqual((await service.points.get("hufflepuff")).points, pointsBefore + 8);
+    assert.strictEqual(announced(), announcedBefore + 2, "a recovered transaction was announced twice");
+
     await service.stop();
     assert.deepStrictEqual(player.commonRooms, [], "stopping takes the access back");
 

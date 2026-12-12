@@ -89,18 +89,18 @@ function createRepository(database: Database): ProgressionRepository {
         if (!transaction) throw new Error(`progression reward '${draft.reference}' was not found`);
         return { created, transaction };
     }
-    async function applyReward(referenceId: string, maximumExperience: number): Promise<HmpProgressionRewardTransaction> {
+    async function applyReward(referenceId: string, maximumExperience: number): Promise<{ applied: boolean; transaction: HmpProgressionRewardTransaction }> {
         return database.transaction(async (tx) => {
             const transaction = await reward(referenceId, tx, true);
             if (!transaction) throw new Error(`progression reward '${referenceId}' was not found`);
-            if (transaction.status === "completed") return transaction;
+            if (transaction.status === "completed") return { applied: false, transaction };
             if (transaction.status === "failed") throw new Error(`progression reward '${referenceId}' failed: ${transaction.error}`);
             const current = await profile(transaction.characterId, tx, true);
             const next = transaction.operation === "set" ? transaction.amount : current.experiencePoints + transaction.amount;
             if (!Number.isSafeInteger(next) || next < 0 || next > maximumExperience) throw new Error(`experience balance must remain between 0 and ${maximumExperience}`);
             await tx.update("UPDATE hmp_progression_profiles SET experience_points = ?, revision = revision + 1 WHERE character_id = ?", [next, transaction.characterId]);
             await tx.update("UPDATE hmp_progression_rewards SET status = 'completed', balance_before = ?, balance_after = ?, completed_at = CURRENT_TIMESTAMP WHERE reference_id = ?", [current.experiencePoints, next, referenceId]);
-            return (await reward(referenceId, tx, true))!;
+            return { applied: true, transaction: (await reward(referenceId, tx, true))! };
         });
     }
     async function failReward(referenceId: string, error: string): Promise<HmpProgressionRewardTransaction> {

@@ -77,7 +77,7 @@ export interface HousesRepository {
     standings(): Promise<HmpHouseStanding[]>;
     pointTransaction(reference: string, tx?: HmpMySQLTransaction, lock?: boolean): Promise<HmpHousePointTransaction | null>;
     beginPoint(draft: PointDraft): Promise<{ created: boolean; transaction: HmpHousePointTransaction }>;
-    applyPoint(reference: string, allowNegative: boolean): Promise<HmpHousePointTransaction>;
+    applyPoint(reference: string, allowNegative: boolean): Promise<{ applied: boolean; transaction: HmpHousePointTransaction }>;
     failPoint(reference: string, error: string): Promise<HmpHousePointTransaction>;
     pointHistory(house: HmpHouseId | undefined, limit: number, filter?: PointFilter): Promise<HmpHousePointTransaction[]>;
     pointTotal(house: HmpHouseId, filter?: PointFilter): Promise<number>;

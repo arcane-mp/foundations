@@ -197,11 +197,11 @@ function createRepository(database: Database): HousesRepository {
         return { created, transaction };
     }
 
-    async function applyPoint(reference: string, allowNegative: boolean): Promise<HmpHousePointTransaction> {
+    async function applyPoint(reference: string, allowNegative: boolean): Promise<{ applied: boolean; transaction: HmpHousePointTransaction }> {
         return database.transaction(async (tx) => {
             const transaction = await pointTransaction(reference, tx, true);
             if (!transaction) throw new Error(`house point transaction '${reference}' was not found`);
-            if (transaction.status === "completed") return transaction;
+            if (transaction.status === "completed") return { applied: false, transaction };
             if (transaction.status === "failed") throw new Error(`house point transaction '${reference}' failed: ${transaction.error}`);
             const current = await standing(transaction.house, tx, true);
             const next = current.points + transaction.amount;
@@ -209,7 +209,7 @@ function createRepository(database: Database): HousesRepository {
             if (!allowNegative && next < 0) throw new Error(`${transaction.house} cannot have a negative House Cup balance`);
             await tx.update("UPDATE hmp_house_standings SET points = ? WHERE house_id = ?", [next, transaction.house]);
             await tx.update("UPDATE hmp_house_point_transactions SET status = 'completed', balance_after = ?, completed_at = CURRENT_TIMESTAMP WHERE reference_id = ?", [next, reference]);
-            return (await pointTransaction(reference, tx, true))!;
+            return { applied: true, transaction: (await pointTransaction(reference, tx, true))! };
         });
     }
 
