@@ -25,6 +25,7 @@ function loadConfig(Hmp: HmpLibServer<HmpEmotePlayer>, options: { env?: NodeJS.P
         editorGroups: [{ key: "admin", minimumGrade: 1 }],
         ui: { url: "fw://resources/hmp-emotes/dist/menu.html" },
         menuKey: "",
+        wheel: { enabled: true, key: "k", icon: "" },
         aliases: {
             popcorn: "/Game/Animation/Human/Stations/Sitting/STUF_STN_SIT_Bench_Eat_Box_v01_anm.STUF_STN_SIT_Bench_Eat_Box_v01_anm",
             apple: "/Game/Animation/Human/Stations/Sitting/HUF_STN_SIT_Bench_Idle_EatingApple_ANM.HUF_STN_SIT_Bench_Idle_EatingApple_ANM",
@@ -54,6 +55,15 @@ function loadConfig(Hmp: HmpLibServer<HmpEmotePlayer>, options: { env?: NodeJS.P
     loaded.ui.url = String(env.HMP_EMOTES_UI_URL || loaded.ui.url || defaults.ui.url).trim();
     if (!loaded.ui.url.startsWith("fw://resources/") && !loaded.ui.url.startsWith("https://")) throw new TypeError("hmp-emotes ui.url must be a resource URL or HTTPS URL");
     loaded.menuKey = keyName(env.HMP_EMOTES_MENU_KEY ?? loaded.menuKey, "hmp-emotes menuKey");
+    const wheel = loaded.wheel && typeof loaded.wheel === "object" ? loaded.wheel as Partial<NonNullable<EmoteConfig["wheel"]>> : {};
+    if (wheel.enabled !== undefined && typeof wheel.enabled !== "boolean") throw new TypeError("hmp-emotes wheel.enabled must be true or false");
+    const icon = String(wheel.icon ?? "").trim();
+    if (icon.length > 128) throw new TypeError("hmp-emotes wheel.icon must be a UI_DT_Icons row name");
+    loaded.wheel = {
+        enabled: env.HMP_EMOTES_WHEEL === undefined ? wheel.enabled !== false : Hmp.config.env.boolean(env.HMP_EMOTES_WHEEL, true),
+        key: keyName(wheel.key ?? "k", "hmp-emotes wheel.key"),
+        icon,
+    };
     if (!loaded.aliases || typeof loaded.aliases !== "object" || Array.isArray(loaded.aliases)) throw new TypeError("hmp-emotes aliases must be an object");
     for (const [name, definition] of Object.entries(loaded.aliases)) normalizeConfigured(name, definition);
     loaded.activities = activityIds(loaded.activities);

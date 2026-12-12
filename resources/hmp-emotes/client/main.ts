@@ -59,6 +59,15 @@ let placing: EmoteRow | null = null;
 let stopped = false;
 let menuKey = "";
 let removeMenuKey: (() => boolean) | null = null;
+// ArcaneMP 1.18 or newer: the game's own radial wheel, filled by the server with the player's first favourites.
+const wheel = typeof EmoteWheel !== "undefined" && EmoteWheel !== null
+    && (["define", "undefine", "list", "open", "close", "isOpen"] as const).every((name) => typeof EmoteWheel[name] === "function") ? EmoteWheel : null;
+/** Slot -> the name this resource put there. */
+const wheelSlots = new Map<number, string>();
+let wheelKey = "";
+let removeWheelKey: (() => boolean) | null = null;
+let warnedIcon = false;
+let hintedWheel = false;
 // A host before HogwartsMP 1.11 has no player activities, so the menu offers none.
 const canStartActivities = typeof LocalPlayer.startActivity === "function";
 let activities: Array<{ id: string; variants: string[] }> = [];
@@ -289,10 +298,81 @@ function setMenuKey(key: string): void {
     }
 }
 
+/**
+ * The server's slots, each a name and perhaps an icon but never an animation: picking one only raises
+ * emoteWheelSlotSelected, and the server plays it through its own checks.
+ */
+function defineWheel(raw: unknown): void {
+    if (!wheel || stopped) return;
+    const list = parse(raw).slots;
+    const slots = Array.isArray(list) ? list.slice(0, 8) : [];
+    for (const slot of [...wheelSlots.keys()]) {
+        if (slot < slots.length) continue;
+        try { wheel.undefine(slot); } catch (_) {}
+        wheelSlots.delete(slot);
+    }
+    slots.forEach((entry: unknown, slot: number) => {
+        const value = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+        const name = String(value.name || "").slice(0, 64);
+        const icon = typeof value.icon === "string" ? value.icon : "";
+        wheelSlots.delete(slot);
+        if (!name) { try { wheel.undefine(slot); } catch (_) {} return; }
+        try {
+            let result = wheel.define(slot, icon ? { name, icon } : { name });
+            // An icon the game's UI_DT_Icons table lacks: the slot still shows, without one.
+            if (!result.ok && result.reason === "unknown-icon") {
+                if (!warnedIcon) { console.warn(`[hmp-emotes] the wheel icon '${icon}' is not a UI_DT_Icons row; slots show without it`); warnedIcon = true; }
+                result = wheel.define(slot, { name });
+            }
+            if (result.ok) wheelSlots.set(slot, name);
+            else console.warn(`[hmp-emotes] the wheel refused slot ${slot}: ${result.reason}`);
+        } catch (error) {
+            console.warn(`[hmp-emotes] the wheel refused slot ${slot}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    });
+}
+
+function holdWheel(state: "down" | "up"): void {
+    if (!wheel) return;
+    if (state === "up") { if (wheel.isOpen()) wheel.close(); return; }
+    if (!wheelSlots.size) {
+        if (!hintedWheel) { Game.notify("[emotes] Star emotes in the emote menu to fill the wheel."); hintedWheel = true; }
+        return;
+    }
+    wheel.open();
+}
+
+/** The server's wheel key, a row of the game's Controls page: hold it to open the wheel, let go to pick. */
+function setWheelKey(key: string): void {
+    if (key === wheelKey) return;
+    removeWheelKey?.();
+    removeWheelKey = null;
+    wheelKey = "";
+    if (!key || !wheel || stopped) return;
+    try {
+        removeWheelKey = Input.shortcuts.register({
+            resource: "hmp-emotes", id: "wheel", key, label: "Emote wheel (hold)", category: "Emotes", state: "both",
+            when: () => !stopped && (wheel.isOpen() || (!visible && placing === null)), handler: (_key, state) => holdWheel(state),
+        });
+        wheelKey = key;
+    } catch (error) {
+        console.warn(`[hmp-emotes] could not bind the wheel key '${key}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
 Events.on("hmp-emotes:configure", configure);
 Events.on("hmp-emotes:keys", (raw: unknown) => {
     const value = parse(raw);
     setMenuKey(typeof value.menu === "string" ? value.menu.trim().toLowerCase() : "");
+    setWheelKey(typeof value.wheel === "string" ? value.wheel.trim().toLowerCase() : "");
+});
+Events.on("hmp-emotes:wheel", defineWheel);
+// Only a slot this resource holds is sent, and only its number: the server plays what it put there.
+Events.on("emoteWheelSlotSelected", (selection: { slot: number; name: string }) => {
+    const slot = Number(selection?.slot);
+    if (!wheelSlots.has(slot) || wheelSlots.get(slot) !== selection.name) return;
+    try { if (wheel && !wheel.list().some((entry) => entry.slot === slot && entry.resource === "hmp-emotes")) return; } catch (_) { return; }
+    server("hmp-emotes:wheel-play", { slot });
 });
 Events.on("hmp-emotes:open", showMenu);
 Events.on("hmp-emotes:close", hideMenu);
@@ -318,6 +398,7 @@ Events.on("hmp-emotes:play-ability", (raw: unknown) => {
 Events.on("resourceStop", (name?: string) => {
     if (name && name !== "hmp-emotes") return;
     stopped = true;
+    try { if (wheel?.isOpen()) wheel.close({ select: false }); } catch (_) {}
     if (placing) placeStop(false);
     hideMenu();
     stopEmote();
@@ -334,5 +415,5 @@ function releaseStranded(): void {
     if (!result?.ok && ++releaseAttempts < 30) setTimeout(releaseStranded, 1000);
 }
 releaseStranded();
-server("hmp-emotes:ready");
+server("hmp-emotes:ready", { wheel: wheel !== null });
 console.info("[hmp-emotes] client emote coordinator ready");

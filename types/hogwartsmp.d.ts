@@ -793,6 +793,8 @@ declare global {
         on(eventName: "worldLootRequest", listener: (loot: HogwartsMpWorldLootInfo) => boolean | void): void;
         /** Client (ArcaneMP `1.18` or newer): a key this resource defined with `Keybinds.define`, pressed or let go. */
         on(eventName: "keybindPressed" | "keybindReleased", listener: (id: string) => unknown): void;
+        /** Client (ArcaneMP `1.18` or newer): the local player picked a defined slot of the emote wheel. */
+        on(eventName: "emoteWheelSlotSelected", listener: (selection: HogwartsMpEmoteWheelSelection) => unknown): void;
         on<TArgs extends unknown[]>(eventName: string, listener: (...args: TArgs) => unknown): void;
         onClient<TArgs extends unknown[]>(eventName: string, listener: (player: HogwartsMpPlayer, ...args: TArgs) => unknown): void;
         emit(eventName: string, ...args: unknown[]): unknown;
@@ -1092,6 +1094,39 @@ declare global {
         undefine(id: string): void;
         /** The key that fires it now, named as `Key.bind` names keys; null when it sits on nothing `Key.bind` can name. Throws for an id this resource has not defined. */
         getKey(id: string): string | null;
+    };
+    /** Client: one slot of the emote wheel. Without `animation`, picking it only raises `emoteWheelSlotSelected`. */
+    interface HogwartsMpEmoteWheelSlotDefinition {
+        /** Shown under the wheel while the slot is highlighted, up to 64 characters. */
+        name: string;
+        /** Up to 256 characters. */
+        description?: string;
+        /** A row of the game's icon table (UI_DT_Icons); another name is refused as `unknown-icon`. */
+        icon?: string;
+    }
+    /** Client: a slot the local player picked. */
+    interface HogwartsMpEmoteWheelSelection {
+        readonly slot: number;
+        readonly name: string;
+        /** Whether the slot's animation started. */
+        readonly played: boolean;
+    }
+    /**
+     * Client (ArcaneMP `1.18` or newer): eight slots on the game's own radial wheel, 0 at the top, then clockwise.
+     * Open it on a key's press and close it on its release, as the game does.
+     */
+    const EmoteWheel: {
+        /** Fills or replaces a slot, whoever defined it; takes effect the next time the wheel opens, gone when the resource stops. */
+        define(slot: number, definition: HogwartsMpEmoteWheelSlotDefinition): { readonly ok: boolean; readonly reason: string | null };
+        /** Empties a slot this resource defined; false otherwise. */
+        undefine(slot: number): boolean;
+        /** The defined slots, every resource's. */
+        list(): Array<{ readonly slot: number; readonly name: string; readonly resource: string }>;
+        /** False when it is open already, without a pawn, or while the game's own item wheel is up. */
+        open(): boolean;
+        /** Hides it and, selecting (the default), picks the highlighted slot; the slot picked, or null. */
+        close(options?: { select?: boolean }): number | null;
+        isOpen(): boolean;
     };
     const Hud: {
         showPrompt(key: string, label: string, x: number, y: number, z: number): void;

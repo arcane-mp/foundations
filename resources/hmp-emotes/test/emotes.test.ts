@@ -83,7 +83,7 @@ async function run(): Promise<void> {
     assert.ok(emitted.some((event) => event.name === "hmp-emotes:play"));
     await service.onClientReady(player);
     assert.ok(emitted.some((event) => event.name === "hmp-emotes:configure"));
-    assert.deepStrictEqual(JSON.parse(String(emitted.find((event) => event.name === "hmp-emotes:keys")?.payload)), { menu: "" }, "no menuKey by default");
+    assert.deepStrictEqual(JSON.parse(String(emitted.find((event) => event.name === "hmp-emotes:keys")?.payload)), { menu: "", wheel: "" }, "no menuKey by default, and no wheel without one in the config");
     assert.strictEqual(service.status().state, "ready");
     service.stop();
     assert.strictEqual(service.status().state, "stopped");
@@ -167,4 +167,80 @@ async function retriedStart(): Promise<void> {
     service.stop();
 }
 
-run().then(playerActivities).then(retriedStart).then(() => console.log("hmp-emotes tests passed"));
+async function emoteWheel(): Promise<void> {
+    const favorites = new Map<number, string[]>();
+    const editors = new Set<number>([2]);
+    const rows: HmpEmoteAliasRecord[] = [];
+    const make = (id: number) => {
+        const emitted: Array<{ name: string; payload: Record<string, unknown> }> = [];
+        return { id, nickname: `Player ${id}`, emitted, emit(name: string, payload?: unknown) { emitted.push({ name, payload: JSON.parse(String(payload)) }); }, sendChat() {} };
+    };
+    const [player, editor, older] = [make(1), make(2), make(3)];
+    const service = createEmoteService({
+        database: {} as never,
+        repository: { start: async () => {}, list: async () => rows, put: async (record: HmpEmoteAliasRecord) => { rows.push({ ...record, source: "database" }); } } as never,
+        core: {
+            accounts: { getByPlayer: (who: { id: number }) => ({ id: who.id * 10 }) },
+            groups: { has: async (who: { id: number }) => editors.has(who.id) },
+            metadata: { getAccount: async (id: number) => favorites.get(id / 10) || [], setAccount: async (id: number, _key: string, value: string[]) => { favorites.set(id / 10, value); return value; } },
+        } as never,
+        config: {
+            command: "emote", enabled: true, allowAll: false, maxFavorites: 300, maxAliases: 50,
+            editorGroups: [{ key: "admin", minimumGrade: 1 }], ui: { url: "fw://resources/hmp-emotes/dist/menu.html" },
+            wheel: { enabled: true, key: "k", icon: "" },
+            aliases: {
+                sit: "/Game/Animation/Human/Stations/HU_Sit_anm.HU_Sit_anm",
+                wave: { path: "/Game/Pawn/Student/Abilities/PartialBody/Waving/ABL_Waving.ABL_Waving_C", kind: "ability", channel: "PartialBody" },
+            },
+            activities: [],
+        },
+        migrations: [], players: () => [player, editor], events: { emit() {} }, now: () => 100,
+    });
+    await service.ready();
+    const wheelOf = (who: ReturnType<typeof make>) => who.emitted.filter((entry) => entry.name === "hmp-emotes:wheel").at(-1)?.payload.slots;
+    // Menu rows: a clip's object path is /Game/<row>.<Base>; an ability's ends _C and sits under Abilities.
+    const unaliased = Array.from({ length: 9 }, (_, index) => `Animation/Human/Idle/HU_Idle_${index}_anm`);
+    favorites.set(1, ["Animation/Human/Stations/HU_Sit_anm", ...unaliased.slice(0, 2), "Pawn/Student/Abilities/PartialBody/Waving/ABL_Waving", "Animation/Human/Stations/HU_Sit_anm"]);
+    favorites.set(2, [...unaliased]);
+    favorites.set(3, ["Animation/Human/Stations/HU_Sit_anm"]);
+
+    await service.onClientReady(player, { wheel: true });
+    assert.deepStrictEqual(player.emitted.find((entry) => entry.name === "hmp-emotes:keys")?.payload, { menu: "", wheel: "k" });
+    assert.deepStrictEqual(wheelOf(player), [{ name: "sit" }, { name: "wave" }], "a player gets only the aliased favourites, once each, with no animation");
+    // A pick names a slot; the server plays what it put there.
+    assert.strictEqual(await service.wheelPlay(player, 1), true);
+    assert.deepStrictEqual(player.emitted.at(-1), { name: "hmp-emotes:play", payload: { name: "wave", path: "/Game/Pawn/Student/Abilities/PartialBody/Waving/ABL_Waving.ABL_Waving_C", kind: "ability", channel: "PartialBody" } });
+    assert.strictEqual(await service.wheelPlay(player, 2), false, "an empty slot");
+    assert.strictEqual(await service.wheelPlay(player, -1), false);
+
+    // An editor may play any row, so the first eight favourites fill the wheel, named as the menu would allow them.
+    await service.onClientReady(editor, { wheel: true });
+    assert.deepStrictEqual(wheelOf(editor), unaliased.slice(0, 8).map((_, index) => ({ name: `hu_idle_${index}` })));
+    assert.strictEqual(await service.wheelPlay(editor, 7), true);
+    assert.deepStrictEqual(editor.emitted.at(-1)?.payload, { name: "hu_idle_7", path: "/Game/Animation/Human/Idle/HU_Idle_7_anm.HU_Idle_7_anm", kind: "pose", channel: "FullBody" });
+    // Losing the group is checked again at the pick, before any hmp:groups:changed refill.
+    editors.delete(2);
+    const before = editor.emitted.length;
+    assert.strictEqual(await service.wheelPlay(editor, 0), false);
+    assert.ok(!editor.emitted.slice(before).some((entry) => entry.name === "hmp-emotes:play"));
+    await service.wheelRequest(editor);
+    assert.deepStrictEqual(wheelOf(editor), []);
+
+    // Starring an emote refills the wheel; so does an alias change, which may name or drop a favourite.
+    await service.favorites.toggle(player, "Animation/Human/Stations/HU_Sit_anm");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(wheelOf(player), [{ name: "wave" }]);
+    editors.add(2);
+    await service.aliases.set(editor, { name: "idle", path: "/Game/Animation/Human/Idle/HU_Idle_0_anm.HU_Idle_0_anm", kind: "pose", channel: "FullBody" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepStrictEqual(wheelOf(player), [{ name: "idle" }, { name: "wave" }]);
+
+    // A client without the game's wheel (before ArcaneMP 1.18) is sent none, and has nothing to pick.
+    await service.onClientReady(older);
+    assert.deepStrictEqual(older.emitted.find((entry) => entry.name === "hmp-emotes:keys")?.payload, { menu: "", wheel: "k" });
+    assert.strictEqual(wheelOf(older), undefined);
+    assert.strictEqual(await service.wheelPlay(older, 0), false);
+    service.stop();
+}
+
+run().then(playerActivities).then(retriedStart).then(emoteWheel).then(() => console.log("hmp-emotes tests passed"));

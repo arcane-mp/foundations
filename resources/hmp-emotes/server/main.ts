@@ -35,7 +35,7 @@ function run(player: HmpEmotePlayer, work: () => Promise<unknown> | unknown): vo
     });
 }
 
-Events.onClient("hmp-emotes:ready", (player) => run(player, () => service.onClientReady(player)));
+Events.onClient("hmp-emotes:ready", (player, raw) => run(player, () => service.onClientReady(player, { wheel: parse(raw).wheel === true })));
 Events.onClient("hmp-emotes:aliases-request", (player) => run(player, () => service.aliasRequest(player)));
 Events.onClient("hmp-emotes:favorites-request", (player) => run(player, () => service.favoriteRequest(player)));
 Events.onClient("hmp-emotes:favorite-toggle", (player, raw) => {
@@ -81,6 +81,12 @@ Events.onClient("hmp-emotes:alias-set", (player, raw) => {
     });
 });
 Events.onClient("hmp-emotes:menu-closed", (player) => service.ui.close(player));
+// A pick from the game's emote wheel names only a slot; the server plays what it put there, if still allowed.
+Events.onClient("hmp-emotes:wheel-play", (player, raw) => {
+    if (!actions.allow(player.id)) return;
+    const slot = Number(parse(raw).slot);
+    run(player, () => service.wheelPlay(player, slot));
+});
 // The menu key from the game's Controls page opens the menu as /emote menu does.
 Events.onClient("hmp-emotes:menu-request", (player) => {
     if (!actions.allow(player.id)) return;
@@ -96,7 +102,8 @@ Events.on("hmp:session:ready", (raw: unknown) => {
     if (session?.player) run(session.player, () => service.ui.sync(session.player));
 });
 Events.on("hmp:groups:changed", () => {
-    for (const player of PlayerManager.getAll()) run(player, () => service.aliasRequest(player));
+    // An editor's group decides what the menu offers and which favourites the wheel may hold.
+    for (const player of PlayerManager.getAll()) run(player, () => Promise.all([service.aliasRequest(player), service.wheelRequest(player)]));
 });
 Events.on("hmp:session:ended", (raw: unknown) => {
     const session = raw as HmpCoreSession<HmpEmotePlayer>;

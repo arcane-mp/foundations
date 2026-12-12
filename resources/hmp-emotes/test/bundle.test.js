@@ -53,6 +53,7 @@ assert.ok(serverHandlers.has("client:hmp-emotes:ready"));
 assert.ok(serverHandlers.has("client:hmp-emotes:alias-set"));
 assert.ok(serverHandlers.has("client:hmp-emotes:allow-toggle"));
 assert.ok(serverHandlers.has("client:hmp-emotes:menu-request"));
+assert.ok(serverHandlers.has("client:hmp-emotes:wheel-play"));
 assert.ok(commands.has("emote"));
 
 const clientExports = new Map();
@@ -93,7 +94,9 @@ assert.ok(webHandlers.has("allowToggle"));
 assert.strictEqual(shortcuts.length, 5);
 assert.deepStrictEqual(clientEmits.map((entry) => entry.name), ["hmp-emotes:ready"]);
 // No menuKey, no row; one becomes a Controls row on ArcaneMP 1.18 whose press asks the server for the menu.
-clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "" }));
+// A host without the game's emote wheel (before ArcaneMP 1.18) says so, and binds no wheel key.
+assert.deepStrictEqual(JSON.parse(clientEmits[0].payload), { wheel: false });
+clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "", wheel: "k" }));
 assert.strictEqual(shortcuts.length, 5);
 clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "o" }));
 const menuKey = shortcuts.at(-1);
@@ -126,6 +129,53 @@ webHandlers.get("activity")(JSON.stringify({ id: "snitch" }));
 webHandlers.get("activityFinish")();
 assert.deepStrictEqual(activityCalls, [["kite", "ravenclaw"], ["cards", undefined], ["finish"]]);
 clientHandlers.get("resourceStop")("hmp-emotes");
+
+// ArcaneMP 1.18: the server's slots fill the game's wheel without animations; holding the key opens it, letting go
+// picks, and only the slot number of one this resource holds goes to the server.
+const wheelCalls = [];
+const wheelDefined = new Map();
+global.EmoteWheel = {
+    define: (slot, definition) => {
+        wheelCalls.push(["define", slot, definition]);
+        if (definition.icon === "NoSuchRow") return { ok: false, reason: "unknown-icon" };
+        wheelDefined.set(slot, { slot, name: definition.name, resource: "hmp-emotes" });
+        return { ok: true, reason: null };
+    },
+    undefine: (slot) => { wheelCalls.push(["undefine", slot]); return wheelDefined.delete(slot); },
+    list: () => [...wheelDefined.values()],
+    open: () => { wheelCalls.push(["open"]); return true; },
+    close: (options) => { wheelCalls.push(["close", options]); return null; },
+    isOpen: () => wheelCalls.filter(([name]) => name === "open").length > wheelCalls.filter(([name]) => name === "close").length,
+};
+global.Game = { notify: (text) => wheelCalls.push(["notify", text]) };
+shortcuts.length = 0; clientEmits.length = 0;
+delete require.cache[clientBundle];
+require(clientBundle);
+assert.deepStrictEqual(JSON.parse(clientEmits[0].payload), { wheel: true });
+clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "", wheel: "k" }));
+const wheelKey = shortcuts.find((entry) => entry.id === "wheel");
+assert.deepStrictEqual([wheelKey.key, wheelKey.label, wheelKey.category, wheelKey.state], ["k", "Emote wheel (hold)", "Emotes", "both"]);
+wheelKey.handler("k", "down");
+assert.deepStrictEqual(wheelCalls.splice(0), [["notify", "[emotes] Star emotes in the emote menu to fill the wheel."]], "an empty wheel does not open");
+clientHandlers.get("hmp-emotes:wheel")(JSON.stringify({ slots: [{ name: "sit", icon: "NoSuchRow" }, { name: "wave" }] }));
+assert.deepStrictEqual(wheelCalls.splice(0), [
+    ["define", 0, { name: "sit", icon: "NoSuchRow" }], ["define", 0, { name: "sit" }], ["define", 1, { name: "wave" }],
+], "an unknown icon falls back to none, and no slot carries an animation");
+assert.ok(wheelKey.when());
+wheelKey.handler("k", "down");
+wheelKey.handler("k", "up");
+assert.deepStrictEqual(wheelCalls.splice(0), [["open"], ["close", undefined]]);
+clientHandlers.get("emoteWheelSlotSelected")({ slot: 1, name: "wave", played: false });
+assert.deepStrictEqual(clientEmits.at(-1), { name: "hmp-emotes:wheel-play", payload: JSON.stringify({ slot: 1 }) });
+clientEmits.length = 0;
+wheelDefined.set(1, { slot: 1, name: "wave", resource: "someone-else" });
+clientHandlers.get("emoteWheelSlotSelected")({ slot: 1, name: "wave", played: true });
+clientHandlers.get("emoteWheelSlotSelected")({ slot: 5, name: "dance", played: true });
+assert.deepStrictEqual(clientEmits, [], "another resource's slot is not this resource's to play");
+clientHandlers.get("hmp-emotes:wheel")(JSON.stringify({ slots: [{ name: "sit" }] }));
+assert.deepStrictEqual(wheelCalls.splice(0), [["undefine", 1], ["define", 0, { name: "sit" }]], "a shorter list empties the slots past it");
+clientHandlers.get("resourceStop")("hmp-emotes");
+delete global.EmoteWheel;
 
 // /e <activity> [variant] starts it on the server's player; an older host's player is told what it needs.
 void (async () => {

@@ -1,12 +1,14 @@
 import normalizeModule = require("../shared/normalize");
 import activitiesModule = require("../shared/activities");
 import type { HmpEmoteActivity, HmpEmoteAliasRecord, HmpEmoteCandidate, HmpEmoteDefinition, HmpEmotePlayer } from "../types";
-import type { EmoteDependencies, EmoteService, PersistedAlias } from "./internal";
+import type { EmoteDependencies, EmoteService, PersistedAlias, WheelSlot } from "./internal";
 
 const { nameOf, pathOf, normalizeDefinition, normalizeConfigured } = normalizeModule;
 const { ACTIVITIES, activityOf } = activitiesModule;
 const FAVORITES_KEY = "hmp-emotes:favorites";
 const UI_CONTRACT = "hmp.emotes.ui/v1";
+// The game's emote wheel has eight slots.
+const WHEEL_SLOTS = 8;
 
 function favoritePath(value: unknown): string {
     const path = String(value || "").trim();
@@ -27,6 +29,33 @@ function suggestedAlias(rawPath: unknown): string {
         .slice(0, 24) || "emote";
 }
 
+/**
+ * A favourite as the wheel plays it. The menu stores a catalog row ("Animation/.../Base"), whose object path is
+ * "/Game/<row>.<Base>" for a clip and ends "_C" for an Able ability, which the catalog keeps under Pawn/.../Abilities;
+ * a resource may store the object path itself. A server alias for the path names it and decides kind and channel.
+ */
+function wheelSlotOf(favorite: string, byPath: Map<string, HmpEmoteDefinition>): WheelSlot | null {
+    let candidate: Omit<WheelSlot, "name" | "aliased">;
+    if (favorite.startsWith("/Game/")) {
+        if (!favorite.includes(".")) return null;
+        candidate = { path: favorite, kind: /_C$/.test(favorite) ? "ability" : "pose", channel: "FullBody" };
+    } else {
+        const at = favorite.lastIndexOf("/");
+        const base = favorite.slice(at + 1);
+        if (at <= 0 || !base || /[^A-Za-z0-9_./-]/.test(favorite)) return null;
+        const directory = favorite.slice(0, at);
+        const ability = /(^|\/)Abilities(\/|$)/.test(directory);
+        candidate = {
+            path: `/Game/${favorite}.${base}${ability ? "_C" : ""}`, kind: ability ? "ability" : "pose",
+            channel: /(^|\/)PartialBody(\/|$)/.test(directory) ? "PartialBody" : "FullBody",
+        };
+    }
+    if (candidate.path.length > 256) return null;
+    const alias = byPath.get(candidate.path);
+    if (alias) return { name: alias.name, path: alias.path, kind: alias.kind, channel: alias.channel, aliased: true };
+    return { ...candidate, name: suggestedAlias(candidate.path), aliased: false };
+}
+
 function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDependencies<P>): EmoteService<P> {
     const { repository, core, config } = dependencies;
     const now = dependencies.now || Date.now;
@@ -36,6 +65,10 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
     const persisted = new Map<string, PersistedAlias>();
     const clients = new Set<number>();
     const openMenus = new Set<number>();
+    /** Players whose client has the game's emote wheel, and what each one's slots play. */
+    const wheelClients = new Set<number>();
+    const wheels = new Map<number, WheelSlot[]>();
+    const wheelOn = () => config.enabled && config.wheel?.enabled === true;
     let state: ReturnType<EmoteService<P>["status"]>["state"] = "starting";
     let lastError = "";
     let warnedActivities = false;
@@ -130,7 +163,50 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         }
         await core.metadata.setAccount(account.id, FAVORITES_KEY, values);
         emit(player, "hmp-emotes:favorites", { paths: values });
+        refreshWheel(player);
         return values;
+    }
+
+    /** May this player play an unaliased path: every player under allowAll, else an emote editor. */
+    async function playsUnaliased(player: P): Promise<boolean> {
+        return config.allowAll || await canEdit(player);
+    }
+
+    /**
+     * The player's first favourites they may play, as the menu offers them: aliased rows, or any row under allowAll or
+     * for an editor. The slots carry no animation, so a pick only raises the client's event and `wheelPlay` decides.
+     */
+    async function pushWheel(player: P): Promise<boolean> {
+        if (!wheelClients.has(player.id)) return false;
+        const slots: WheelSlot[] = [];
+        if (wheelOn()) {
+            await started();
+            const byPath = new Map([...effectiveMap().values()].filter((entry) => entry.path).map((entry) => [entry.path, entry] as const));
+            const unaliased = await playsUnaliased(player);
+            for (const favorite of await favoriteList(player)) {
+                const slot = wheelSlotOf(favorite, byPath);
+                if (!slot || (!slot.aliased && !unaliased) || slots.some((entry) => entry.path === slot.path)) continue;
+                slots.push(slot);
+                if (slots.length >= WHEEL_SLOTS) break;
+            }
+        }
+        wheels.set(player.id, slots);
+        const icon = config.wheel?.icon || "";
+        return emit(player, "hmp-emotes:wheel", { slots: slots.map((slot) => ({ name: slot.name, ...(icon ? { icon } : {}) })) });
+    }
+
+    function refreshWheel(player: P): void {
+        if (wheelClients.has(player.id)) void pushWheel(player).catch((error: unknown) => dependencies.warn?.(`Could not fill #${player.id}'s emote wheel: ${error instanceof Error ? error.message : String(error)}`));
+    }
+
+    /** A pick from the wheel, checked again now: the slot is the server's, and so is whether the player may play it. */
+    async function wheelPlay(player: P, rawSlot: number): Promise<boolean> {
+        const slot = wheels.get(player.id)?.[Number.isSafeInteger(rawSlot) ? rawSlot : -1];
+        if (!slot || !wheelOn()) return false;
+        await started();
+        const aliased = [...effectiveMap().values()].some((entry) => entry.path === slot.path);
+        if (!aliased && !await playsUnaliased(player)) { refreshWheel(player); return false; }
+        return emit(player, "hmp-emotes:play", { name: slot.name, path: slot.path, kind: slot.kind, channel: slot.channel });
     }
 
     async function pushAliases(player: P): Promise<boolean> {
@@ -149,7 +225,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
 
     async function broadcastAliases(): Promise<void> {
         const aliases = Object.fromEntries(publicDefinitions().map((entry) => [entry.name, entry]));
-        for (const player of dependencies.players()) emit(player, "hmp-emotes:aliases", { aliases });
+        for (const player of dependencies.players()) { emit(player, "hmp-emotes:aliases", { aliases }); refreshWheel(player); }
         void Promise.resolve(dependencies.events.emit("hmp:emotes:aliases-changed", publicDefinitions())).catch((error: unknown) => dependencies.warn?.(`An aliases listener failed: ${error instanceof Error ? error.message : String(error)}`));
     }
 
@@ -255,7 +331,7 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
             return emit(player, "hmp-emotes:open", {});
         },
         close(player: P) { openMenus.delete(player.id); return emit(player, "hmp-emotes:close", {}); },
-        async sync(player: P) { await Promise.all([pushAliases(player), pushFavorites(player)]); return true; },
+        async sync(player: P) { await Promise.all([pushAliases(player), pushFavorites(player), pushWheel(player)]); return true; },
     });
 
     // A host before HogwartsMP 1.11 has no player activities: nothing is offered and nothing starts.
@@ -306,19 +382,23 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         activities,
         status: () => ({ state, lastError, aliases: effectiveMap().size, configuredAliases: configured.size, registeredAliases: registered.size, persistedOverrides: persisted.size, readyClients: clients.size, openMenus: openMenus.size, uptimeMs: now() - startedAt }),
         ready: () => started(),
-        async onClientReady(player: P) {
+        async onClientReady(player: P, client: { wheel?: boolean } = {}) {
             clients.add(player.id);
+            if (client.wheel === true) wheelClients.add(player.id);
+            else wheelClients.delete(player.id);
             emit(player, "hmp-emotes:configure", { contract: UI_CONTRACT, url: config.ui.url });
-            emit(player, "hmp-emotes:keys", { menu: config.enabled ? config.menuKey || "" : "" });
+            emit(player, "hmp-emotes:keys", { menu: config.enabled ? config.menuKey || "" : "", wheel: wheelOn() ? config.wheel!.key : "" });
             emit(player, "hmp-emotes:activities", { activities: config.enabled && hostActivities(player) ? offeredActivities() : [] });
             await ui.sync(player);
             return true;
         },
+        wheelRequest: pushWheel,
+        wheelPlay,
         aliasRequest: pushAliases,
         favoriteRequest: pushFavorites,
         removeForResource,
-        disconnect(player: P) { clients.delete(player.id); openMenus.delete(player.id); },
-        stop() { state = "stopped"; clients.clear(); openMenus.clear(); },
+        disconnect(player: P) { clients.delete(player.id); openMenus.delete(player.id); wheelClients.delete(player.id); wheels.delete(player.id); },
+        stop() { state = "stopped"; clients.clear(); openMenus.clear(); wheelClients.clear(); wheels.clear(); },
     });
 }
 

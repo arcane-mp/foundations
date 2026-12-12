@@ -75,7 +75,40 @@ as `/emote menu` does, rate-limited with the menu's other requests:
 Pick a key the game leaves free: the game still sees the key too.
 
 Environment overrides are `HMP_EMOTES_CONFIG`, `HMP_EMOTES_COMMAND`, `HMP_EMOTES_ENABLED`,
-`HMP_EMOTES_ALLOW_ALL`, `HMP_EMOTES_UI_URL`, and `HMP_EMOTES_MENU_KEY`. `HMP_EMOTES_BROWSE_UNALIASED` and the equivalent
+`HMP_EMOTES_ALLOW_ALL`, `HMP_EMOTES_UI_URL`, `HMP_EMOTES_MENU_KEY`, and `HMP_EMOTES_WHEEL` (`wheel.enabled`).
+
+## Emote wheel
+
+On ArcaneMP `1.18` or newer a player's first eight favourites fill the game's own radial wheel
+(`EmoteWheel`), the one its item button opens, with its stick or cursor selection and sounds. Holding the
+wheel key opens it and letting go picks the highlighted slot. The key is an **Emote wheel (hold)** row of
+the game's Controls page (group **Emotes**), `K` by default, which players can rebind there.
+
+Only favourites the player may play go on the wheel, as the menu offers them: rows with a server alias,
+or any row under `allowAll` or for a member of an `editorGroups` group. Each slot shows the alias, or the
+name an allowed row would get. The slots carry no animation, so the game plays nothing itself when one is
+picked: the client sends the slot's number, and the server plays what it put in that slot, after checking
+again that emotes and the wheel are on and that the player may still play it. Starring or unstarring an
+emote, an alias change and `hmp:groups:changed` fill the wheel again. A pick goes through the menu's rate
+limit.
+
+```json
+{
+  "wheel": { "enabled": true, "key": "k", "icon": "" }
+}
+```
+
+- `enabled` — `true` by default. The wheel shows nothing until a player holds its key, holds only what
+  that player starred, and every pick is played by the server, so it is on like the menu's other ways to
+  play an emote; `false` sends no slots and binds no key.
+- `key` — the default key, as `Key.bind` names it; `""` binds none. The game still sees the key too:
+  `K` is not one of the game's default keys on foot.
+- `icon` — a row of the game's `UI_DT_Icons` table shown in every slot, `""` (the default) for none. A
+  name the table lacks is refused by the host; the client then shows the slots without an icon and logs
+  one warning.
+
+An older host has no `EmoteWheel`: its client says so when it is ready, the server sends it no slots and
+binds no wheel key, and favourites stay in the menu as before. `HMP_EMOTES_BROWSE_UNALIASED` and the equivalent
 configuration property remain accepted as compatibility names for `allowAll`.
 
 ## Player activities
