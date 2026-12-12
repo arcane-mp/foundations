@@ -37,6 +37,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-inventory` no longer fails an add, remove, move or use that it has already committed when an
+  `hmp:inventory:changed` or `hmp:inventory:used` listener throws. The host rejects `Events.emit` when a
+  handler fails, and the rejection reached the caller after the items had moved: a bank withdrawal then
+  reversed the debit while the player kept the cash, a shop refunded a purchase whose item stayed, and a
+  deposit or sale lost the cash or item. Listener failures are now dropped once the change stands, as
+  transfers already did.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

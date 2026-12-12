@@ -201,6 +201,24 @@ test("the unified view counts native rows toward usedSlots and weight", async ()
     assert.strictEqual(view.weight, 2);
 });
 
+test("a failing change listener does not undo a committed add, remove, move or use", async () => {
+    const { inventory, registry, player, events } = setup();
+    const failing = events as unknown as { emit: (name: string) => unknown };
+    failing.emit = (name: string) => {
+        if (name === "hmp:inventory:using") return undefined;
+        return Promise.reject(new AggregateError([new Error("listener failed")]));
+    };
+    registry.register({ name: "tonic", maxStack: 4, consumable: true, resource: "test", use: async () => {} });
+    assert.strictEqual(await inventory.add(player, "tonic", 3), 3);
+    assert.strictEqual(await inventory.remove(player, "tonic", 1), 1);
+    assert.strictEqual(await inventory.move(player, 1, 2), true);
+    assert.strictEqual(await inventory.use(player, 2), true);
+    assert.strictEqual(await inventory.add(player, "native:wiggenweld_potion", 2), 2);
+    assert.strictEqual(await inventory.remove(player, "native:wiggenweld_potion", 1), 1);
+    assert.strictEqual(await inventory.count(player, "tonic"), 1);
+    assert.strictEqual(await inventory.count(player, "native:wiggenweld_potion"), 1);
+});
+
 test("native use routes through the Framework and waits for its accepted decrement", async () => {
     const { inventory, nativeRows, nativeUses, player, emitted } = setup();
     await inventory.add(player, "native:wiggenweld_potion", 2);

@@ -46,6 +46,8 @@ function createInventory(options: {
     useTimeoutMs?: number;
 }): InventoryService {
     const { repository, registry, native, core, events, config, useTimeoutMs = 5000 } = options;
+
+    const notify = (name: string, payload: unknown): Promise<unknown> => Promise.resolve(events.emit(name, payload)).catch(() => undefined);
     const characterKey = (id: number) => `character:${Number(id)}`;
 
     function characterFor(target: Player | number): { character: Character; player: Player | null } {
@@ -141,7 +143,7 @@ function createInventory(options: {
         if (definition.native) {
             if (!player) throw inventoryError("HMP_INVENTORY_NATIVE_OFFLINE", "Native items require an online player");
             await native.give(player, definition, quantity, itemOptions);
-            await events.emit("hmp:inventory:changed", { player, character, action: "add", item: definition, amount: quantity, source: "native" });
+            await notify("hmp:inventory:changed", { player, character, action: "add", item: definition, amount: quantity, source: "native" });
             return quantity;
         }
         const metadata = itemOptions.metadata && typeof itemOptions.metadata === "object" ? itemOptions.metadata : {};
@@ -171,7 +173,7 @@ function createInventory(options: {
             if (container.maxWeight > 0 && weight > container.maxWeight + Number.EPSILON) throw inventoryError("HMP_INVENTORY_OVERWEIGHT", "The inventory cannot carry that much weight");
             return quantity;
         });
-        await events.emit("hmp:inventory:changed", { player, character, action: "add", item: definition, amount: quantity, source: "custom", container: mutation.container });
+        await notify("hmp:inventory:changed", { player, character, action: "add", item: definition, amount: quantity, source: "custom", container: mutation.container });
         return quantity;
     }
 
@@ -184,7 +186,7 @@ function createInventory(options: {
         if (definition.native) {
             if (!player) throw inventoryError("HMP_INVENTORY_NATIVE_OFFLINE", "Native items require an online player");
             await native.remove(player, definition, quantity, itemOptions);
-            await events.emit("hmp:inventory:changed", { player, character, action: "remove", item: definition, amount: quantity, source: "native" });
+            await notify("hmp:inventory:changed", { player, character, action: "remove", item: definition, amount: quantity, source: "native" });
             return quantity;
         }
         await ensureCharacter(character);
@@ -203,7 +205,7 @@ function createInventory(options: {
             }
             return quantity;
         });
-        await events.emit("hmp:inventory:changed", { player, character, action: "remove", item: definition, amount: quantity, source: "custom", container: mutation.container });
+        await notify("hmp:inventory:changed", { player, character, action: "remove", item: definition, amount: quantity, source: "custom", container: mutation.container });
         return quantity;
     }
 
@@ -235,7 +237,7 @@ function createInventory(options: {
             else { destination.slot = from; source.slot = to; }
             return true;
         });
-        await events.emit("hmp:inventory:changed", { player, character, action: "move", source: "custom", container: mutation.container });
+        await notify("hmp:inventory:changed", { player, character, action: "move", source: "custom", container: mutation.container });
         return true;
     }
 
@@ -277,7 +279,7 @@ function createInventory(options: {
             await events.emit("hmp:inventory:using", context);
             if (context.cancelled) return false;
             await native.use(player, definition, { variation: context.variation });
-            await events.emit("hmp:inventory:used", context);
+            await notify("hmp:inventory:used", context);
             return true;
         }
         const slot = typeof target === "number" ? target : target?.slot;
@@ -299,7 +301,7 @@ function createInventory(options: {
         await events.emit("hmp:inventory:using", context);
         if (context.cancelled) return false;
         if (context.consume) await remove(player, definition.name, 1, { metadata: row.metadata });
-        await events.emit("hmp:inventory:used", context);
+        await notify("hmp:inventory:used", context);
         return true;
     }
 
