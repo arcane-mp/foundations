@@ -70,7 +70,9 @@ connected activity participants so the pack distributes aggro, and otherwise sta
 On ArcaneMP `1.18` or newer, when a fighter goes down or leaves the run, the AI of the enemies their
 client runs moves to the fighters still up in turn, through `hmp-npcs` `setOwner`; a fighter the host
 refuses (not in the enemy's world within 300 m) passes to the next. An older host has no `setOwner`, so
-those enemies keep the host's own owner, as before.
+those enemies keep the host's own owner, as before. A hand-off keeps an enemy's current health: an older
+host's reassignment re-embodied and healed the pawn, and whether a new owner refills an enemy with a
+`maxHealth` is not documented, so `hmp-npcs` sets any health above what it had back after the hand-off.
 
 When the game names the enemy that killed a fighter (ArcaneMP `1.18` `killerNpcId`), the fighters get
 a chat line, "`<character> was felled by <enemy>`", at most one per fighter in 5 seconds. It is the

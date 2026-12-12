@@ -33,7 +33,8 @@ left standing are removed.
 On ArcaneMP `1.18` or newer, when a fighter goes down or leaves, the AI of the standing enemies their
 client runs moves to the fighters still up in turn, through `hmp-npcs` `setOwner`; a fighter the host
 refuses (not in the enemy's world within 300 m) passes to the next. An older host has no `setOwner`, so
-those enemies keep the host's own owner, as before.
+those enemies keep the host's own owner, as before. A hand-off keeps an enemy's current health:
+`hmp-npcs` sets any health above what it had back after the hand-off.
 
 When the game names the enemy that killed a fighter (ArcaneMP `1.18` `killerNpcId`), the party hears
 "`<character> was felled by <enemy>`", at most once per fighter in 5 seconds. It is the client's claim,
