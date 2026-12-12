@@ -2,14 +2,16 @@ import assert = require("node:assert");
 import { test } from "node:test";
 import normalizeModule = require("../shared/normalize");
 import schemaModule = require("../server/schema");
+import repositoryModule = require("../server/repository");
 import serviceModule = require("../server/service");
 import type { HmpBankAccount, HmpBankTransaction } from "../../hmp-banking/types";
 import type { HmpEmployment, HmpJobAuditEntry } from "../types";
-import type { AuditDraft, EmploymentMutation, JobsRepository, Player } from "../server/internal";
+import type { AuditDraft, Database, EmploymentMutation, JobsRepository, Player } from "../server/internal";
 
 const { normalizeJob } = normalizeModule;
 const { migrations } = schemaModule;
 const { createJobsService } = serviceModule;
+const { createRepository } = repositoryModule;
 
 function definition() {
     return {
@@ -305,4 +307,24 @@ test("management menu hides grades and greys out employees at or above the manag
     state.uiAnswers.push("employee:10");
     await assert.rejects(state.service.ui.manage(state.player, "professor"), { code: "HMP_JOBS_RANK" });
     assert.strictEqual((await employment.get(10, "professor"))?.status, "employed");
+});
+
+test("reads the last payday as the stored instant, whatever the session time zone", async () => {
+    const paidAt = Date.UTC(2026, 11, 12, 10, 0, 0);
+    const queries: string[] = [];
+    const database = {
+        transaction() { throw new Error("not used"); },
+        async query(sql: string) {
+            queries.push(sql);
+            return [{
+                character_id: "12", character_name: "Minerva McGonagall", job_id: "professor", grade: "5", status: "employed", is_active: 1, hired_by: null,
+                hired_at: "2026-12-01 09:00:00", updated_at: "2026-12-01 09:00:00", terminated_at: null,
+                last_paid_at: "2026-12-12 19:00:00", last_paid_epoch: String(paidAt / 1000),
+            }];
+        },
+    } as unknown as Database;
+
+    const [employment] = await createRepository(database).employees("professor");
+    assert.match(queries[0]!, /UNIX_TIMESTAMP\(employment\.last_paid_at\) AS last_paid_epoch/);
+    assert.strictEqual(new Date(employment!.lastPaidAt!).getTime(), paidAt);
 });

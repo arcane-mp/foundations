@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` pays a salary when it is due on every database time zone. Payroll read `last_paid_at` as the
+  text the driver returns, which is in the database session's time zone, and parsed it in the server
+  process's own; when the two differed, as with a database in UTC and a server in Europe, salaries came
+  an hour or more early or late. The repository now reads `UNIX_TIMESTAMP(last_paid_at)`, the stored
+  instant, the same way `hmp-houses` counts its windows on the database clock.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

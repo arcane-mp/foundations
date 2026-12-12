@@ -14,6 +14,7 @@ interface EmploymentRow {
     updated_at: string | Date;
     terminated_at: string | Date | null;
     last_paid_at: string | Date | null;
+    last_paid_epoch?: number | string | null;
 }
 
 interface AuditRow {
@@ -30,7 +31,7 @@ interface AuditRow {
     created_at: string | Date;
 }
 
-const EMPLOYMENT_SELECT = `SELECT employment.*, character_row.name AS character_name
+const EMPLOYMENT_SELECT = `SELECT employment.*, UNIX_TIMESTAMP(employment.last_paid_at) AS last_paid_epoch, character_row.name AS character_name
     FROM hmp_job_employments employment
     JOIN hmp_characters character_row ON character_row.id = employment.character_id`;
 
@@ -48,6 +49,12 @@ function metadata(raw: string | null): Record<string, unknown> {
     } catch { return {}; }
 }
 
+function instant(epochSeconds: number | string | null | undefined, fallback: string | Date | null): string | Date | null {
+    if (epochSeconds === null || epochSeconds === undefined || epochSeconds === "") return fallback;
+    const milliseconds = Number(epochSeconds) * 1000;
+    return Number.isFinite(milliseconds) ? new Date(milliseconds) : fallback;
+}
+
 function mapEmployment(row: EmploymentRow): HmpEmployment {
     return {
         characterId: safeInteger(row.character_id, "employment character id"),
@@ -60,7 +67,7 @@ function mapEmployment(row: EmploymentRow): HmpEmployment {
         hiredAt: row.hired_at,
         updatedAt: row.updated_at,
         terminatedAt: row.terminated_at,
-        lastPaidAt: row.last_paid_at,
+        lastPaidAt: instant(row.last_paid_epoch, row.last_paid_at),
     };
 }
 
