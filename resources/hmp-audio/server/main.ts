@@ -129,7 +129,8 @@ if (config.enableCommands) {
         if (action === "play") {
             const event = args[0];
             if (!event || !player.position) return reply(usage);
-            const range = args[1] === undefined ? undefined : Number(args[1]);
+            const range = args[1] === undefined ? undefined : Math.min(Number(args[1]), config.defaultRange);
+            audio.sounds.release(owner);
             const handle = audio.sounds.playAt(owner, event, player.position, { range });
             reply(handle ? `Playing '${audio.catalog.resolve(event)}' at your position as ${handle}.` : `The engine refused '${audio.catalog.resolve(event)}'.`);
             return;

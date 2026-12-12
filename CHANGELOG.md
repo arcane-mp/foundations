@@ -37,6 +37,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-audio` keeps `/audio play` to the caller's own test, as the README says. The command took any range
+  up to 10,000,000 cm from any player and kept up to `maxActivePerOwner` (128) of their sounds at once, so
+  one player could play any event for the whole server again and again. `play` now reaches no further than
+  `defaultRange` (a shorter range is kept), and a new test sound stops the caller's last one.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

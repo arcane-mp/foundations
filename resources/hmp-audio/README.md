@@ -188,7 +188,8 @@ Copy `examples/config/data/hmp-audio.json` to the server's `data` directory. Sup
   a binding does not take the key from the game.
 
 `/audio list`, `/audio play <event> [range]`, `/audio local <event>`, `/audio stop <handle>`, and
-`/audio status` only inspect or play sounds for the caller. The resource deliberately does not ship a
+`/audio status` only inspect or play sounds for the caller: `play` reaches no further than `defaultRange`
+(a shorter range is kept) and replaces the caller's last test sound. The resource deliberately does not ship a
 public server-wide sound, bank, or stop-all command.
 
 Environment overrides are `HMP_AUDIO_CONFIG`, `HMP_AUDIO_RANGE`, `HMP_AUDIO_MAX_ACTIVE`,

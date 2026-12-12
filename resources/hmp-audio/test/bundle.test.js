@@ -7,7 +7,8 @@ const player = { id: 1, nickname: "Smoke", position: { x: 1, y: 2, z: 3 }, emit(
 const warnings = [];
 const logger = { info() {}, warn(message) { warnings.push(message); }, error() {}, debug() {} };
 let configured = {};
-const router = { register() {}, handle() {} };
+let commandHandler = null;
+const router = { register(_name, _options, handler) { commandHandler = handler; }, handle() {} };
 global.Exports = { register: (name, value) => serverExports.set(name, value) };
 global.Imports = { get: (name) => {
     if (name !== "hmp-lib") throw new Error(`Unexpected import ${name}`);
@@ -25,12 +26,14 @@ global.Events = {
     emit() {},
 };
 let serverSoundId = 10;
+const positional = [];
+const stoppedSounds = [];
 global.Audio = {
-    playSoundAt: () => ++serverSoundId,
+    playSoundAt: (event, _x, _y, _z, options) => { positional.push({ event, range: options && options.range }); return ++serverSoundId; },
     playSoundOnPlayer: () => ++serverSoundId,
     playSoundForPlayer: () => ++serverSoundId,
     playSoundForAll: () => ++serverSoundId,
-    stopSound: () => true,
+    stopSound: (id) => { stoppedSounds.push(id); return true; },
     stopEventFor: () => "",
     bankFor: () => "",
     loadBank() {},
@@ -46,6 +49,16 @@ assert.ok(serverHandlers.has("resourceStop"));
 const serverHandle = serverExports.get("sounds").playAt({ resource: "smoke" }, "click", player.position);
 assert.ok(serverHandle);
 assert.strictEqual(serverExports.get("sounds").stop({ resource: "smoke" }, serverHandle), true);
+
+const play = (...args) => commandHandler({ player, args: ["play", ...args], invokedAs: "audio", reply() {}, usage: "usage" });
+stoppedSounds.length = 0;
+play("click", "10000000");
+assert.strictEqual(positional.at(-1).range, 10_000, "a range above the configured one is cut to it");
+play("click", "500");
+assert.strictEqual(positional.at(-1).range, 500, "a shorter range is kept");
+assert.deepStrictEqual(stoppedSounds, [serverSoundId - 1], "a new test sound stops the caller's last");
+for (let index = 0; index < 200; index += 1) play("click");
+assert.strictEqual(serverExports.get("sounds").list({ resource: "hmp-audio", id: `command-${player.id}` }).length, 1, "the caller holds one test sound at a time");
 
 // HogwartsMP 1.10 has no Audio.setDialoguePolicy: a configured dialogue is warned about and ignored.
 configured = { dialogue: { world: false } };
