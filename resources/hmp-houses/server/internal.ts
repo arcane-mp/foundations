@@ -99,6 +99,8 @@ export interface HousesDependencies {
 
 export interface HousesService extends HmpHouses<Player> {
     start(): Promise<void>;
+    /** Applies the common-room grants and bars of every player with a character, for a restarted resource. */
+    resume(): Promise<void>;
     characterLoaded(player: Player): Promise<void>;
     /** An `hmp:groups:changed` payload; only a change to a `commonRoomGroups` key re-syncs anyone. */
     groupsChanged(change: unknown): Promise<void>;

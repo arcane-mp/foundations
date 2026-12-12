@@ -390,6 +390,15 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         }));
     }
 
+    // A stop takes every grant and bar back, so a restarted hmp-houses gives them again to whoever is already playing.
+    async function resume(): Promise<void> {
+        await start();
+        await Promise.all(core.sessions.all().filter((session) => session.character && session.player).map(async (session) => {
+            try { await syncCommonRooms(session.player); }
+            catch (error) { logger.warn(`[hmp-houses] could not reapply common rooms for #${session.player.id}: ${messageOf(error)}`); }
+        }));
+    }
+
     async function characterLoaded(player: Player): Promise<void> {
         try { await sync(player); }
         catch (error) { logger.warn(`[hmp-houses] could not synchronize #${player.id}: ${messageOf(error)}`); }
@@ -455,7 +464,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
             barred: listBarredRooms, bar: barCommonRoom, unbar: unbarCommonRoom,
         }),
         status: () => ({ state, lastError, syncedPlayers: syncedPlayers.size, pendingTransactions, uptimeMs: Math.max(0, now() - startedAt) }),
-        start, characterLoaded, groupsChanged, disconnect, stop,
+        start, resume, characterLoaded, groupsChanged, disconnect, stop,
     });
 }
 

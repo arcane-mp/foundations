@@ -102,7 +102,8 @@ await Houses.commonRooms.clear(player);
 It is empty by default, so nobody enters another house's common room. A change to one of those groups
 reaches online players at once. An entrance decides as someone walks up to it, so a player already in the
 doorway sees a change the next time they step up. Other players still see that entrance closed. Unloading
-the character or stopping `hmp-houses` takes the access back.
+the character or stopping `hmp-houses` takes the access back; a restarted `hmp-houses` gives it again to
+everyone already playing.
 
 Common-room access needs HogwartsMP `1.11` or newer for `player.commonRooms`. On an older host grants are
 still kept, but nobody gets in, and `hmp-houses` logs a warning the first time someone would have.
@@ -111,7 +112,7 @@ A common room's entrance can also be barred for one character, their own house's
 they give the password. It does not open as they walk up, though it still opens for everyone else it admits.
 A bar beats a grant and `commonRoomGroups`, and an entrance held open with `World.setCommonRoomEntrance` (see
 `hmp-worldstate`) still opens for everyone. Bars are kept in the character's `hmp-core` metadata, applied when
-it loads, and lifted when it unloads or `hmp-houses` stops:
+it loads and when `hmp-houses` starts again, and lifted when it unloads or `hmp-houses` stops:
 
 ```ts
 await Houses.commonRooms.bar(player, "gryffindor");    // or a character id

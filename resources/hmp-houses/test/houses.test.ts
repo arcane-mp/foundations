@@ -231,6 +231,17 @@ async function run(): Promise<void> {
     await service.stop();
     assert.deepStrictEqual(player.commonRooms, [], "stopping takes the access back");
     assert.deepStrictEqual(player.commonRoomsBarred, [], "stopping lifts the bars");
+    // A restarted resource gives the grants and bars back to every player already in a character.
+    characterMetadata.set(COMMON_ROOMS_KEY, ["ravenclaw"]);
+    const restarted = createHousesService({
+        repository, core: core as never, events: { emit: () => undefined },
+        logger: { info: () => true, warn: () => true, error: () => true }, config: baseConfig, migrations: [], now: () => now().getTime(),
+    });
+    await restarted.resume();
+    assert.deepStrictEqual(player.commonRooms, ["Ravenclaw"], "a restart gives the grants back");
+    assert.deepStrictEqual(player.commonRoomsBarred, ["Slytherin"], "and the bars");
+    await restarted.stop();
+    characterMetadata.delete(COMMON_ROOMS_KEY);
     characterMetadata.delete(BARRED_ROOMS_KEY);
 
     let failMigrations = 1;

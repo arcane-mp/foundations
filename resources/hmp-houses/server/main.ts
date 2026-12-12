@@ -121,5 +121,6 @@ Events.on("resourceStart", async (name?: string) => {
     if (name && name !== "hmp-houses") return;
     try { await houses.start(); }
     catch (error) { logger.error(`Could not start; the next call tries again: ${messageOf(error)}`); return; }
+    await houses.resume();
     logger.info("Character houses, native synchronization and House Cup ledger ready");
 });
