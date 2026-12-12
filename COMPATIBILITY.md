@@ -143,62 +143,87 @@ them override `pvpHit` or `pvpDefeat`, and never grants a reward on them. `setSp
 `Spells.blockCasts` hold only on the client, so the server keeps refusing the reported casts itself.
 
 - `hmp-lib`: a shortcut registered with a `label` becomes a row of the game's Controls page
-  (`Keybinds.define`, as `<resource>.<id>`), dispatched from `keybindPressed`/`keybindReleased` with the
-  same priority and `when` checks among rows; a row is not ranked against `Key.bind` shortcuts.
-  `shortcuts.get` and `list` read the player's current key. An older host,
-  an unlabelled shortcut or a key the page refuses keeps `Key.bind`.
-- `hmp-interact`: the interact key is an "Interact" Controls row, the prompt shows the bound key and the
-  key swallow follows a rebind. An interaction that follows a `worldObject` can have a `seat`: the player
-  rides the object through `player.attachTo` with the seat clip as the pose, and the seat is freed when the
-  host reports `playerDetached`; only a player whose `attachment()` is that object is detached, and a
-  player another resource already carries is refused the seat. An older
-  host keeps F, and such a seat registers but stays inert with one warning.
-- `hmp-duels`: the clash push key is a Controls row whose default is `pushKey`, and a player's strip shows
-  the key they bound. With `resetCooldowns` (on by default) the duellists' cooldowns are cleared through
-  `hmp-spells` when the fight starts. An older host binds `pushKey` with `Key.bind` and carries cooldowns
-  into the fight.
+  (`Keybinds.define`, as `<resource>.<id>`). Its press runs only that row, after its own `enabled` and
+  `when`, and is never ranked by priority against other shortcuts. `shortcuts.get` and `list` report the
+  player's key, and `bound: false` for a row the player left without a key. A taken row id, a key the page
+  refuses or an older host stays on `Key.bind`. Players keep their picks per machine, not per account, and
+  can change them only while the game's Settings page and its keyboard category can be reached.
+- `hmp-interact`: the interact key is an "Interact" Controls row; the prompt shows the bound key, or `?`
+  for an unbound row, which also takes no key from the game. An interaction that follows a `worldObject`
+  can have a `seat`: the player rides the object through `player.attachTo` with the seat clip as the pose,
+  and the seat is freed when the host reports `playerDetached`, when `player.attachment()` shows the rider
+  is no longer on that object, or when the interaction is registered again without it. Only a player
+  whose `attachment()` is that object is detached; a dead player, one on a beast or one another resource
+  already carries is refused before the seat's handler runs, and one the host refuses is told the seat is
+  unavailable. A followed world object must be moved by assigning `position`: one spawned with `motion`
+  keeps its spawn point on the server. An older host keeps the literal F, and such a seat registers but
+  stays inert with one warning.
+- `hmp-duels`: clients learn `pushKey` when they are ready, so the clash push row has the right default
+  from the first join, and there is no row while clashes are off; the strip shows the key the player bound,
+  or says the row has none. With `resetCooldowns` (on by default) the duellists' loadout and defined-spell
+  cooldowns end at fight start through `hmp-spells`, and other `hmp-spells` owners' cooldowns stand. An
+  older host binds `pushKey` with `Key.bind` for each clash and carries cooldowns into the fight, as
+  before.
 - `hmp-audio`: the voice volume keys are Controls rows whose defaults are `upKey` and `downKey`. An older
-  host binds those keys directly.
+  host binds those keys with `Key.bind`, as before.
 - `hmp-emotes`: the first eight playable favourites fill the game's `EmoteWheel`, held open with a Controls
-  key (`wheel.key`, K by default); a pick is played by the server after it checks the player may play it.
-  An optional `menuKey` opens the menu. An older host gets no wheel, and `menuKey` uses `Key.bind`.
+  key (`wheel.key`, K by default). A pick names its slot and the emote it showed; the server plays it after
+  it checks the player may play it, and plays nothing when the slot has changed since. An optional
+  `menuKey` opens the menu. An older host gets no wheel, and `menuKey` uses `Key.bind`.
 - `hmp-spells`: `Spells.define` receives `category`, `needsTarget`, `stats.outOfCombatCooldownRate` and
   `parts` set to `"none"` or asset paths, `record` is passed on, and the table holds 128 spells from `1.17`.
-  `cooldown` uses `player.setSpellCooldown`. The server keeps each owner's cooldowns per character in
-  hmp-core metadata, refuses reported casts while one runs and sends the longest one again once the world
-  is ready; `clearCooldowns` ends only the caller's own. `casting.block` blocks single spells per owner with
-  `Spells.blockCasts`. `castRecord` and the opt-in `castingLock.putOutLumos` use `Spells.castRecord`. An
-  older host keeps the server-side refusals, and a host that refuses the newer definition fields gets the
-  spell defined without them, with a warning.
+  An older host that refuses one of the newer fields gets the spell defined without them, with a warning; a
+  host that stores definitions in the `1.18` shape never gets one stripped, so a refused value refuses the
+  spell. `cooldown` uses `player.setSpellCooldown`. The server keeps each owner's cooldowns per character
+  in hmp-core metadata, refuses reported casts while one runs, and sends them to the client when the
+  character loads and again once the world is ready; an unloaded character's cooldowns end on the client.
+  `clearCooldowns` sends 0 for every saved-loadout spell, every unlocked defined spell and every spell the
+  caller held, which ends the game's own cast cooldowns on them; another owner's cooldown stands and the
+  client gets what is left of it. `casting.block` blocks single spells per owner with `Spells.blockCasts`.
+  `castRecord` and the opt-in `castingLock.putOutLumos` use `Spells.castRecord`; `castRecord` returns
+  `false` while a lock, a block or a server cooldown covers the spell, except Nox, and the server takes a
+  reported Lumos or Nox for its own Nox only by the reported spell and only for 1.5 s after sending it. An
+  older host keeps the server-side refusals, refuses a cast under a lock, Nox included, and its client casts
+  only plugin-rooted mod records.
 - `hmp-npcs`: `setOwner(id, resource, player)` pins an NPC's AI to a player's client with
-  `npc.setOwner`. `npcSpellHit`, `playerDamaged` and `killerNpcId` are relayed as `hmp:npcs:spellHit`,
-  `hmp:npcs:playerDamaged` and `hmp:npcs:playerKilled` only for a live managed NPC in the player's virtual
-  world and map within 150 m, rate-limited; `verifyClaim` exposes the same check. A spawn `health` sets the starting
-  health. An older host has no `setOwner` (always `false`), raises none of the events, and loses `health`
-  on an NPC nobody is near.
+  `npc.setOwner`; only an explicit `false` from the host counts as a refusal, and a rise in the NPC's
+  health right after the hand-off, or 1 or 3 seconds later, is set back. `npcSpellHit`, `playerDamaged`
+  and `killerNpcId` are relayed as `hmp:npcs:spellHit`, `hmp:npcs:playerDamaged` and
+  `hmp:npcs:playerKilled` only for a live managed NPC in the player's virtual world and map within 150 m,
+  rate-limited; `verifyClaim` exposes the same check. An NPC's map is Overland when it spawns without
+  `ownerId`, its owner's map when it spawns with one (learnt within 60 s while that owner stays connected
+  and in that world, if they were loading), or the map `setVirtualWorld` gives it. A spawn `health` sets
+  the starting health. An older host has no `setOwner` (always `false`), raises none of the events, and
+  loses `health` on an NPC nobody is near.
 - `hmp-gauntlet` and `hmp-expeditions`: when a fighter goes down or leaves, the enemies their client ran
-  move to the fighters still up through `hmp-npcs` `setOwner`, and a verified `killerNpcId` tells the
-  fighters who felled whom. Neither changes score, rewards or failure. An older host keeps its owners and
-  shows no such line.
+  move to the fighters still up through `hmp-npcs` `setOwner`, keeping their current health, and a verified
+  `killerNpcId` tells the fighters who felled whom; a failure writing that line never keeps a fighter from
+  counting as down. Neither changes score, rewards or failure. An older host keeps its owners and shows no
+  such line.
 - `hmp-doors`: `arithmancy.share: "session"` (off by default) holds a solved Arithmancy door open for
   everyone until the resource stops. Only Arithmancy door paths are taken, rate-limited and capped per
-  account, and never past a deny or lock rule or a staff hold; with 64 doors shared, the oldest one that
-  only one account reported makes room for a new one. `/doors list` and `/doors gates` copy the
-  nearest path with `Game.setClipboard`. An older host reports no solve and prints paths only.
-- `hmp-characters`: "Copy JSON" and "Copy Look JSON" write the game's clipboard with `Game.setClipboard`.
-  An older host keeps the page's browser copy.
+  account, a confirming report included, and never past a deny or lock rule or a staff hold. With 64 doors
+  shared, a new solve takes the place of the oldest one only one account reported, else the oldest. A staff
+  `gateset` under the actor name lets go of the share's own hold. The host cannot close an Arithmancy
+  door, so a closed or locked hold on one only keeps it from being shared. `/doors list` and `/doors gates`
+  copy the nearest path with `Game.setClipboard`. An older host reports no solve and prints paths only.
+- `hmp-characters`: "Copy JSON" and "Copy Look JSON" write the game's clipboard with `Game.setClipboard`
+  and say when the clipboard is busy. An older host keeps the page's browser copy.
 - `hmp-houses`: `commonRooms.bar` and `unbar` keep a common-room entrance shut for one character, their
-  own house's included, through `player.commonRoomsBarred`. An older host keeps the bars stored but opens
-  every entrance, with one warning.
+  own house's included, through `player.commonRoomsBarred`. A restarted `hmp-houses` gives common-room
+  grants and bars back to every player already in a character; on an older host the grants come back too,
+  which `0.13.0` did not do, and the bars stay stored but every entrance opens, with one warning.
 - `hmp-beasts`: `release.wild` (off by default) makes a respawned released beast flee players with
   `beast.wild`. An older host keeps released beasts tame and warns once.
 - `hmp-progression`: the optional `gameSave` (off by default) keeps each character's puzzle and story save
   rows and completed Merlin trial beacons, writes them back with `setSaveData` and `setBeaconComplete` when
   the character loads and releases them on a switch. Reports are size-checked, rate-limited and capped per
-  character (`gameSaveLimit`). An older host logs one warning and keeps nothing.
-- `hmp-admin`: no-clip hides the admin's own body with `LocalPlayer.setVisible`, and the landing
-  protection ends on `localLanded` for an admin the client reports in the air. An older host uses
-  `setVisibility` and the height check; the 10-second cap stays.
+  character (`gameSaveLimit`), and dropped for a character until its kept rows are given back; a row
+  reported before any character was selected is kept only once the selected character's game changes it.
+  An older host logs one warning and keeps nothing; migration 4 creates the two empty tables on every host.
+- `hmp-admin`: no-clip hides the admin's own body with `LocalPlayer.setVisible`. The landing protection is
+  watched from `localLanded` for an admin the client reports in the air, and ends once the height holds
+  still for half a second, at most 10 seconds. An older host uses `setVisibility` and the height check.
 
 ArcaneMP `1.18` no longer loads paks from `Paks/~mods` or `LogicMods`. Mod content a resource relies on,
 such as the enemy classes in `hmp-npcs` `moddedEnemies` or a spell `record`, ships through CurseForge or a

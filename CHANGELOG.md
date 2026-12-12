@@ -20,11 +20,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp-spells` passes `category`, `needsTarget`, `stats.outOfCombatCooldownRate`, `record` and asset-path
   or `"none"` parts to `Spells.define`, and holds 128 defined spells. New exports: `cooldown` and
   `clearCooldowns` (`player.setSpellCooldown`, kept per owner in character metadata, refusing reported casts
-  and sent again after a rejoin; a caller clears only its own), per-owner `casting.block` (`Spells.blockCasts`), and `castRecord`
-  (`Spells.castRecord`, including `"Nox"`); `castingLock.putOutLumos` (off by default) puts Lumos out when
-  a lock begins. A host that refuses the newer definition fields gets the spell without them and a warning.
-- `hmp-duels` clears the spell cooldowns it set on both duellists when the fight starts (`resetCooldowns`, on by
-  default).
+  and sent again when the character loads; `clearCooldowns` leaves other owners' cooldowns standing),
+  per-owner `casting.block` (`Spells.blockCasts`), and `castRecord` (`Spells.castRecord`, including
+  `"Nox"`); `castingLock.putOutLumos` (off by default) puts Lumos out when a lock begins. An older host
+  that refuses the newer definition fields gets the spell without them and a warning.
+- `hmp-duels` ends both duellists' loadout and defined-spell cooldowns when the fight starts
+  (`resetCooldowns`, on by default on ArcaneMP `1.18` with `hmp-spells` running).
 - `hmp-npcs` exports `setOwner` and `verifyClaim`, relays checked `npcSpellHit`, `playerDamaged` and
   `killerNpcId` claims as `hmp:npcs:spellHit`, `hmp:npcs:playerDamaged` and `hmp:npcs:playerKilled`, and
   takes a spawn `health`. `hmp-gauntlet` and `hmp-expeditions` move a fallen or departed fighter's enemies
@@ -35,7 +36,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   default), and `/doors list` and `/doors gates` copy the nearest path to the clipboard.
 - `hmp-characters` copies JSON through `Game.setClipboard` and says when the clipboard is busy.
 - `hmp-houses` adds `commonRooms.bar` and `unbar`, which keep a common-room entrance shut for one character
-  through `player.commonRoomsBarred`.
+  through `player.commonRoomsBarred`. A restarted `hmp-houses` now gives common-room grants and bars back to
+  every player already in a character; before, grants were lost until the player loaded a character again.
 - `hmp-beasts` adds `release.wild` (off by default): a released beast flees players.
 - `hmp-progression` adds `gameSave` (off by default): each character's puzzle and story save rows and Merlin
   trial beacons are kept in two new tables and written back when the character loads, capped by
