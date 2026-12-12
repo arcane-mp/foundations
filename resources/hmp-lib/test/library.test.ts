@@ -252,7 +252,7 @@ function keybindContract() {
     input.shortcuts.register({ resource: "hmp-interact", id: "interact", key: "f", label: "Interact", category: "Interaction", handler: () => fired.push("interact") });
     assert.deepStrictEqual(defined.get("hmp-interact.interact"), { label: "Interact", category: "Interaction", key: "f" });
     assert.strictEqual(bound.has("f"), false, "a keybind binds no raw key");
-    assert.deepStrictEqual(input.shortcuts.get("interact", "hmp-interact"), { id: "interact", resource: "hmp-interact", key: "f", state: "down", priority: 0, enabled: true, label: "Interact", category: "Interaction", keybind: "hmp-interact.interact" });
+    assert.deepStrictEqual(input.shortcuts.get("interact", "hmp-interact"), { id: "interact", resource: "hmp-interact", key: "f", bound: true, state: "down", priority: 0, enabled: true, label: "Interact", category: "Interaction", keybind: "hmp-interact.interact" });
     press("hmp-interact.interact");
     assert.deepStrictEqual(fired, ["interact"], "down fires; up is not this shortcut's state");
     press("someone-else.interact");
@@ -261,6 +261,9 @@ function keybindContract() {
     // The player's pick from Controls is read when needed: no event announces it.
     playerKeys.set("hmp-interact.interact", "G");
     assert.strictEqual(input.shortcuts.get("interact", "hmp-interact")?.key, "g");
+    // A row left on no key Key.bind can name reports its default, unbound.
+    playerKeys.set("hmp-interact.interact", null);
+    assert.deepStrictEqual(input.shortcuts.list("hmp-interact").map(({ key, bound }) => ({ key, bound })), [{ key: "f", bound: false }]);
     // The Controls page matched the press to its row, from the primary or the alternative key, and getKey names only
     // one of them: a keybind press runs its own row and is never ranked against Key.bind shortcuts.
     playerKeys.set("hmp-interact.interact", "f");
@@ -288,6 +291,16 @@ function keybindContract() {
     assert.strictEqual(warnings.length, 0);
     assert.strictEqual(input.shortcuts.setEnabled("cast", false, "hmp-spell"), true);
     playerKeys.set("hmp-interact.interact", "g");
+
+    // Two owners whose names join to one row id: the second stays on Key.bind and says why.
+    input.shortcuts.register({ resource: "hmp-spell.cast", id: "x", key: "j", label: "One", handler: () => undefined });
+    input.shortcuts.register({ resource: "hmp-spell", id: "cast.x", key: "k", label: "Two", handler: () => undefined });
+    assert.strictEqual(input.shortcuts.get("cast.x", "hmp-spell")?.keybind, null);
+    assert.ok(bound.has("k"));
+    assert.match(String(warnings.at(-1)?.[0]), /hmp-spell:cast\.x stays on Key\.bind 'k'.*hmp-spell\.cast:x already holds the row 'hmp-spell\.cast\.x'/);
+    assert.strictEqual(input.cleanup("hmp-spell.cast"), 1);
+    assert.strictEqual(input.shortcuts.unregister("cast.x", "hmp-spell"), true);
+    assert.strictEqual(bound.has("k"), false);
 
     // A key the Controls page refuses stays on Key.bind, as on an older host.
     input.shortcuts.register({ resource: "hmp-audio", id: "voice-up", key: "f12", label: "Voices louder", handler: () => fired.push("louder") });
@@ -327,6 +340,7 @@ function keybindContract() {
     legacy.shortcuts.register({ resource: "hmp-interact", id: "interact", key: "f", label: "Interact", handler: () => undefined });
     assert.ok(older.has("f"));
     assert.strictEqual(legacy.shortcuts.get("interact")?.keybind, null);
+    assert.strictEqual(legacy.shortcuts.get("interact")?.bound, true);
     assert.strictEqual(legacy.status().keybinds, 0);
     legacy.stop();
 }

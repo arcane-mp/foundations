@@ -25,7 +25,7 @@ interface KeybindsApi {
 
 interface EventsApi { on(eventName: string, listener: (id: string) => unknown): void }
 
-interface ShortcutRecord extends HmpShortcutInfo {
+interface ShortcutRecord extends Omit<HmpShortcutInfo, "bound"> {
     when?: () => boolean;
     handler: (key: string, state: "down" | "up") => unknown;
     sequence: number;
@@ -93,9 +93,11 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
         } catch (_) { return null; }
     }
 
+    /** A row the player left on no key Key.bind can name reports its default key and `bound: false`. */
     function info(record: ShortcutRecord): HmpShortcutInfo {
+        const current = currentKey(record);
         return {
-            id: record.id, resource: record.resource, key: currentKey(record) || record.key, state: record.state, priority: record.priority, enabled: record.enabled,
+            id: record.id, resource: record.resource, key: current || record.key, bound: current !== null, state: record.state, priority: record.priority, enabled: record.enabled,
             ...(record.label ? { label: record.label } : {}), ...(record.category ? { category: record.category } : {}), keybind: record.keybind,
         };
     }
@@ -161,7 +163,10 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
         if (!keybinds || !record.label) return false;
         const id = record.keybind || `${record.resource}.${record.id}`;
         const holder = byKeybind.get(id);
-        if (holder && holder !== record) return false;
+        if (holder && holder !== record) {
+            output.warn(`[hmp-input] ${record.resource}:${record.id} stays on Key.bind '${defaultKey}', off the Controls page: ${holder.resource}:${holder.id} already holds the row '${id}'`);
+            return false;
+        }
         try { keybinds.define(id, { label: record.label, category: record.category || record.resource, key: defaultKey }); }
         catch (error) {
             output.warn(`[hmp-input] ${record.resource}:${record.id} stays on Key.bind '${defaultKey}', off the Controls page: ${messageOf(error)}`);

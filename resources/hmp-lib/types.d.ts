@@ -40,6 +40,11 @@ export interface HmpShortcutDefinition extends HmpInputOwner {
 export interface HmpShortcutInfo extends HmpInputOwner {
     /** The key that fires it now: the player's pick from Controls for a keybind, else its default. */
     key: string;
+    /**
+     * False while the player has the keybind on no key Key.bind can name (cleared, or a key only the Controls page
+     * knows): `key` is then only its default, and nothing fires on it. Always true for a Key.bind shortcut.
+     */
+    bound: boolean;
     state: HmpShortcutState;
     priority: number;
     enabled: boolean;
