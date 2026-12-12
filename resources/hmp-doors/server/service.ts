@@ -8,6 +8,26 @@ const METADATA_KEY = "hmp-doors:grants";
 const SHARE_INTERVAL_MS = 10000;
 /** The most solved gates held open at once; the game has far fewer Arithmancy doors. */
 const SHARE_LIMIT = 64;
+/** The most solved gates one account shares while the resource runs. */
+const ACCOUNT_SHARE_LIMIT = 16;
+/** A placed Arithmancy door's actor, named after its BP_Arithmancy_Door class. */
+const ARITHMANCY_DOOR = /^BP_Arithmancy_Door(?:_|\d|$)/i;
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+
+const printable = (value: unknown): string => String(value ?? "").replace(CONTROL, "");
+
+/** The actor a path name ends with: `/Game/Maps/X.X:PersistentLevel.BP_Arithmancy_Door_3` gives `BP_Arithmancy_Door_3`. */
+function actorName(path: string): string {
+    return path.slice(Math.max(path.lastIndexOf("."), path.lastIndexOf(":")) + 1);
+}
+
+/** A reported path that names one Arithmancy door placement, or "" for anything else. */
+function arithmancyDoorPath(value: unknown): string {
+    if (typeof value !== "string" || !value.length || value.length > 512 || /[\u0000-\u001f\u007f]/.test(value)) return "";
+    const path = value.trim();
+    return path.startsWith("/") && path.includes(":") && ARITHMANCY_DOOR.test(actorName(path)) ? path : "";
+}
+
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 function cleanDoorName(value: unknown): string {
@@ -27,9 +47,9 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     let heldGates = holdGates();
     const picks = pickableLocks(config.rules);
     let heldPicks = holdPickableLocks();
-    // Gates a deny or lock rule names are never shared: a server hold would open them past every player's policy.
-    const keptShut = new Set(config.rules.filter((rule) => rule.action !== "allow" && Array.isArray(rule.gates)).flatMap((rule) => rule.gates as string[]));
+    // Solved gates held open, and each account's shares and last claim, until the resource stops.
     const sharedGates = new Set<string>();
+    const sharesBy = new Map<number, number>();
     const lastShare = new Map<number, number>();
 
     // A shared unlock is held for everyone and beats every player's policy. The setting is host-wide, so the
@@ -126,39 +146,61 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         return !stopped && dependencies.doors?.allowUnlock?.(player, selector) === true;
     }
 
-    // The solver's game reports the solve, and the server never sees a gate, so a claim is held to a rate and a cap
-    // and never overrides a gate the rules keep shut or anything held on it: a staff lock or close always wins.
+    // The solver's game reports the solve, and the server never sees a gate, so a claim is held to a rate and caps,
+    // and to a path whose actor is an Arithmancy door. It never overrides a gate a deny or lock rule covers or anything
+    // held on it: a staff lock or close always wins.
     function gateSolved(player: P, gate: GateSolve): boolean {
         const native = dependencies.gates;
         if (stopped || config.arithmancy.share === "off" || !native) return false;
-        const path = typeof gate?.path === "string" ? gate.path.trim() : "";
-        const name = typeof gate?.name === "string" ? gate.name.trim() : "";
-        if (!path || path.length > 512 || name.length > 200 || !core.sessions.isReady(player)) return false;
+        const path = arithmancyDoorPath(gate?.path);
+        if (!path || !core.sessions.isReady(player)) return false;
+        const accountId = Number(activeCharacter(player)?.accountId);
+        if (!Number.isSafeInteger(accountId)) return false;
         const at = now();
-        if (at - (lastShare.get(Number(player.id)) ?? Number.NEGATIVE_INFINITY) < SHARE_INTERVAL_MS) return false;
-        lastShare.set(Number(player.id), at);
-        if (sharedGates.has(path) || sharedGates.size >= SHARE_LIMIT || keptShut.has(path) || (name && keptShut.has(name))) return false;
-        for (const selector of name ? [path, name] : [path]) {
+        if (at - (lastShare.get(accountId) ?? Number.NEGATIVE_INFINITY) < SHARE_INTERVAL_MS) return false;
+        lastShare.set(accountId, at);
+        if (sharedGates.has(path) || sharedGates.size >= SHARE_LIMIT || (sharesBy.get(accountId) || 0) >= ACCOUNT_SHARE_LIMIT) return false;
+        const name = actorName(path);
+        if (keptShut(name, path)) return false;
+        for (const selector of [path, name]) {
             const held = native.get(selector);
             if (held && (held.locked === true || held.open !== null)) return false;
         }
         try {
-            if (!native.set(path, { open: true })) return false;
+            if (!native.set(path, { open: true }) || native.get(path)?.open !== true) return false;
         } catch (error) {
             logger?.warn(`Could not share the solved gate '${path}': ${messageOf(error)}`);
             return false;
         }
         sharedGates.add(path);
-        logger?.info?.(`${player.nickname || `#${player.id}`} solved '${path}'; it is held open for everyone`);
+        sharesBy.set(accountId, (sharesBy.get(accountId) || 0) + 1);
+        logger?.info?.(`${printable(player.nickname) || `#${player.id}`} (account ${accountId}) solved '${path}'; it is held open for everyone`);
         return true;
     }
 
+    // Whether a deny or lock rule covers the gate for anyone: one naming it, or a "*" rule taking in Arithmancy doors.
+    function keptShut(name: string, path: string): boolean {
+        return config.rules.some((rule) => rule.action !== "allow" && (rule.gates === "*"
+            ? !rule.kind || rule.kind.includes("arithmancyDoor")
+            : Array.isArray(rule.gates) && (rule.gates.includes(name) || rule.gates.includes(path))));
+    }
+
+    // A staff hold on a shared door's path or actor name takes it over, so a stop leaves it alone.
+    function forgetShared(selector: string): void {
+        for (const path of sharedGates) if (path === selector || actorName(path) === selector) sharedGates.delete(path);
+    }
+
+    // Only the open hold a share put there is let go; anything since changed on the gate stays.
     function releaseSharedGates(): void {
+        const native = dependencies.gates;
         for (const path of sharedGates) {
-            try { dependencies.gates?.set(path, { open: null }); }
-            catch (error) { logger?.warn(`Could not release the solved gate '${path}': ${messageOf(error)}`); }
+            try {
+                const held = native?.get(path);
+                if (held && held.open === true && held.locked === null) native?.set(path, { open: null });
+            } catch (error) { logger?.warn(`Could not release the solved gate '${path}': ${messageOf(error)}`); }
         }
         sharedGates.clear();
+        sharesBy.clear();
         lastShare.clear();
     }
 
@@ -234,6 +276,7 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         grants: Object.freeze({ list, grant, revoke, clear }),
         unlockRequested,
         gateSolved,
+        forgetShared,
         status: () => ({ state: stopped ? "stopped" as const : "ready" as const, rules: config.rules.length, syncedPlayers: synced.size, uptimeMs: now() - startedAt }),
         stop: () => {
             if (!stopped && typeof hostShareUnlocks === "boolean") dependencies.doors?.setShareUnlocks?.(hostShareUnlocks);
@@ -247,4 +290,4 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     });
 }
 
-export = { createDoorService, cleanDoorName, METADATA_KEY };
+export = { createDoorService, cleanDoorName, arithmancyDoorPath, METADATA_KEY };

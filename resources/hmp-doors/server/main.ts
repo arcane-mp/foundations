@@ -122,6 +122,7 @@ if (config.enableCommands) Events.on("chatCommand", (player: HmpDoorPlayer, _mes
             }
             if (typeof Gates === "undefined") { reply("gateset needs a HogwartsMP host with the server Gates builtin."); return; }
             Gates.set(selector, GATE_AXES[verb]);
+            doors.forgetShared(selector);
             const held = Gates.get(selector);
             reply(held ? `held for everyone: ${describeGate(held)}` : `'${selector}' released`);
             return;

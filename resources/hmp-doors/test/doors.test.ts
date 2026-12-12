@@ -7,7 +7,7 @@ import type { HmpDoorRule } from "../types";
 
 const { evaluateRules, lockLevels, pickableLocks, mayPick } = policyModule;
 const { normalizeRule, loadConfig } = configModule;
-const { createDoorService, METADATA_KEY } = serviceModule;
+const { createDoorService, arithmancyDoorPath, METADATA_KEY } = serviceModule;
 const { createDoorClient, doorAnchor, normalizeLabelOptions, levelSegment } = clientModule;
 
 async function run(): Promise<void> {
@@ -277,49 +277,84 @@ async function run(): Promise<void> {
     assert.strictEqual(warnings.length, 1);
     assert.match(warnings[0], /heldGates needs a HogwartsMP host with the server Gates builtin/);
 
-    // A solved Arithmancy door is held open for everyone only when sharing is on, at a rate, and never past a hold or
-    // a rule that keeps the gate shut.
-    const DOOR = "/Game/Maps/HW/Arith.Arith:PersistentLevel.BP_ArithmancyDoor_2";
+    // A solved Arithmancy door is held open for everyone only when sharing is on, for a path naming an Arithmancy door,
+    // at a rate, and never past a hold or a rule that covers the gate.
+    const AREA = "/Game/Maps/HW/Arith.Arith:PersistentLevel.";
+    const DOOR = `${AREA}BP_Arithmancy_Door_2`;
     const solveSets: Array<[string, unknown]> = [];
     const solveHeld = new Map<string, { selector: string; kind: "name" | "path"; locked: boolean | null; open: boolean | null }>();
     const solveHost = {
-        set: (selector: string, state: object) => { solveSets.push([selector, state]); return true; },
+        set: (selector: string, state: { locked?: boolean | null; open?: boolean | null }) => {
+            solveSets.push([selector, state]);
+            const next = { selector, kind: "path" as const, locked: null as boolean | null, open: null as boolean | null, ...solveHeld.get(selector) };
+            for (const axis of ["locked", "open"] as const) if (state[axis] !== undefined) next[axis] = state[axis] ?? null;
+            if (next.locked === null && next.open === null) solveHeld.delete(selector); else solveHeld.set(selector, next);
+            return true;
+        },
         get: (selector: string) => solveHeld.get(selector) || null, list: () => [],
     };
     let clock = 100000;
-    const shareRules = [...rules, normalizeRule({ priority: 1, action: "lock", gates: ["BP_Sealed_Arithmancy"] }, 9)];
-    const solving = (share: "off" | "session", gates?: typeof solveHost) => createDoorService({ core: core as never, config: { ...config, rules: shareRules, arithmancy: { share } }, players: () => [player], logger, gates, now: () => clock });
-    const solve = (service: ReturnType<typeof solving>, path: string, name = "BP_ArithmancyDoor") => service.gateSolved(player, { path, name });
+    const solving = (share: "off" | "session", gates?: typeof solveHost, shareRules = rules) => createDoorService({ core: core as never, config: { ...config, rules: shareRules, arithmancy: { share } }, players: () => [player], logger, gates, now: () => clock });
+    const solve = (service: ReturnType<typeof solving>, path: string, name = "BP_Arithmancy_Door") => { clock += 10000; return service.gateSolved(player, { path, name }); };
     const closed = solving("off", solveHost);
     assert.strictEqual(solve(closed, DOOR), false, "sharing is off by default");
     closed.stop();
     assert.strictEqual(solve(solving("session"), DOOR), false, "a host without the server Gates builtin shares nothing");
+    assert.strictEqual(arithmancyDoorPath(DOOR), DOOR);
+    assert.strictEqual(arithmancyDoorPath(`${AREA}BP_Arithmancy_Door`), `${AREA}BP_Arithmancy_Door`);
+    assert.strictEqual(arithmancyDoorPath(`${AREA}BP_HW_ClocktowerPortcullis2`), "", "a portcullis path is refused whatever name is claimed");
+    assert.strictEqual(arithmancyDoorPath("BP_Arithmancy_Door_2"), "", "a bare name could match several placements");
+    assert.strictEqual(arithmancyDoorPath(`${AREA}BP_Arithmancy_DoorFrame`), "");
+    assert.strictEqual(arithmancyDoorPath(`${DOOR}\n[hmp-doors] forged`), "", "a path with a control character is refused");
+    assert.strictEqual(arithmancyDoorPath(`/${"x".repeat(512)}:BP_Arithmancy_Door`), "", "an oversized path is refused");
+
     const shared = solving("session", solveHost);
-    assert.strictEqual(solve(shared, DOOR), true);
+    assert.strictEqual(solve(shared, `${AREA}BP_HW_ClocktowerPortcullis2`, "BP_Arithmancy_Door_2"), false, "the claimed name is not trusted");
+    assert.strictEqual(solve(shared, DOOR, "BP_HW_ClocktowerPortcullis2"), true);
     assert.deepStrictEqual(solveSets, [[DOOR, { open: true }]], "only the open axis is held, by path");
-    assert.strictEqual(solve(shared, `${DOOR}_3`), false, "a second claim inside the interval is refused");
-    clock += 10000;
+    assert.strictEqual(shared.gateSolved(player, { path: `${AREA}BP_Arithmancy_Door_3`, name: "" }), false, "a second claim inside the interval is refused");
     assert.strictEqual(solve(shared, DOOR), false, "a door already shared is not held twice");
-    clock += 10000;
-    assert.strictEqual(solve(shared, "/Game/Maps/HW/Arith.Arith:PersistentLevel.BP_Sealed_Arithmancy", "BP_Sealed_Arithmancy"), false, "a gate a lock rule names stays shut");
-    clock += 10000;
-    solveHeld.set("BP_Vault_Arithmancy", { selector: "BP_Vault_Arithmancy", kind: "name", locked: true, open: null });
-    assert.strictEqual(solve(shared, `${DOOR}_4`, "BP_Vault_Arithmancy"), false, "a held lock wins");
-    clock += 10000;
-    solveHeld.set(`${DOOR}_5`, { selector: `${DOOR}_5`, kind: "path", locked: null, open: false });
-    assert.strictEqual(solve(shared, `${DOOR}_5`), false, "a held close wins");
-    clock += 10000;
-    assert.strictEqual(shared.gateSolved(player, { path: "x".repeat(513), name: "" }), false, "an oversized path is refused");
-    clock += 10000;
+    solveHeld.set("BP_Arithmancy_Door_4", { selector: "BP_Arithmancy_Door_4", kind: "name", locked: true, open: null });
+    assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_4`), false, "a lock held on the derived actor name wins");
+    solveHeld.set(`${AREA}BP_Arithmancy_Door_5`, { selector: `${AREA}BP_Arithmancy_Door_5`, kind: "path", locked: null, open: false });
+    assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_5`), false, "a held close wins");
     assert.strictEqual(shared.gateSolved(player, null as never), false);
-    clock += 10000;
     sessionReady = false;
-    assert.strictEqual(solve(shared, `${DOOR}_6`), false, "a player without a session shares nothing");
+    assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_6`), false, "a player without a session shares nothing");
     sessionReady = true;
     assert.strictEqual(solveSets.length, 1);
+    assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_7`), true);
+    // Staff take a shared door over with gateset; a stop lets go only of the open holds still exactly as shared.
+    solveHost.set(`${AREA}BP_Arithmancy_Door_7`, { locked: true });
+    shared.forgetShared(`${AREA}BP_Arithmancy_Door_7`);
     shared.stop();
-    assert.deepStrictEqual(solveSets.at(-1), [DOOR, { open: null }], "a stop lets go of every shared door");
-    assert.strictEqual(solve(shared, `${DOOR}_7`), false);
+    assert.deepStrictEqual(solveSets.at(-1), [DOOR, { open: null }], "a stop lets go of the shared door");
+    assert.deepStrictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_7`), { selector: `${AREA}BP_Arithmancy_Door_7`, kind: "path", locked: true, open: true }, "the staff hold stays");
+    assert.strictEqual(solve(shared, `${AREA}BP_Arithmancy_Door_8`), false);
+    const restaffed = solving("session", solveHost);
+    assert.strictEqual(solve(restaffed, `${AREA}BP_Arithmancy_Door_9`), true);
+    solveHost.set(`${AREA}BP_Arithmancy_Door_9`, { locked: true });
+    restaffed.stop();
+    assert.strictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_9`)?.open, true, "a stop leaves a gate changed since it was shared alone");
+    solveHeld.clear();
+
+    // A deny or lock rule covering the gate for anyone, by name, path, or a "*" rule taking in its kind, keeps it shut.
+    const covered = (rule: Record<string, unknown>) => solve(solving("session", solveHost, [...rules, normalizeRule({ priority: 1, ...rule }, 9)]), DOOR);
+    assert.strictEqual(covered({ action: "lock", gates: ["BP_Arithmancy_Door_2"] }), false, "a lock rule naming the actor");
+    assert.strictEqual(covered({ action: "deny", gates: [DOOR] }), false, "a deny rule naming the path");
+    assert.strictEqual(covered({ action: "deny", gates: "*" }), false, "a deny on every gate");
+    assert.strictEqual(covered({ action: "deny", gates: "*", kind: "arithmancyDoor", match: { groups: [{ key: "guest" }] } }), false, "a deny on Arithmancy doors for some players");
+    solveHeld.clear();
+    assert.strictEqual(covered({ action: "deny", gates: "*", kind: "portcullis" }), true, "a deny scoped to another kind");
+    solveHeld.clear();
+    assert.strictEqual(covered({ action: "allow", gates: "*", kind: "arithmancyDoor" }), true);
+    solveHeld.clear();
+
+    // Each account shares at most 16 doors.
+    const capped = solving("session", solveHost);
+    for (let door = 0; door < 16; door++) assert.strictEqual(solve(capped, `${AREA}BP_Arithmancy_Door_${100 + door}`), true);
+    assert.strictEqual(solve(capped, `${AREA}BP_Arithmancy_Door_200`), false, "the account cap holds");
+    capped.stop();
 
     // A pickable lock is held at start; a request on it from a player it lets pick is answered with allowUnlock.
     warnings.length = 0;
