@@ -6,9 +6,9 @@ const { evaluateRules, lockLevels, pickableLocks, mayPick } = policyModule;
 const METADATA_KEY = "hmp-doors:grants";
 /** A player shares at most one solved Arithmancy door this often; solving one takes longer. */
 const SHARE_INTERVAL_MS = 10000;
-/** The most solved gates held open at once; past it a new share takes the place of the oldest unconfirmed one. */
+/** The most solved gates held open at once; past it a new share takes the place of the oldest unconfirmed one, else the oldest. */
 const SHARE_LIMIT = 64;
-/** The most solved gates one account shares while the resource runs. */
+/** The most solved gates one account shares or confirms while the resource runs. */
 const ACCOUNT_SHARE_LIMIT = 16;
 /** A placed Arithmancy door's actor, named after its BP_Arithmancy_Door class. */
 const ARITHMANCY_DOOR = /^BP_Arithmancy_Door(?:_|\d|$)/i;
@@ -162,13 +162,20 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         lastShare.set(accountId, at);
         const key = path.toLowerCase();
         const existing = sharedGates.get(key);
-        if (existing) { existing.reporters.add(accountId); return false; }
         if ((sharesBy.get(accountId) || 0) >= ACCOUNT_SHARE_LIMIT) return false;
+        // A report of a door already shared confirms it, and counts toward the account's cap like a share.
+        if (existing) {
+            if (!existing.reporters.has(accountId)) {
+                existing.reporters.add(accountId);
+                sharesBy.set(accountId, (sharesBy.get(accountId) || 0) + 1);
+            }
+            return false;
+        }
         const name = actorName(key);
         if (keptShut(name, key)) return false;
         const covers = (selector: string) => selector.toLowerCase() === key || selector.toLowerCase() === name;
         if (native.list().some((held) => covers(held.selector) && (held.locked === true || held.open !== null))) return false;
-        if (sharedGates.size >= SHARE_LIMIT && !evictUnconfirmed()) return false;
+        if (sharedGates.size >= SHARE_LIMIT) evictOldest();
         try {
             if (!native.set(path, { open: true }) || native.get(path)?.open !== true) return false;
         } catch (error) {
@@ -196,16 +203,14 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     }
 
     // The server cannot tell a real door's path from a made-up one, so a full table drops its oldest share only one
-    // account reported; a path two accounts reported stays. False when every share is confirmed that way.
-    function evictUnconfirmed(): boolean {
-        for (const [key, share] of sharedGates) {
-            if (share.reporters.size > 1) continue;
-            releaseShare(share.path);
-            sharedGates.delete(key);
-            logger?.info?.(`Let go of the solved gate '${share.path}' to make room for a newer one`);
-            return true;
-        }
-        return false;
+    // account reported, else its oldest share, and always takes a newly solved door.
+    function evictOldest(): void {
+        const entries = [...sharedGates];
+        const [key, share] = entries.find(([, entry]) => entry.reporters.size < 2) ?? entries[0] ?? [];
+        if (!key || !share) return;
+        releaseShare(share.path);
+        sharedGates.delete(key);
+        logger?.info?.(`Let go of the solved gate '${share.path}' to make room for a newer one`);
     }
 
     // Only the open hold a share put there is let go; anything since changed on the gate stays.

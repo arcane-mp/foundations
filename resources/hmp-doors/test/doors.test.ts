@@ -360,8 +360,8 @@ async function run(): Promise<void> {
     assert.strictEqual(solve(capped, `${AREA}BP_Arithmancy_Door_200`), false, "the account cap holds");
     capped.stop();
 
-    // A full table lets go of its oldest share only one account reported, so made-up paths cannot crowd out a real door;
-    // a path a second account reported stays, and a table of nothing else refuses.
+    // A full table lets go of its oldest share only one account reported, else its oldest share, so a few accounts
+    // claiming and confirming made-up paths can never lock it; a confirmation counts toward the account's cap.
     solveHeld.clear();
     const crowded = createDoorService({
         core: { ...core, characters: { active: (who: { id: number }) => ({ id: who.id, accountId: who.id }) } } as never,
@@ -373,18 +373,27 @@ async function run(): Promise<void> {
     tabled.push("BP_Arithmancy_Door_Real1");
     assert.strictEqual(claim(2, "BP_Arithmancy_Door_Real1"), false, "a second report confirms the share");
     for (const account of [1, 2, 3, 4]) {
-        for (let door = account === 1 ? 1 : 0; door < 16; door++) {
-            assert.strictEqual(claim(account, `BP_Arithmancy_Door_Fake${account}_${door}`), true);
-            tabled.push(`BP_Arithmancy_Door_Fake${account}_${door}`);
+        for (let door = 0; door < 16; door++) {
+            const name = `BP_Arithmancy_Door_Fake${account}_${door}`;
+            const taken = claim(account, name);
+            assert.strictEqual(taken, account > 2 || door < 15, `account ${account} door ${door}`);
+            if (taken) tabled.push(name);
         }
     }
+    assert.strictEqual(claim(5, "BP_Arithmancy_Door_Fake5_0"), true);
+    tabled.push("BP_Arithmancy_Door_Fake5_0");
     assert.strictEqual(tabled.length, 64);
     assert.strictEqual(claim(5, "BP_Arithmancy_Door_Real2"), true, "a full table still takes a newly solved door");
-    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_Fake1_1`), false, "the oldest unconfirmed share made room");
-    assert.strictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_Real1`)?.open, true, "a confirmed share stays");
-    tabled.splice(tabled.indexOf("BP_Arithmancy_Door_Fake1_1"), 1, "BP_Arithmancy_Door_Real2");
-    for (const door of tabled) claim(6, door);
-    assert.strictEqual(claim(7, "BP_Arithmancy_Door_Real3"), false, "a table of confirmed shares refuses");
+    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_Fake1_0`), false, "the oldest unconfirmed share made room");
+    assert.strictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_Real1`)?.open, true, "a confirmed share stays while an unconfirmed one is left");
+    tabled.splice(tabled.indexOf("BP_Arithmancy_Door_Fake1_0"), 1, "BP_Arithmancy_Door_Real2");
+    // Confirming every share takes four more accounts, each stopped at 16 reports.
+    for (const [index, door] of tabled.entries()) assert.strictEqual(claim(6 + Math.floor(index / 16), door), false);
+    assert.strictEqual(claim(6, "BP_Arithmancy_Door_Fake6_0"), false, "a confirming account reaches its cap too");
+    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_Fake6_0`), false);
+    assert.strictEqual(claim(10, "BP_Arithmancy_Door_Real3"), true, "a table of confirmed shares still takes a newly solved door");
+    assert.strictEqual(solveHeld.has(`${AREA}BP_Arithmancy_Door_Real1`), false, "in place of its oldest share");
+    assert.strictEqual(solveHeld.get(`${AREA}BP_Arithmancy_Door_Real3`)?.open, true);
     crowded.stop();
     assert.strictEqual(solveHeld.size, 0);
 
