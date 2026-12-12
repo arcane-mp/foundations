@@ -494,13 +494,18 @@ async function run(): Promise<void> {
         if (input.stats?.outOfCombatCooldownRate !== undefined) throw new TypeError("Spells.define: unknown stat 'outOfCombatCooldownRate'");
         const part = Object.entries(input.parts ?? {}).find(([, value]) => value === "none" || String(value).startsWith("/"));
         if (part) throw new TypeError(`Spells.define: ${part[0]} '${part[1]}' is not a player spell`);
-        return legacyHost.define(input);
+        const { needsTarget: _target, category: _category, record: _record, ...stored } = legacyHost.define(input);
+        return stored as HogwartsMpSpellDefinitionInfo;
     };
     const legacy = createSpellService({
         core: core as never,
         config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
         warn: (message) => legacyWarnings.push(message),
-        definitions: { ...legacyHost, define: legacyDefine, get: (id: string) => { const entry = legacyHost.get(id); if (!entry) return null; const { needsTarget, category, record, ...rest } = entry; return rest; } },
+        definitions: {
+            ...legacyHost, define: legacyDefine,
+            get: (id: string) => { const entry = legacyHost.get(id); if (!entry) return null; const { needsTarget, category, record, ...rest } = entry; return rest; },
+            list: () => legacyHost.list().map(({ needsTarget, category, record, ...rest }) => rest as HogwartsMpSpellDefinitionInfo),
+        },
         players: () => [player],
     });
     legacy.definitions.register({ id: "Firestorm", resource: "x", base: "Confringo" });
@@ -538,6 +543,32 @@ async function run(): Promise<void> {
         assert.deepStrictEqual(currentWarnings, []);
         current.stop();
     }
+
+    // A host that stores a definition in the 1.18 shape takes the newer fields, even when nothing else shows it yet: a
+    // refused value among them refuses the spell, rather than defining it without them.
+    const shapedHost = fakeHost();
+    const shapedWarnings: string[] = [];
+    const shaped = createSpellService({
+        core: core as never,
+        config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
+        warn: (message) => shapedWarnings.push(message),
+        newerDefinitionFields: () => false,
+        definitions: {
+            ...shapedHost,
+            define: (input: HogwartsMpSpellDefinitionInput) => {
+                if (input.parts?.muzzle?.startsWith("/")) throw new TypeError(`Spells.define: muzzle '${input.parts.muzzle}' is not an effect asset`);
+                return shapedHost.define(input);
+            },
+        },
+        players: () => [],
+    });
+    assert.throws(() => shaped.definitions.register({ id: "Sparkler", resource: "x", base: "Confringo", category: "utility", parts: { muzzle: "/Game/Typo/NS_Spark" } }), /is not an effect asset/);
+    assert.deepStrictEqual([shapedHost.get("Sparkler"), shapedHost.removed], [null, ["Sparkler"]], "the stripped one does not stay");
+    shaped.definitions.register({ id: "Moonbeam", resource: "x", base: "Glacius", category: "utility" });
+    assert.throws(() => shaped.definitions.register({ id: "Sparkler", resource: "x", base: "Confringo", parts: { muzzle: "/Game/Typo/NS_Spark" } }), /is not an effect asset/);
+    assert.deepStrictEqual(shapedHost.removed, ["Sparkler"], "a stored one in that shape keeps it from being tried at all");
+    assert.deepStrictEqual(shapedWarnings, []);
+    shaped.stop();
 
     // A lesson gates a grant: only the pending offer's own completed result grants its spell, and
     // only to the character it was offered to.

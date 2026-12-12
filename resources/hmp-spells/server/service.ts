@@ -60,6 +60,12 @@ function refusesNewerField(error: unknown, older: { dropped: string[]; values: s
         || older.values.some((value) => message.includes(`'${value.toLowerCase()}'`));
 }
 
+// A definition as ArcaneMP 1.18 stores it: needsTarget and category are always there, null when unset. An older host's
+// has neither.
+function storedWithNewerFields(info: unknown): boolean {
+    return !!info && typeof info === "object" && ("needsTarget" in info || "category" in info);
+}
+
 function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDependencies<P>): SpellService<P> {
     const { core, config } = dependencies;
     const now = dependencies.now || Date.now;
@@ -382,8 +388,15 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         catch (error) {
             // A host that takes these fields refused something else, which the stripped retry would only hide.
             const older = withoutNewerFields(definition);
-            if (!older.dropped.length || dependencies.newerDefinitionFields?.() || !refusesNewerField(error, older)) throw error;
+            if (!older.dropped.length || dependencies.newerDefinitionFields?.() || hostDefinitions().some(storedWithNewerFields)
+                || !refusesNewerField(error, older)) throw error;
             stored = host.define(older.definition);
+            // The host stored it as one that takes them: the refusal was about the value, so the spell is refused.
+            if (storedWithNewerFields(stored)) {
+                try { host.remove(stored.id); }
+                catch (_) { /* gone already */ }
+                throw error;
+            }
             dependencies.warn?.(`Defined spell '${definition.id}' without ${older.dropped.join(", ")}, which this host refused: ${error instanceof Error ? error.message : String(error)}`);
         }
         definitionOwners.set(stored.id.toLowerCase(), { id: stored.id, resource, lock: stored.lock });

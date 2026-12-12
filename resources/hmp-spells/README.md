@@ -181,8 +181,10 @@ On ArcaneMP `1.18` or newer:
 A host older than these fields throws on them, so `hmp-spells` then defines the spell again without
 `category`, `needsTarget`, `stats.outOfCombatCooldownRate` and any `"none"` or asset-path `parts`, and logs
 one warning naming what it dropped: the spell stands there as its base would have it. It retries only when the
-refusal names one of those fields or quotes one of those parts, and never on a host known to take them (one
-with `player.setSpellCooldown`), so a bad part on a current host is refused, not defined without the rest.
+refusal names one of those fields or quotes one of those parts, and never on a host known to take them: one with
+`player.setSpellCooldown`, or one that stores definitions with `needsTarget` and `category` (null when unset), as
+ArcaneMP `1.18` does. A retry the host stores in that shape is taken back with `Spells.remove` and the first refusal
+stands, so a bad part on a current host is refused, not defined without the rest.
 A definition the retry can't save is refused too, and the others stand. Not every game spell is a player spell to the host: a `projectile` or `onHit` part
 naming `FiendFyre` is refused as "not a player spell". The host holds up to 128 defined spells, 32 before ArcaneMP `1.17`, whoever defined them.
 
