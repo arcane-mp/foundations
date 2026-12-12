@@ -2,7 +2,7 @@ import type { HmpActivities, HmpActivitySession } from "../../../../resources/hm
 import type { HmpCore } from "../../../../resources/hmp-core/types";
 import type { HmpInteractServer } from "../../../../resources/hmp-interact/types";
 import type { HmpLibServer } from "../../../../resources/hmp-lib/types";
-import type { HmpNpcs } from "../../../../resources/hmp-npcs/types";
+import type { HmpNpcSnapshot, HmpNpcs } from "../../../../resources/hmp-npcs/types";
 import type { HmpWorldStateServer } from "../../../../resources/hmp-worldstate/types";
 import type {
     ConfigureModel,
@@ -14,6 +14,7 @@ import type {
 } from "../shared/types";
 import type { HmpGauntletBucket, HmpGauntletCompletion } from "../types";
 import { normalizeConfig } from "./config";
+import { handOff } from "./owners";
 
 const RESOURCE = "hmp-gauntlet";
 const ACTIVITY_ID = "hmp-gauntlet:survival";
@@ -201,6 +202,21 @@ function nextOwner(): number | undefined {
     return owner.id;
 }
 
+/** Moves the AI of enemies run by a fighter who went down or left to one still up (ArcaneMP 1.18 `setOwner`). */
+function rehome(): void {
+    if (!run || run.state !== "running") return;
+    const state = run;
+    const up = connectedParticipants().filter((player) => !state.down.has(player.id)).map((player) => player.id);
+    handOff(state.active, up, {
+        ownerOf: (id) => {
+            try { return Npcs.get(id)?.ownerId; } catch { return undefined; }
+        },
+        setOwner: (id, playerId) => {
+            try { return Npcs.setOwner(id, RESOURCE, playerId); } catch { return false; }
+        },
+    });
+}
+
 function ringPosition(center: Vector3Like, index: number, count: number): Vector3Like {
     const radius = CONFIG.arena.ringRadius + (Math.random() * 2 - 1) * CONFIG.arena.ringJitter;
     const angle = (index / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.35;
@@ -358,6 +374,7 @@ function destroyEnemies(state: RunState): void {
 
 function abandonRun(state: RunState): void {
     if (state.interTimer !== null) clearTimeout(state.interTimer);
+    felledAt.clear();
     destroyEnemies(state);
     pushHudTo(state.participants, { active: false });
 }
@@ -519,10 +536,30 @@ function markDown(player: GauntletPlayer): void {
     if (!connectedParticipants().some((participant) => !run!.down.has(participant.id))) {
         broadcast("💀 All fighters have fallen!");
         endRun(false);
+        return;
     }
+    rehome();
 }
 
-Events.on("playerDied", markDown);
+/** When each fighter's last "felled by" line went out; a client reports its own deaths, so one line in 5 seconds. */
+const felledAt = new Map<number, number>();
+
+/** Tells the fighters which enemy felled one of them, when the client's `killerNpcId` (ArcaneMP 1.18) can be true. */
+function felled(player: GauntletPlayer, killerNpcId: number | null | undefined): void {
+    if (!run || !run.participants.includes(player.id) || killerNpcId === null || killerNpcId === undefined) return;
+    if (Date.now() - (felledAt.get(player.id) ?? 0) < 5000) return;
+    let npc: HmpNpcSnapshot | null = null;
+    try { npc = Npcs.verifyClaim(killerNpcId, player.id); } catch { return; }
+    if (!npc || !run.all.has(npc.id)) return;
+    felledAt.set(player.id, Date.now());
+    const line = `[GAUNTLET] ${Core.characters.active(player)?.name || player.nickname} was felled by ${catalog[npc.enemyId]?.label || npc.enemyId}`;
+    for (const fighter of connectedParticipants()) fighter.sendChat(line);
+}
+
+Events.on("playerDied", (player: GauntletPlayer, killerNpcId?: number | null) => {
+    felled(player, killerNpcId);
+    markDown(player);
+});
 Events.on("playerDowned", markDown);
 Events.on("playerDownedEnd", (player: GauntletPlayer) => { run?.down.delete(player.id); });
 
@@ -587,6 +624,7 @@ function syncActivity({ session }: { session: HmpActivitySession }): void {
     const leader = players().find((player) => player.id === session.leaderPlayerId);
     if (leader) run.host = leader;
     if (run.state === "running" && !run.participants.length) endRun(false);
+    else rehome();
 }
 
 Events.on("hmp:activities:joined", syncActivity);

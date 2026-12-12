@@ -32,7 +32,12 @@ const npcs = {
     spawn: (input) => { const npc = { id: 1000 + spawned.length, enemyId: input.enemyId }; spawned.push({ ...input, id: npc.id }); return npc; },
     destroy: (id, resource) => { destroyed.push({ id, resource }); return true; },
     clear: () => 0,
+    // An ArcaneMP 1.18 host: owners move, and a claim is possible for any NPC still standing.
+    get: (id) => { const npc = spawned.find((entry) => entry.id === id); return npc ? { id, enemyId: npc.enemyId, ownerId: npc.ownerId } : null; },
+    setOwner: (id, resource, playerId) => { owned.push([id, resource, playerId]); spawned.find((entry) => entry.id === id).ownerId = playerId; return true; },
+    verifyClaim: (id) => { const npc = spawned.find((entry) => entry.id === id); return npc && !destroyed.some((entry) => entry.id === id) ? { id, enemyId: npc.enemyId } : null; },
 };
+const owned = [];
 
 const definitions = [];
 const lifecycle = [];
@@ -118,9 +123,17 @@ async function runServer() {
     timers.shift()();
     assert.strictEqual(spawned.length, 7 + 8, "wave 2 spawns up to maxAlive");
 
-    serverHandlers.get("playerDied")(host);
-    serverHandlers.get("playerDied")(guest);
+    // The host falls to a wave-2 enemy: the fighters hear what felled them, and the host's enemies move to the guest.
+    const killer = spawned[7];
+    const hostRun = spawned.slice(7).filter((npc) => npc.ownerId === host.id).map((npc) => npc.id);
+    serverHandlers.get("playerDied")(host, killer.id);
+    const felledLine = `[GAUNTLET] Character 1 was felled by ${killer.enemyId === "Goblin_Melee" ? "Goblin" : "Spider"}`;
+    assert.ok(host.messages.includes(felledLine) && guest.messages.includes(felledLine));
+    assert.ok(hostRun.length > 0);
+    assert.deepStrictEqual(owned, hostRun.map((id) => [id, "hmp-gauntlet", guest.id]));
+    serverHandlers.get("playerDied")(guest, null);
     await tick();
+    assert.ok(!guest.messages.some((line) => line.startsWith("[GAUNTLET] Character 2 was felled")), "no line without a killer NPC");
     assert.deepStrictEqual(lifecycle.at(-1).result, { won: false, score: 7, wave: 2 });
     assert.deepStrictEqual(destroyed.map((entry) => entry.id).sort(), spawned.map((npc) => npc.id).sort());
     assert.deepStrictEqual(guest.sent.at(-1), { event: "hmp-gauntlet:hud", payload: { active: false } });

@@ -66,8 +66,17 @@ native definitions. Bosses missing from the catalog are skipped. The altar is of
 ## Scaling and persistence
 
 Each wave scales enemy count, health, size, and boss cadence. Enemy ownership is round-robined across
-connected activity participants so the pack distributes aggro. Ownership stays fixed for an enemy's
-lifetime because reassignment re-embodies and heals the pawn.
+connected activity participants so the pack distributes aggro, and otherwise stays with its fighter.
+On ArcaneMP `1.18` or newer, when a fighter goes down or leaves the run, the AI of the enemies their
+client runs moves to the fighters still up in turn, through `hmp-npcs` `setOwner`; a fighter the host
+refuses (not in the enemy's world within 300 m) passes to the next. An older host has no `setOwner`, so
+those enemies keep the host's own owner, as before.
+
+When the game names the enemy that killed a fighter (ArcaneMP `1.18` `killerNpcId`), the fighters get
+a chat line, "`<character> was felled by <enemy>`", at most one per fighter in 5 seconds. It is the
+client's claim, shown only when `hmp-npcs` `verifyClaim` finds that enemy of this run in the fighter's
+world within reach; a death with no enemy to name (a fall included) and any death on an older host
+show none. It never changes the score.
 
 Ranked runs require an unchanged preset and the full enemy roster. Scores are separated by preset and
 party-size bucket. Server records live in the `gauntlet-board` system of `hmp-worldstate` (MySQL,
@@ -93,5 +102,6 @@ npm run smoke -w hmp-gauntlet
 `server/main.ts`, `server/config.ts`, and `client/main.ts` are the authored sources; the build bundles
 them into `dist/server.js` and `dist/client.js` and copies the two static pages beside them.
 
-Current gameplay limitations are one global run at a time, fixed enemy ownership, owner-only enemy
-damage, and client-local HUD and configuration rendering.
+Current gameplay limitations are one global run at a time, enemy ownership that moves only when its
+fighter goes down or leaves (and only from ArcaneMP `1.18`), owner-only enemy damage, and client-local
+HUD and configuration rendering.
