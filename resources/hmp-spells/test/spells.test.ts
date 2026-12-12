@@ -7,6 +7,7 @@ import catalogModule = require("../shared/catalog");
 import configModule = require("../server/config");
 import policyModule = require("../server/policy");
 import serviceModule = require("../server/service");
+import cooldownsModule = require("../server/cooldowns");
 import clientModule = require("../client/service");
 import loadoutsModule = require("../shared/loadouts");
 import providersModule = require("../shared/providers");
@@ -16,6 +17,7 @@ const { catalog } = catalogModule;
 const { normalizeDefinition, normalizeLesson, normalizeRule, loadConfig } = configModule;
 const { evaluateRules, ALL_LOCKS } = policyModule;
 const { createSpellService, ASSIGNMENTS_METADATA_KEY, METADATA_KEY } = serviceModule;
+const { createCooldowns } = cooldownsModule;
 const { createSpellClient } = clientModule;
 const { cloneLoadoutAssignments, normalizeLoadoutAssignments, normalizeSlotSpellId } = loadoutsModule;
 const { normalizeProvider, resolveProvidedSpell } = providersModule;
@@ -835,6 +837,47 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(recorded, ["Lumos", "Nox"]);
     recorder.stop();
     assert.throws(() => recorder.cooldown(cooler, "Glacius", 1, arena), /stopped/);
+
+    // The stored cooldowns: a failed read writes nothing, and an end made before the read landed keeps the stored entry
+    // from coming back.
+    const storedCooldowns = new Map<number, unknown>();
+    const writes: unknown[] = [];
+    let failRead = false;
+    let readGate: Promise<void> | null = null;
+    const keeper = { id: 20, nickname: "Keeper", emit() {} };
+    const store = createCooldowns<HmpSpellPlayer>({
+        now: () => 1_000, resolveLock: (spell) => catalog.resolve(spell), character: () => 61,
+        store: {
+            read: async (characterId) => {
+                if (readGate) await readGate;
+                if (failRead) throw new Error("database away");
+                return storedCooldowns.get(characterId);
+            },
+            write: async (characterId, value) => { writes.push(value); storedCooldowns.set(characterId, value); },
+        },
+        warn: () => {},
+    });
+    storedCooldowns.set(61, { version: 1, cooldowns: [{ resource: "hmp-jail", spell: "Apparition", until: 61_000 }, { resource: "hmp-arena", spell: "Glacius", until: 31_000 }] });
+    failRead = true;
+    store.set(keeper, "Confringo", 10, arena);
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(writes, [], "a failed read writes nothing over what is stored");
+    failRead = false;
+    let openGate: () => void = () => {};
+    readGate = new Promise<void>((resolve) => { openGate = resolve; });
+    const loading = store.load(keeper);
+    store.set(keeper, "Glacius", 0, arena);
+    openGate();
+    await loading;
+    readGate = null;
+    await new Promise(setImmediate);
+    assert.strictEqual(store.coolingDown(keeper, "", "Glacius"), false, "an end before the read stands");
+    assert.strictEqual(store.coolingDown(keeper, "", "Apparition"), true);
+    assert.deepStrictEqual(storedCooldowns.get(61), { version: 1, cooldowns: [
+        { resource: "hmp-arena", spell: "Confringo", until: 11_000 },
+        { resource: "hmp-jail", spell: "Apparition", until: 61_000 },
+    ] }, "the next write keeps the stored ones and the end");
+    store.stop();
 }
 
 run().then(() => console.log("hmp-spells tests passed"));

@@ -45,6 +45,9 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
     const table = new Map<string, Map<string, CooldownEntry>>();
     const loaded = new Map<number, Promise<void>>();
     const writes = new Map<number, Promise<unknown>>();
+    // Characters whose stored cooldowns were read, and the ones ended on a character before its read landed.
+    const read = new Set<number>();
+    const ended = new Map<number, Set<string>>();
     let stopped = false;
 
     const keyOf = (resource: string, spell: string) => `${resource}\n${spell.toLowerCase()}`;
@@ -52,6 +55,15 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
     function ownerOf(player: P): string {
         const character = dependencies.character(player);
         return character !== null ? `character:${character}` : `player:${Number(player.id)}`;
+    }
+
+    // An end before the stored ones are read must not let the read bring it back.
+    function noteEnded(player: P, key: string): void {
+        const character = dependencies.character(player);
+        if (character === null || read.has(character)) return;
+        const keys = ended.get(character) ?? new Set<string>();
+        keys.add(key);
+        ended.set(character, keys);
     }
 
     function prune(at: number): void {
@@ -72,6 +84,9 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
             const at = now();
             const owner = `character:${characterId}`;
             const held = table.get(owner) ?? new Map<string, CooldownEntry>();
+            const gone = ended.get(characterId);
+            ended.delete(characterId);
+            read.add(characterId);
             for (const value of stored) {
                 const entry = value as { resource?: unknown; spell?: unknown; until?: unknown };
                 let resource: string, spell: string;
@@ -80,8 +95,8 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
                 const until = Math.min(Number(entry.until), at + MAX_SECONDS * 1000);
                 if (!Number.isFinite(until) || until <= at) continue;
                 const key = keyOf(resource, spell);
-                // One set since the read began wins.
-                if (!held.has(key)) held.set(key, { resource, spell, lock: dependencies.resolveLock(spell), startedAt: 0, until });
+                // One set or ended since the read began wins.
+                if (!held.has(key) && !gone?.has(key)) held.set(key, { resource, spell, lock: dependencies.resolveLock(spell), startedAt: 0, until });
             }
             if (held.size) table.set(owner, held);
         }).catch((error: unknown) => {
@@ -96,7 +111,9 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
     function persist(characterId: number | null): void {
         const store = dependencies.store;
         if (!store || characterId === null) return;
-        const next = (writes.get(characterId) ?? Promise.resolve()).then(() => load(characterId)).then(() => {
+        const next = (writes.get(characterId) ?? Promise.resolve()).then(() => stopped ? undefined : load(characterId)).then(() => {
+            // Without the stored ones, a write would drop them: a failed read skips it, and the next set tries again.
+            if (stopped || !read.has(characterId)) return undefined;
             const at = now();
             const cooldowns = [...(table.get(`character:${characterId}`)?.values() ?? [])]
                 .filter((entry) => entry.until > at)
@@ -134,7 +151,7 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
         const owner = ownerOf(player);
         const held = table.get(owner) ?? new Map<string, CooldownEntry>();
         if (seconds > 0) held.set(keyOf(resource, spell), { resource, spell, lock: dependencies.resolveLock(spell), startedAt: at, until: at + seconds * 1000 });
-        else held.delete(keyOf(resource, spell));
+        else { held.delete(keyOf(resource, spell)); noteEnded(player, keyOf(resource, spell)); }
         if (held.size) table.set(owner, held);
         else table.delete(owner);
         persist(dependencies.character(player));
@@ -159,6 +176,7 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
             if (!host(player, spell, remaining(held, spell, at, resource))) continue;
             told++;
             held?.delete(keyOf(resource, spell));
+            noteEnded(player, keyOf(resource, spell));
         }
         if (held && !held.size) table.delete(owner);
         if (told) persist(dependencies.character(player));
@@ -213,7 +231,7 @@ function createCooldowns<P extends HmpSpellPlayer>(dependencies: CooldownDepende
         set, clear, coolingDown, load: loadFor, sync, release,
         // A character's cooldowns outlive a rejoin; a player's without one do not.
         forget: (player: P) => { table.delete(`player:${Number(player.id)}`); },
-        stop: () => { stopped = true; table.clear(); loaded.clear(); },
+        stop: () => { stopped = true; table.clear(); loaded.clear(); read.clear(); ended.clear(); },
     });
 }
 

@@ -460,6 +460,8 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
             if (spell?.kind === "native" && spell.nativeName) spells.push(spell.nativeName);
         }
         for (const definition of hostDefinitions()) if (policy.unlockSpells.includes(definition.lock)) spells.push(definition.id);
+        // The stored ones first, so the owner's own are ended there too.
+        await cooldowns.load(player);
         return cooldowns.clear(player, options?.resource, spells);
     }
 
