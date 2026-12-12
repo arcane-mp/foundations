@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-ui` finishes a progress bar only once its duration has passed. The server took any `true` from the
+  client as done, so a modified client could answer a progress request at once and skip every timed
+  action built on it, such as an `hmp-interact` interaction with `progress`. A completion that arrives
+  sooner than the duration after the request was sent is now treated as a cancel and logged.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

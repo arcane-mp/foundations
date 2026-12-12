@@ -29,7 +29,10 @@ interface PendingRequest {
     timer: ReturnType<typeof setTimeout>;
     onChange?: (name: string, value: HmpUiInputValue) => void;
     changedAt?: Map<string, number>;
+    sentAt?: number;
 }
+
+const PROGRESS_SLACK_MS = 100;
 
 interface Logger {
     warn(...args: unknown[]): unknown;
@@ -134,6 +137,7 @@ function createUiService<P extends HmpUiPlayer>(options: { logger: Logger; now?:
                 record.onChange = onChange;
                 record.changedAt = new Map();
             }
+            record.sentAt = now();
             track(record);
             try { player.emit("hmp-ui:request", envelope); }
             catch (error) { forget(record); reject(error); }
@@ -177,6 +181,11 @@ function createUiService<P extends HmpUiPlayer>(options: { logger: Logger; now?:
         const record = pending.get(id);
         if (!record || record.playerId !== owner) return false;
         forget(record);
+        if (record.type === "progress" && response.result === true && now() - (record.sentAt ?? 0) < (record.payload as HmpUiProgress).duration - PROGRESS_SLACK_MS) {
+            logger.warn(`[hmp-ui] #${owner} finished a ${(record.payload as HmpUiProgress).duration}ms progress after ${now() - (record.sentAt ?? 0)}ms; treated as cancelled`);
+            record.resolve(false);
+            return true;
+        }
         try { record.resolve(validateResult(record, response.result)); }
         catch (error) {
             logger.warn(`[hmp-ui] rejected invalid ${record.type} response from #${owner}:`, error);

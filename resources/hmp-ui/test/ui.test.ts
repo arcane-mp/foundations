@@ -138,6 +138,26 @@ test("server notifications are fire-and-forget and disconnect settles pending wo
     assert.strictEqual(await progress, false);
 });
 
+test("server finishes a progress only once its duration has passed", async () => {
+    let clock = 1_000;
+    const sent: Array<{ name: string; payload: unknown }> = [];
+    const player: HmpUiPlayer = { id: 4, emit: (name, payload) => sent.push({ name, payload }) };
+    const ui = createUiService<HmpUiPlayer>({ logger, now: () => clock });
+    const early = ui.progress(player, { label: "Brewing", duration: 5000 });
+    clock += 200;
+    ui.onResponse(player, { id: parse(sent.at(-1)!.payload).id, result: true });
+    assert.strictEqual(await early, false, "a completion before the duration is a cancel");
+    const done = ui.progress(player, { label: "Brewing", duration: 5000 });
+    clock += 5050;
+    ui.onResponse(player, { id: parse(sent.at(-1)!.payload).id, result: true });
+    assert.strictEqual(await done, true, "a completion after the duration stands");
+    const cancelled = ui.progress(player, { label: "Brewing", duration: 5000, canCancel: true });
+    clock += 10;
+    ui.onResponse(player, { id: parse(sent.at(-1)!.payload).id, result: false });
+    assert.strictEqual(await cancelled, false, "a cancel is accepted at any time");
+    ui.stop();
+});
+
 test("server closes a timed-out request on the client too", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const sent: Array<{ name: string; payload: unknown }> = [];
