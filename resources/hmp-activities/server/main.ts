@@ -42,8 +42,8 @@ function label(session: HmpActivitySession): string {
     const roles = session.composition.map((slot) => `${slot.label} ${slot.filled}/${slot.maximum}`).join(", ");
     return `${short(session)} ${session.title} (${session.participants.length}/${session.maximumPlayers}${roles ? `; ${roles}` : ""})${session.startable ? " [startable]" : ""}`;
 }
-function resolveSession(query: string, player?: HmpActivityPlayer): HmpActivitySession | null {
-    const candidates = (query ? activities.sessions.list() : player ? activities.sessions.forPlayer(player) : [])
+function resolveSession(query: string, player: HmpActivityPlayer, joining = false): HmpActivitySession | null {
+    const candidates = (joining ? activities.sessions.list().filter((session) => session.visibility === "public") : activities.sessions.forPlayer(player))
         .filter((session) => !query || session.id === query || session.id.startsWith(query) || session.id.split(":").at(-1)!.startsWith(query));
     return candidates.length === 1 ? candidates[0] : null;
 }
@@ -93,7 +93,7 @@ if (config.enableCommands) Events.on("chatCommand", (player: HmpActivityPlayer, 
             return;
         }
         if (action === "join") {
-            const session = resolveSession(args[0]);
+            const session = resolveSession(args[0] || "", player, true);
             if (!session) { reply("Session not found or prefix is ambiguous. Use /activities list."); return; }
             reply(`Joined ${label(await activities.sessions.join(player, session.id, { role: args[1], team: args[2] }))}`);
             return;

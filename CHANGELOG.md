@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-activities` no longer lets a player join an unlisted or private session through its chat command.
+  `/activities join` searched every session by id or prefix, so any player could enter a session the README
+  keeps for trusted server code, and `status`, `leave`, `cancel` and the others could look up sessions the
+  player was not in. `join` now finds public sessions only, and the other actions only the player's own.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
