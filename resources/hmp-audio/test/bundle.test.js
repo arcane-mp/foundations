@@ -85,6 +85,22 @@ assert.deepStrictEqual(sent.filter(([name]) => name.startsWith("hmp-audio:voice"
 assert.doesNotThrow(() => serverHandlers.get("client:hmp-audio:voice-volume")(voicePlayer, JSON.stringify({ volume: 2 })), "a volume sent anyway is ignored");
 configured = {};
 
+const savedVolumes = [];
+const libImports = global.Imports;
+global.Imports = { get: (name) => name === "hmp-core"
+    ? {
+        accounts: { getByPlayer: (target) => ({ id: target.id * 10 }) },
+        metadata: { getAccount: async () => null, setAccount: async (accountId, key, value) => { savedVolumes.push([accountId, key, value]); } },
+    }
+    : libImports.get(name) };
+delete require.cache[serverBundle];
+require(serverBundle);
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 3, emit() {} }, { volume: 1.5 });
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 4, emit() {} }, JSON.stringify({ volume: 0.75 }));
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 5, emit() {} }, "not json");
+assert.deepStrictEqual(savedVolumes, [[30, "hmp-audio.voiceVolume", 1.5], [40, "hmp-audio.voiceVolume", 0.75]], "a parsed and a string payload are both saved, a broken one is not");
+global.Imports = libImports;
+
 const clientExports = new Map();
 const clientHandlers = new Map();
 const clientEmits = [];

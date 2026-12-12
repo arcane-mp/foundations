@@ -73,8 +73,9 @@ async function sendVoiceVolume(player: HmpAudioPlayer): Promise<void> {
 
 Events.onClient("hmp-audio:voice-volume", (player: HmpAudioPlayer, raw: unknown) => {
     if (!config.voiceVolume.enabled) return;
-    let volume: unknown = null;
-    try { volume = JSON.parse(String(raw)).volume; } catch {}
+    let payload: unknown = raw;
+    if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch { payload = null; } }
+    const volume = payload && typeof payload === "object" ? (payload as { volume?: unknown }).volume : null;
     const accountId = accountIdOf(player);
     if (accountId !== null) voiceVolumes.save(accountId, volume);
 });

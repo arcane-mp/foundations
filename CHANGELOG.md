@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-audio` saves the voice volume a player sets with the volume keys. The host hands `onClient`
+  handlers the payload already parsed, and the server parsed it again as JSON text, which failed on the
+  object: no volume was ever written, so every player started at the default again on each join. The
+  handler now reads an object as it is and still parses a string.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
