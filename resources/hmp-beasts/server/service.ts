@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HmpBeastContext, HmpBeastGender, HmpBeastInit, HmpBeastPlayer, HmpBeastPosition, HmpBeastsStatus, HmpStoredBeast } from "../types";
-import type { BeastsDependencies, BeastsService, NativeCapturedBeast } from "./internal";
+import type { BeastsDependencies, BeastsService, NativeBeastHandle, NativeCapturedBeast } from "./internal";
 
 /** What one player's game holds for their current character. */
 interface PlayerBag {
@@ -31,6 +31,7 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
     const writes = new Map<number, Promise<void>>();
 
     const warn = (message: string) => deps.logger?.warn(message);
+    let warnedWild = false;
     // A function, not a narrowed read: stop() can land during any await.
     const stopped = () => state === "stopped";
     const bump = (playerId: number) => {
@@ -143,11 +144,20 @@ function createBeastService<P extends HmpBeastPlayer>(deps: BeastsDependencies<P
                 preferredOwnerId: player.id,
             });
             if (config.release.capturable) spawned.capturable = true;
+            if (config.release.wild) makeWild(spawned);
             return spawned.id;
         } catch (error) {
             warn(`Could not bring back the ${beast.species} #${player.id} released: ${messageOf(error)}`);
             return null;
         }
+    }
+
+    // ArcaneMP 1.18 lets a beast's AI notice players and flee them; an older host's beasts have no such switch.
+    function makeWild(spawned: NativeBeastHandle): void {
+        if ("wild" in spawned) { spawned.wild = true; return; }
+        if (warnedWild) return;
+        warnedWild = true;
+        warn("release.wild needs a HogwartsMP host with beast.wild; released beasts stay tame");
     }
 
     /** Drops a beast's game entry, if this connection's bag holds one. */

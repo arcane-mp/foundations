@@ -12,6 +12,8 @@ export interface BeastsConfig {
         respawn: boolean;
         /** Whether a respawned beast may be caught again straight away. */
         capturable: boolean;
+        /** Whether a respawned beast notices players and flees them (`beast.wild`, ArcaneMP 1.18). */
+        wild: boolean;
     };
 }
 
@@ -27,6 +29,8 @@ export interface NativeCapturedBeast {
 export interface NativeBeastHandle {
     readonly id: number;
     capturable: boolean;
+    /** Absent before ArcaneMP 1.18. */
+    wild?: boolean;
 }
 
 /** The host's server-side Beast builtin, as far as this resource uses it. */

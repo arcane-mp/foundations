@@ -10,7 +10,7 @@ function flag(value: unknown, fallback: boolean, label: string): boolean {
 
 function loadConfig(Hmp: HmpLibServer<HmpBeastPlayer>, options: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): BeastsConfig {
     const env = options.env || process.env;
-    const defaults: BeastsConfig = { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false } };
+    const defaults: BeastsConfig = { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false, wild: false } };
     const loaded = Hmp.config.load<BeastsConfig & Record<string, unknown>>(env.HMP_BEASTS_CONFIG || "data/hmp-beasts.json", {
         cwd: options.cwd || process.cwd(),
         defaults: defaults as BeastsConfig & Record<string, unknown>,
@@ -26,6 +26,7 @@ function loadConfig(Hmp: HmpLibServer<HmpBeastPlayer>, options: { env?: NodeJS.P
         release: {
             respawn: flag(release.respawn, defaults.release.respawn, "hmp-beasts release.respawn"),
             capturable: flag(release.capturable, defaults.release.capturable, "hmp-beasts release.capturable"),
+            wild: flag(release.wild, defaults.release.wild, "hmp-beasts release.wild"),
         },
     };
 }

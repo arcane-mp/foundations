@@ -25,7 +25,7 @@ Copy `examples/config/data/hmp-beasts.json` to `<server-root>/data/hmp-beasts.js
 {
   "command": "beasts",
   "enableCommands": true,
-  "release": { "respawn": true, "capturable": false }
+  "release": { "respawn": true, "capturable": false, "wild": false }
 }
 ```
 
@@ -36,6 +36,10 @@ Copy `examples/config/data/hmp-beasts.json` to `<server-root>/data/hmp-beasts.js
   deletion, as in the game.
 - `release.capturable`: whether that beast can be caught again straight away. Off, it is a world beast
   like any other server-spawned one until something makes it capturable.
+- `release.wild`: whether that beast behaves as a wild one: its AI notices players and flees them, as the
+  game's own wild creatures do. Off, the default, it stays tame and ignores players. It needs ArcaneMP `1.18`
+  or newer for `beast.wild`; on an older host released beasts stay tame and `hmp-beasts` logs a warning the
+  first time one would have been wild.
 
 The file is read at startup; restart the server after changing it.
 

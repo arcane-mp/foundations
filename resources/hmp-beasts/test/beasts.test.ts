@@ -23,7 +23,7 @@ function fakeNative() {
     let nextEntry = 1;
     let nextBeast = 100;
     const bags = new Map<number, Map<number, NativeCapturedBeast>>();
-    const spawned: Array<{ id: number; species: string; opts: Record<string, unknown>; capturable: boolean }> = [];
+    const spawned: Array<{ id: number; species: string; opts: Record<string, unknown>; capturable: boolean; wild?: boolean }> = [];
     const bagOf = (player: FakePlayer) => {
         if (!bags.has(player.id)) bags.set(player.id, new Map());
         return bags.get(player.id)!;
@@ -75,7 +75,7 @@ function fakeRepository(seed: Record<number, HmpStoredBeast[]> = {}) {
     return { repository, rows, calls, stored, hold(promise: Promise<void> | null) { gate = promise; } };
 }
 
-function setup(options: { seed?: Record<number, HmpStoredBeast[]>; players?: FakePlayer[]; respawn?: boolean; capturable?: boolean; native?: boolean } = {}) {
+function setup(options: { seed?: Record<number, HmpStoredBeast[]>; players?: FakePlayer[]; respawn?: boolean; capturable?: boolean; wild?: boolean; native?: boolean } = {}) {
     const native = fakeNative();
     const repo = fakeRepository(options.seed);
     const players = options.players ?? [];
@@ -83,7 +83,7 @@ function setup(options: { seed?: Record<number, HmpStoredBeast[]>; players?: Fak
     const warnings: string[] = [];
     let uids = 0;
     const service = createBeastService<FakePlayer>({
-        config: { command: "beasts", enableCommands: true, release: { respawn: options.respawn ?? true, capturable: options.capturable ?? false } },
+        config: { command: "beasts", enableCommands: true, release: { respawn: options.respawn ?? true, capturable: options.capturable ?? false, wild: options.wild ?? false } },
         native: options.native === false ? null : native.native,
         repository: repo.repository,
         migrations: [],
@@ -106,10 +106,12 @@ const beast = (uid: string, species: string, color = "Default"): HmpStoredBeast 
 async function run(): Promise<void> {
     // Config: defaults, overrides and the type errors a server owner will hit.
     const Hmp = (loaded: Record<string, unknown>) => ({ config: { load: (_path: string, options: { defaults: Record<string, unknown> }) => ({ ...options.defaults, ...loaded }) } });
-    assert.deepStrictEqual(loadConfig(Hmp({}) as never, { env: {} as NodeJS.ProcessEnv }), { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false } });
+    assert.deepStrictEqual(loadConfig(Hmp({}) as never, { env: {} as NodeJS.ProcessEnv }), { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false, wild: false } });
     assert.strictEqual(loadConfig(Hmp({ command: "Pets" }) as never, { env: {} as NodeJS.ProcessEnv }).command, "pets");
     assert.throws(() => loadConfig(Hmp({ command: "/beasts" }) as never, { env: {} as NodeJS.ProcessEnv }), /command must be/);
-    assert.deepStrictEqual(loadConfig(Hmp({ release: { respawn: false } }) as never, { env: {} as NodeJS.ProcessEnv }).release, { respawn: false, capturable: false });
+    assert.deepStrictEqual(loadConfig(Hmp({ release: { respawn: false } }) as never, { env: {} as NodeJS.ProcessEnv }).release, { respawn: false, capturable: false, wild: false });
+    assert.strictEqual(loadConfig(Hmp({ release: { wild: true } }) as never, { env: {} as NodeJS.ProcessEnv }).release.wild, true);
+    assert.throws(() => loadConfig(Hmp({ release: { wild: "yes" } }) as never, { env: {} as NodeJS.ProcessEnv }), /release.wild must be a boolean/);
     assert.throws(() => loadConfig(Hmp({ release: { capturable: "yes" } }) as never, { env: {} as NodeJS.ProcessEnv }), /must be a boolean/);
 
     // A stored row survives hand edits: what doesn't parse is dropped.
@@ -189,6 +191,21 @@ async function run(): Promise<void> {
         const again = on.native.native.bagOf(bob)[0];
         await on.service.released(bob, on.native.releaseFrom(bob, again.id), { x: 0, y: 0, z: 0 });
         assert.strictEqual(on.native.spawned[0].capturable, true);
+        assert.strictEqual("wild" in on.native.spawned[0], false, "a tame release leaves wild alone");
+
+        // release.wild makes it flee players on ArcaneMP 1.18; an older host's beast has no wild and stays tame.
+        const wild = setup({ players: [bob], wild: true, seed: { 20: [beast("b3", "Niffler"), beast("b4", "Niffler")] } });
+        await wild.service.ready();
+        const [first, second] = wild.native.native.bagOf(bob);
+        const create = wild.native.native.create;
+        wild.native.native.create = (species, opts) => Object.assign(create(species, opts), { wild: false });
+        await wild.service.released(bob, wild.native.releaseFrom(bob, first.id), { x: 0, y: 0, z: 0 });
+        assert.strictEqual(wild.native.spawned[0].wild, true);
+        assert.deepStrictEqual(wild.warnings, []);
+        wild.native.native.create = create;
+        await wild.service.released(bob, wild.native.releaseFrom(bob, second.id), { x: 0, y: 0, z: 0 });
+        assert.strictEqual("wild" in wild.native.spawned[1], false);
+        assert.match(wild.warnings[0], /release.wild needs a HogwartsMP host with beast.wild/);
     }
 
     // A load still in flight when the player leaves the character gives up, so the bag never lands on the next one.
@@ -310,7 +327,7 @@ async function run(): Promise<void> {
             input: async (_player: FakePlayer, dialog: any) => { shown.push(dialog); return answers.shift() as Record<string, string> | null; },
             notify: (_player: FakePlayer, note: any) => { notes.push(note); return true; },
         };
-        const menu = createBeastMenu<FakePlayer>({ bag: service.bag, ui: ui as never, config: { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false } } });
+        const menu = createBeastMenu<FakePlayer>({ bag: service.bag, ui: ui as never, config: { command: "beasts", enableCommands: true, release: { respawn: true, capturable: false, wild: false } } });
 
         // Free the hippogriff: list, its actions, the confirmation, then the shorter list, then close.
         answers = ["beast:m1", "free", "confirm", null];
