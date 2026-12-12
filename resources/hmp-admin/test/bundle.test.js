@@ -173,9 +173,26 @@ assert.strictEqual(intervals.length, before, "an ArcaneMP 1.17 host does not pol
 lastTimeout(250).callback();
 assert.strictEqual(intervals.length, before, "a player in the air waits for the landing");
 assert.strictEqual(invulnerable, true);
+let height = 0;
+global.LocalPlayer.getPosition = () => ({ x: 0, y: 0, z: height });
 clientHandlers.get("localLanded")({ fallCm: 1200 });
-assert.strictEqual(invulnerable, false, "localLanded ends the protection");
-assert.ok(lastTimeout(10000).cleared && lastTimeout(250).cleared === false, "the landing clears the cap");
+assert.strictEqual(invulnerable, true, "localLanded keeps the protection while the height settles");
+assert.strictEqual(intervals.length, before + 1, "and watches the height from the landing");
+// Off the ledge and down a cliff: the height keeps changing, so the protection holds through the second landing.
+for (let tick = 0; tick < 8; tick++) { height -= 300; intervals.at(-1).callback(); }
+assert.strictEqual(invulnerable, true, "a fall right after the landing stays protected");
+clientHandlers.get("localLanded")({ fallCm: 2400 });
+assert.strictEqual(intervals.length, before + 1, "a second landing watches with the same timer");
+for (let tick = 0; tick < 6; tick++) intervals.at(-1).callback();
+assert.strictEqual(invulnerable, false, "a height held still after the landing ends the protection");
+assert.ok(lastTimeout(10000).cleared && lastTimeout(250).cleared === false, "the end clears the cap");
+global.LocalPlayer.getPosition = () => ({ x: 0, y: 0, z: 0 });
+before = leaveNoclip();
+clientHandlers.get("localLanded")({ fallCm: 100 });
+lastTimeout(250).callback();
+assert.strictEqual(intervals.length, before + 1, "a landing before the first check starts one watch, not two");
+lastTimeout(10000).callback();
+assert.strictEqual(invulnerable, false);
 inAir = false;
 before = leaveNoclip();
 lastTimeout(250).callback();

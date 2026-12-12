@@ -121,6 +121,7 @@ function isInAir(): boolean | null {
 // Ends once the height holds still for half a second. localLanded is never raised while mounted, on a broom or in an
 // animal form, and isInAir reads false there, so a player the host does not report in the air is watched this way too.
 function pollForLanding(): void {
+    if (landingTimer) return;
     let lastZ: number | null = null;
     let stableTicks = 0;
     landingTimer = setInterval(() => {
@@ -239,8 +240,8 @@ Events.on("hmp-admin:noclip", (raw: unknown) => {
     const command = parse<NoclipCommand>(raw, { enabled: false });
     if (command.enabled) enable(command); else disable();
 });
-// ArcaneMP 1.17: the landing ends the protection on the frame it happens.
-Events.on("localLanded", () => { if (watchingLanding) stopLandingProtection(); });
+// ArcaneMP 1.17: from the landing the height is watched, so a step off a ledge into a further fall stays protected.
+Events.on("localLanded", () => { if (watchingLanding) pollForLanding(); });
 Events.on("hmp-admin:freeze", (raw: unknown) => setInputFrozen(parse<{ frozen?: boolean }>(raw, {}).frozen === true));
 Events.on("hmp-admin:silence", () => { Audio.stopAll(); });
 Events.on("hmp-admin:silence-mode", (raw: unknown) => setSilenceMode(parse<{ enabled?: boolean }>(raw, {}).enabled === true));
