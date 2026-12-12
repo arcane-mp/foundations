@@ -696,10 +696,15 @@ async function run(): Promise<void> {
     clock += 1000;
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Confringo/DA_ConfringoSpellRecord", "confringo"), true);
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Lumos/DA_LumosSpellRecord", "Lumos"), false);
+    timed.cooldown(cooler, "Spell_Wingardium", 5);
+    clock += 1000;
+    assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Wingardium/DA_WingardiumSpellRecord", "Wingardium"), true, "a lock id matches the spell's name");
+    timed.cooldown(cooler, "Spell_Wingardium", 0);
+    cooled.length = 0;
     // A rejoin: the game forgot it, so the client gets what is left.
     timed.forgetPlayer(cooler);
     assert.strictEqual(timed.syncCooldowns(cooler), 1);
-    assert.deepStrictEqual(cooled.splice(0), ["Confringo 9"]);
+    assert.deepStrictEqual(cooled.splice(0), ["Confringo 8"]);
     activeCharacterId = 52;
     assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "another character has its own");
     activeCharacterId = 51;

@@ -349,7 +349,8 @@ await Spells.clearCooldowns(player);
 On ArcaneMP `1.18` or newer the player's own client shows it on the spell bar and the game refuses the cast until
 it runs out (`player.setSpellCooldown`), and `cooldown` returns true. The client is the player's own and can
 ignore it, and the game forgets it when the player rejoins, so the server keeps its own copy, by character, and
-refuses a reported cast of that spell while it runs as it does one under a casting lock (`cooling-down`). A cast
+refuses a reported cast of that spell while it runs as it does one under a casting lock (`cooling-down`), matched
+by name, by id or by lock, so `"Spell_Wingardium"` and `"Wingardium"` are one spell here. A cast
 reported in the first half second is let through, as it may have left before the client heard. The server sends
 the rest of a running cooldown again when the client restarts `hmp-spells` or the character loads.
 

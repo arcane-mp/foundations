@@ -43,7 +43,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
     const retiredLocks = new Set<string>();
     // Cooldowns set here, by character (by player without one), keyed by lower-cased spell. The host's own copy is
     // the client's to keep and a rejoin forgets it, so the server refuses casts and re-sends from this one.
-    const cooldownTable = new Map<string, Map<string, { spell: string; startedAt: number; until: number }>>();
+    const cooldownTable = new Map<string, Map<string, { spell: string; lock: string | null; startedAt: number; until: number }>>();
     let stopped = false;
     // The client applies the server's word through the host's own casting and aim holds.
     const casting = createCastingLocks<P>({
@@ -422,8 +422,8 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         const at = now();
         pruneCooldowns(at);
         const owner = cooldownOwner(player);
-        const held = cooldownTable.get(owner) ?? new Map<string, { spell: string; startedAt: number; until: number }>();
-        if (seconds > 0) held.set(spell.toLowerCase(), { spell, startedAt: at, until: at + seconds * 1000 });
+        const held = cooldownTable.get(owner) ?? new Map<string, { spell: string; lock: string | null; startedAt: number; until: number }>();
+        if (seconds > 0) held.set(spell.toLowerCase(), { spell, lock: catalog.resolve(spell), startedAt: at, until: at + seconds * 1000 });
         else held.delete(spell.toLowerCase());
         if (held.size) cooldownTable.set(owner, held);
         else cooldownTable.delete(owner);
@@ -451,10 +451,11 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         const held = cooldownTable.get(cooldownOwner(player));
         if (!held) return false;
         const at = now();
-        return [spell, name].some((key) => {
-            const entry = key ? held.get(key.toLowerCase()) : undefined;
-            return !!entry && at < entry.until && at - entry.startedAt >= COOLDOWN_GRACE_MS;
-        });
+        // By name or id, or by lock: "Spell_Wingardium" and "Wingardium" are one spell.
+        const keys = [spell, name].filter(Boolean).map((key) => key.toLowerCase());
+        const locks = [spell, name].map((key) => key ? catalog.resolve(key) : null).filter(Boolean);
+        return [...held].some(([key, entry]) => at < entry.until && at - entry.startedAt >= COOLDOWN_GRACE_MS
+            && (keys.includes(key) || (!!entry.lock && locks.includes(entry.lock))));
     }
 
     function syncCooldowns(player: P): number {
