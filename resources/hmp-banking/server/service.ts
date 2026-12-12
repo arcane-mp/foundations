@@ -591,7 +591,9 @@ function createBankingService(dependencies: BankingDependencies): BankingService
                 const amount = normalizeAmount(response.amount);
                 const memo = clean(response.memo, 120);
                 if (await ui.alert(player, { title: `Send ${money(amount, currency)} to ${destination.label}?`, content: destination.number, confirmLabel: "Transfer", cancel: true }) !== "confirm") return null;
-                const transaction = await transfer(account, destination, amount, { resource: "hmp-banking", actor: player, memo });
+                const sending = await access(player, account, "transfer");
+                if (!sending.ok) throw bankError("HMP_BANK_ACCESS", sending.reason);
+                const transaction = await transfer(sending.account, destination, amount, { resource: "hmp-banking", actor: player, memo });
                 ui.notify(player, { description: `Transferred ${money(amount, currency)}.`, tone: "success" });
                 try { events.emit("hmp:banking:transferred", { player, account, destination, transaction }); }
                 catch (error) { logger.warn("A bank transfer listener failed", error); }

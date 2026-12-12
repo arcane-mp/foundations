@@ -37,6 +37,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-banking` checks a player's transfer access again just before a menu transfer moves money. The menu
+  checked access once, when it opened, and then waited on the account form and the confirmation; a clerk
+  whose group or grade was taken away in the meantime could still send the organization's funds. A player
+  who lost access now gets the access notice and nothing moves, as with deposits and withdrawals.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

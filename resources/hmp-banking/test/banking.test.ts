@@ -414,3 +414,23 @@ test("returns a compensated transfer to a source close to the safe integer limit
     assert.strictEqual(ledger.rows.get(1)!.balance, near + 5);
     assert.strictEqual(ledger.rows.get(2)!.balance, 0);
 });
+
+test("a menu transfer checks the sender's access again before it moves money", async () => {
+    const state = setup();
+    await state.service.start();
+    state.service.organizations.register({ id: "guild", resource: "test", label: "Guild", rules: [{ group: "job:clerk", minimumGrade: 0, permissions: ["view", "transfer"] }] });
+    await Promise.resolve();
+    const org = (await state.service.accounts.organization("guild"))!;
+    const personal = await state.service.accounts.personal(state.player);
+    await state.service.transactions.credit(org, 100, { resource: "test", reference: "org-fund" });
+    state.groups.set("job:clerk", 0);
+    state.contextChoices.push("transfer");
+    state.inputChoices.push({ account: personal.number, amount: 100, memo: "last pay" });
+    state.alertChoices.push("confirm");
+    const shift = state.inputChoices.shift.bind(state.inputChoices);
+    state.inputChoices.shift = (() => { state.groups.delete("job:clerk"); return shift(); }) as never;
+
+    assert.strictEqual(await state.service.ui.open(state.player, org.id), null);
+    assert.strictEqual((await state.service.accounts.organization("guild"))!.balance, 100, "organization funds moved without transfer access");
+    assert.strictEqual((await state.service.accounts.personal(state.player)).balance, 0);
+});
