@@ -37,6 +37,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-gauntlet` lets only the run's host stop it. `/gauntlet stop` ended the server's one run for
+  whoever typed it, so any player, in the party or not, could cancel another party's run, clear its
+  enemies and keep its score off the board. Another player's stop now leaves the run going and tells
+  them only the host can stop it; the activity's leader stays the host, as before.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

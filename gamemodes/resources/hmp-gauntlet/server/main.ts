@@ -563,7 +563,12 @@ router.register("gauntlet", async ({ player, args }) => {
     if (verb === "start") { await startRun(player, {}); return; }
     if (verb === "join") { await joinRun(player); return; }
     if (verb === "begin") { await beginRun(player); return; }
-    if (verb === "stop") { if (run) endRun(false, true); else player.sendChat("[GAUNTLET] no run active"); return; }
+    if (verb === "stop") {
+        if (!run) { player.sendChat("[GAUNTLET] no run active"); return; }
+        if (run.host.id !== player.id) { player.sendChat("[GAUNTLET] only the host can stop the run"); return; }
+        endRun(false, true);
+        return;
+    }
     if (verb === "status") {
         if (!run) { player.sendChat("[GAUNTLET] idle"); return; }
         player.sendChat(`[GAUNTLET] ${run.state} · wave ${run.wave}${run.cfg.waves ? `/${run.cfg.waves}` : ""} · ${run.active.size} alive · ${run.remaining} left · score ${run.score} · ${run.ranked ? `ranked ${BUCKETS[run.bucket]}` : "custom"}`);

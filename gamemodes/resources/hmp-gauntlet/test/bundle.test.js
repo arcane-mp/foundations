@@ -137,6 +137,12 @@ async function runServer() {
     // A menu run with a trimmed pool is custom: never ranked, and a stop cancels the activity.
     serverHandlers.get("client:hmp-gauntlet:start")(host, JSON.stringify({ preset: "easy", pool: ["Goblin_Melee"] }));
     await tick();
+    const bystander = makePlayer(3);
+    const cancels = lifecycle.filter((entry) => entry.type === "cancel").length;
+    await gauntlet({ player: bystander, args: ["stop"] });
+    await tick();
+    assert.strictEqual(lifecycle.filter((entry) => entry.type === "cancel").length, cancels, "a bystander cancelled the run");
+    assert.ok(bystander.messages.includes("[GAUNTLET] only the host can stop the run"));
     await gauntlet({ player: host, args: ["stop"] });
     await tick();
     assert.strictEqual(lifecycle.at(-1).type, "cancel");

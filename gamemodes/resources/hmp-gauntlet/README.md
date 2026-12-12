@@ -12,7 +12,7 @@ session, character, input, NPC, and interaction behavior.
 3. Other players use `/gauntlet join`.
 4. The host uses `/gauntlet begin` to lock membership and start the waves.
 5. Clearing the configured waves completes the activity. A party wipe completes it as a loss, and
-   `/gauntlet stop` cancels it.
+   the host's `/gauntlet stop` cancels it.
 
 ## Commands
 
