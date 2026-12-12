@@ -82,7 +82,8 @@ Environment overrides are `HMP_EMOTES_CONFIG`, `HMP_EMOTES_COMMAND`, `HMP_EMOTES
 On ArcaneMP `1.18` or newer a player's first eight favourites fill the game's own radial wheel
 (`EmoteWheel`), the one its item button opens, with its stick or cursor selection and sounds. Holding the
 wheel key opens it and letting go picks the highlighted slot. The key is an **Emote wheel (hold)** row of
-the game's Controls page (group **Emotes**), `K` by default, which players can rebind there.
+the game's Controls page (group **Emotes**), `K` by default, which players can rebind there. The game keeps
+a player's keys for these rows on their machine, not with their account.
 
 Only favourites the player may play go on the wheel, as the menu offers them: rows with a server alias,
 or any row under `allowAll` or for a member of an `editorGroups` group. Each slot shows the alias, or the
