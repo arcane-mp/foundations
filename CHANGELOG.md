@@ -7,6 +7,39 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Added
 
+- ArcaneMP `1.17` and `1.18` support. Every new call is feature-detected, so an older host keeps the
+  behaviour it had; [COMPATIBILITY.md](COMPATIBILITY.md#arcanemp-117-and-118) lists what each resource uses
+  and what an older host gets. Client-reported events (`playerDamaged`, `killerNpcId`, `npcSpellHit`,
+  `gateSolved`, save rows and beacons) are checked, rate-limited and capped, and never grant rewards.
+- `hmp-lib` puts a shortcut registered with a `label` on the game's Controls page through `Keybinds`, so
+  players rebind it there. `hmp-interact` (Interact), `hmp-duels` (the clash push key), `hmp-audio` (the
+  voice volume keys) and `hmp-emotes` (`menuKey`, off by default) use it, and their prompts and strips
+  show the key the player bound.
+- `hmp-emotes` fills the game's emote wheel with a player's first eight playable favourites, held open
+  with `wheel.key` (K by default); the server plays a pick after it checks the player may play it.
+- `hmp-spells` passes `category`, `needsTarget`, `stats.outOfCombatCooldownRate`, `record` and asset-path
+  or `"none"` parts to `Spells.define`, and holds 128 defined spells. New exports: `cooldown` and
+  `clearCooldowns` (`player.setSpellCooldown`, with a server-side copy that refuses reported casts and is
+  sent again after a rejoin), per-owner `casting.block` (`Spells.blockCasts`), and `castRecord`
+  (`Spells.castRecord`, including `"Nox"`); `castingLock.putOutLumos` (off by default) puts Lumos out when
+  a lock begins. A host that refuses the newer definition fields gets the spell without them and a warning.
+- `hmp-duels` clears both duellists' spell cooldowns when the fight starts (`resetCooldowns`, on by
+  default).
+- `hmp-npcs` exports `setOwner` and `verifyClaim`, relays checked `npcSpellHit`, `playerDamaged` and
+  `killerNpcId` claims as `hmp:npcs:spellHit`, `hmp:npcs:playerDamaged` and `hmp:npcs:playerKilled`, and
+  takes a spawn `health`. `hmp-gauntlet` and `hmp-expeditions` move a fallen or departed fighter's enemies
+  to the fighters still up and tell the fighters which enemy felled whom.
+- `hmp-interact` lets a `seat` ride a world object through `player.attachTo`; the seat is freed when the
+  host reports `playerDetached`.
+- `hmp-doors` can hold a solved Arithmancy door open for everyone (`arithmancy.share: "session"`, off by
+  default), and `/doors list` and `/doors gates` copy the nearest path to the clipboard.
+- `hmp-characters` copies JSON through `Game.setClipboard` and says when the clipboard is busy.
+- `hmp-houses` adds `commonRooms.bar` and `unbar`, which keep a common-room entrance shut for one character
+  through `player.commonRoomsBarred`.
+- `hmp-beasts` adds `release.wild` (off by default): a released beast flees players.
+- `hmp-progression` adds `gameSave` (off by default): each character's puzzle and story save rows and Merlin
+  trial beacons are kept in two new tables and written back when the character loads, capped by
+  `gameSaveLimit`.
 - `hmp-doors` rules the Arithmancy doors as the gate kind `arithmancyDoor`, which ArcaneMP `1.17` added
   to `Gates`: an `allow` with `"gates": "*"`, `"kind": "arithmancyDoor"` and `"open": true` opens them and
   skips the puzzle, and `/doors gates` lists them. A kindless `"gates": "*"` rule now covers them too, as the README
@@ -42,6 +75,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Changed
 
+- `hmp-admin` hides the admin's own body with `LocalPlayer.setVisible`, the `1.16` name of
+  `setVisibility`, and ends the landing protection on `localLanded` instead of polling the height on a
+  host that has it.
 - `hmp-doors` and `hmp-spells` re-resolve only the players a group change is about. Every
   `hmp:groups:changed` re-resolved every online player, which reads their groups and character metadata from
   the database and sends each a new policy; hmp-houses and hmp-jobs set groups on every character load, so a
