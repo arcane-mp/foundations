@@ -94,9 +94,12 @@ Hmp.input.shortcuts.register({
 ```
 
 The host sends a keybind's presses only to the resource that defined it, so `hmp-lib` defines every row
-itself, as `<resource>.<id>`, hears `keybindPressed` and `keybindReleased`, and dispatches them by id
-through the same priority and `when` checks as any other shortcut. Ranking uses the key each row sits on
-now, so a rebound key still yields to a higher-priority shortcut on that key. A rebind raises no event:
+itself, as `<resource>.<id>`, hears `keybindPressed` and `keybindReleased`, and runs that row's shortcut
+when its `enabled` and `when` allow. The game's Controls page has already matched the press to its row,
+from the player's primary or alternative key, so a row is not ranked by priority against `Key.bind`
+shortcuts: priority ranks `Key.bind` shortcuts on one key against each other, and the player settles which
+rows share a key on the Controls page. A row and a `Key.bind` shortcut on the same key both run, as the
+game's own keys do beside a row. A rebind raises no event:
 `shortcuts.get` and `list` read the player's key when called, so show `get(...).key` (with `Key.getLabel`)
 rather than the default. `rebind` changes a row's default; a key the player picked still wins.
 

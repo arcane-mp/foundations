@@ -114,20 +114,15 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
         catch (error) { output.error(`[hmp-input] ${record.resource}:${record.id} handler failed`, error); }
     }
 
-    /**
-     * One press arrives once through Key.bind (`source` null) and once more for each keybind on that key. Every
-     * arrival ranks all shortcuts on the key alike, and only the winner's own arrival runs it.
-     */
-    function dispatch(physicalKey: string, state: "down" | "up", source: ShortcutRecord | null = null): void {
+    /** A Key.bind press: the highest-priority eligible Key.bind shortcut on that key runs; a tie runs none. */
+    function dispatch(physicalKey: string, state: "down" | "up"): void {
         const candidates = [...shortcuts.values()]
-            .filter((record) => currentKey(record) === physicalKey && eligible(record, state))
+            .filter((record) => !record.keybind && record.key === physicalKey && eligible(record, state))
             .sort((left, right) => right.priority - left.priority || left.sequence - right.sequence);
         if (!candidates.length) return;
-        const owns = (record: ShortcutRecord) => record.keybind ? record === source : source === null;
         if (candidates.length > 1 && candidates[0].priority === candidates[1].priority) {
-            const tied = candidates.filter((record) => record.priority === candidates[0].priority);
-            if (!owns(tied[0])) return;
             conflicts++;
+            const tied = candidates.filter((record) => record.priority === candidates[0].priority);
             const signature = `${physicalKey}:${state}:${candidates[0].priority}:${tied.map((record) => `${record.resource}:${record.id}`).join(",")}`;
             if (!warnedConflicts.has(signature)) {
                 warnedConflicts.add(signature);
@@ -135,17 +130,18 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
             }
             return;
         }
-        if (owns(candidates[0])) run(candidates[0], physicalKey, state);
+        run(candidates[0], physicalKey, state);
     }
 
+    /**
+     * A keybind press is already resolved to its row by the game's Controls page, whichever of the player's keys
+     * sent it (getKey names only one of a primary and an alternative), so it runs that row's shortcut alone and is
+     * never ranked against Key.bind shortcuts.
+     */
     function keybindEdge(id: unknown, state: "down" | "up"): void {
         if (stopped) return;
         const record = byKeybind.get(String(id));
-        if (!record) return;
-        const physicalKey = currentKey(record);
-        // A key Key.bind cannot name has no rivals to rank against.
-        if (physicalKey === null) { if (eligible(record, state)) run(record, record.key, state); return; }
-        dispatch(physicalKey, state, record);
+        if (record && eligible(record, state)) run(record, currentKey(record) || record.key, state);
     }
 
     if (keybinds) {

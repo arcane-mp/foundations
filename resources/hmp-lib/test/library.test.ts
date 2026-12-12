@@ -261,25 +261,33 @@ function keybindContract() {
     // The player's pick from Controls is read when needed: no event announces it.
     playerKeys.set("hmp-interact.interact", "G");
     assert.strictEqual(input.shortcuts.get("interact", "hmp-interact")?.key, "g");
-    // Priorities still rank across both kinds: a raw G at a higher priority takes the rebound key while eligible.
-    let placing = true;
-    input.shortcuts.register({ resource: "hmp-emotes", id: "place", key: "g", priority: 1000, when: () => placing, handler: () => fired.push("place") });
+    // The Controls page matched the press to its row, from the primary or the alternative key, and getKey names only
+    // one of them: a keybind press runs its own row and is never ranked against Key.bind shortcuts.
+    playerKeys.set("hmp-interact.interact", "f");
+    let guarding = true;
+    input.shortcuts.register({ resource: "hmp-emotes", id: "place", key: "f", priority: 1000, when: () => guarding, handler: () => fired.push("place") });
+    press("hmp-interact.interact"); // the player's alternative key, G
+    assert.deepStrictEqual(fired, ["interact", "interact"], "a higher-priority Key.bind on the primary key neither swallows it nor runs");
+    bound.get("f")!("f", "down");
+    assert.deepStrictEqual(fired, ["interact", "interact", "place"], "Key.bind shortcuts still rank among themselves");
+    guarding = false;
     press("hmp-interact.interact");
-    bound.get("g")!("g", "down");
-    assert.deepStrictEqual(fired, ["interact", "place"], "the raw arrival runs the winner, the keybind's own arrival does not");
-    placing = false;
+    assert.deepStrictEqual(fired, ["interact", "interact", "place", "interact"]);
+    // A row's `when` and `enabled` still hold.
+    assert.strictEqual(input.shortcuts.setEnabled("interact", false, "hmp-interact"), true);
     press("hmp-interact.interact");
-    bound.get("g")!("g", "down");
-    assert.deepStrictEqual(fired, ["interact", "place", "interact"]);
+    assert.strictEqual(fired.length, 4);
+    assert.strictEqual(input.shortcuts.setEnabled("interact", true, "hmp-interact"), true);
 
-    // Two keybinds tied on one key: neither runs, and the conflict counts once per press.
-    input.shortcuts.register({ resource: "hmp-spell", id: "cast", key: "g", label: "Cast", handler: () => fired.push("cast") });
+    // Rows sharing a key are the player's to settle on the Controls page: each press runs the row it names.
+    input.shortcuts.register({ resource: "hmp-spell", id: "cast", key: "f", label: "Cast", handler: () => fired.push("cast") });
     press("hmp-interact.interact");
     press("hmp-spell.cast");
-    assert.deepStrictEqual(fired, ["interact", "place", "interact"]);
-    assert.strictEqual(input.status().conflicts, 1);
-    assert.strictEqual(warnings.length, 1);
+    assert.deepStrictEqual(fired.slice(4), ["interact", "cast"]);
+    assert.strictEqual(input.status().conflicts, 0);
+    assert.strictEqual(warnings.length, 0);
     assert.strictEqual(input.shortcuts.setEnabled("cast", false, "hmp-spell"), true);
+    playerKeys.set("hmp-interact.interact", "g");
 
     // A key the Controls page refuses stays on Key.bind, as on an older host.
     input.shortcuts.register({ resource: "hmp-audio", id: "voice-up", key: "f12", label: "Voices louder", handler: () => fired.push("louder") });
