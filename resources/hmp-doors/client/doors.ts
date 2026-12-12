@@ -70,6 +70,8 @@ interface ClientDependencies {
     timers?: NativeTimers;
     notify?(message: string): void;
     log?(message: string): void;
+    /** Puts text on the player's clipboard; false when it is busy. Absent before ArcaneMP 1.18. */
+    clipboard?(text: string): boolean;
 }
 
 const LABEL_DEFAULTS: DoorLabelOptions = { radius: 1500, intervalMs: 250, offsetZ: 120 };
@@ -222,7 +224,14 @@ function createDoorClient(dependencies: ClientDependencies) {
             dependencies.notify?.(`${gate.dist.toFixed(0)}cm ${gate.name} [${state(gate)}]`);
             if (gate.path) dependencies.notify?.(gate.path);
         }
+        copyPath(found[0]?.path);
         return found;
+    }
+
+    // A host that can write the clipboard also puts the nearest path there, so it needs no selecting in chat.
+    function copyPath(path: string | undefined): void {
+        if (!path || !dependencies.clipboard) return;
+        dependencies.notify?.(dependencies.clipboard(path) ? "[doors] nearest path copied to the clipboard" : "[doors] the clipboard is busy; copy the path from chat");
     }
 
     function setGate(selector: string, verb: string): number | false {
@@ -247,6 +256,7 @@ function createDoorClient(dependencies: ClientDependencies) {
             dependencies.notify?.(`${door.dist.toFixed(0)}cm ${door.name} [${door.cls}]${lockLabel(door)}`);
             if (door.path) dependencies.notify?.(door.path);
         }
+        copyPath(found[0]?.path);
         return found;
     }
 

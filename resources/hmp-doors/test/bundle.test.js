@@ -132,7 +132,7 @@ void (async () => {
     };
     global.Doors = {
         setLock: () => true, superAlohomora: () => true, openNearby: () => 0,
-        list: () => [{ name: "BP_Smoke_Door", cls: "Door", dist: 250, bearing: 0, lockLevel: 2 }],
+        list: () => [{ name: "BP_Smoke_Door", cls: "Door", dist: 250, bearing: 0, lockLevel: 2, path: "/Game/Smoke.Smoke:PersistentLevel.BP_Smoke_Door" }],
         unlockNearby: () => 0, setOpen: () => true, setPolicy() {}, setLocked: () => 1,
     };
     const gatePolicies = [];
@@ -147,7 +147,8 @@ void (async () => {
         setOpen: () => 1, setLocked: () => 1,
     };
     const notices = [];
-    global.Game = { notify: (message) => notices.push(message) };
+    const clipboard = [];
+    global.Game = { notify: (message) => notices.push(message), setClipboard: (text) => clipboard.push(text) > 0 };
     const prompts = [];
     global.Hud = { showPrompt: (...args) => prompts.push(args), hidePrompt() {} };
     global.LocalPlayer = {
@@ -168,6 +169,7 @@ void (async () => {
     olderHost = false;
     clientHandlers.get("hmp-doors:diagnostic")(JSON.stringify({ action: "list" }));
     assert.ok(notices.includes("250cm BP_Smoke_Door [Door] Lv.2"));
+    assert.deepStrictEqual(clipboard, ["/Game/Smoke.Smoke:PersistentLevel.BP_Smoke_Door"], "the nearest path goes to the clipboard through Game.setClipboard");
     clientHandlers.get("hmp-doors:diagnostic")(JSON.stringify({ action: "gates" }));
     assert.ok(notices.includes("400cm BP_Smoke_Gate [portcullis, shut]"));
     clientHandlers.get("hmp-doors:diagnostic")(JSON.stringify({ action: "label" }));

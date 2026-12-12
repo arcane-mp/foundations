@@ -429,9 +429,12 @@ async function run(): Promise<void> {
     const gatePolicies: unknown[] = [];
     const drivenGates: Array<[string, string, boolean | undefined]> = [];
     const gateChat: string[] = [];
+    const copied: string[] = [];
+    let clipboardBusy = false;
     const gateClient = createDoorClient({
         events: { emitServer: () => { /* ready ping */ } },
         notify: (message) => { gateChat.push(message); },
+        clipboard: (text) => { if (clipboardBusy) return false; copied.push(text); return true; },
         doors: {
             setLock: () => true, superAlohomora: () => true, setPolicy: () => { /* doors */ },
             list: () => [], openNearby: () => 0, unlockNearby: () => 0, setOpen: () => true, setLocked: () => 0,
@@ -458,6 +461,12 @@ async function run(): Promise<void> {
         "/Game/Maps/HW/Clock.Clock:PersistentLevel.BP_HW_ClocktowerPortcullis2",
         "900cm BP_ZZS_TundraGate_2 [runeGate, open]",
     ]);
+    assert.deepStrictEqual(copied, ["/Game/Maps/HW/Clock.Clock:PersistentLevel.BP_HW_ClocktowerPortcullis2"], "an ArcaneMP 1.18 host copies the nearest path");
+    assert.strictEqual(gateChat.at(-1), "[doors] nearest path copied to the clipboard");
+    clipboardBusy = true;
+    gateClient.diagnostic({ action: "gates" });
+    assert.strictEqual(gateChat.at(-1), "[doors] the clipboard is busy; copy the path from chat");
+    assert.strictEqual(copied.length, 1);
     assert.strictEqual(gateClient.diagnostic({ action: "set-gate", selector: "BP_ZZS_TundraGate_2", verb: "close" }), 1);
     assert.strictEqual(gateClient.diagnostic({ action: "set-gate", selector: "BP_HW_ClocktowerPortcullis2", verb: "unlock" }), 1);
     assert.deepStrictEqual(drivenGates, [["open", "BP_ZZS_TundraGate_2", false], ["locked", "BP_HW_ClocktowerPortcullis2", false]]);

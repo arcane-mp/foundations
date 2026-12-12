@@ -44,6 +44,7 @@ const client = createDoorClient({
     localPlayer: LocalPlayer,
     timers: { setInterval, clearInterval },
     notify: (message: string) => Game.notify(message),
+    clipboard: typeof Game.setClipboard === "function" ? (text: string) => Game.setClipboard?.(text) === true : undefined,
     log: (message: string) => console.info(message),
 });
 

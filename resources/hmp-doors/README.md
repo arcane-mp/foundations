@@ -66,7 +66,9 @@ that is not a lock. `lock` actively locks, calling the game's own `ALockable::Lo
 A `doors` entry holding `/` or `:` matches the actor's full asset path; anything else matches its name.
 Prefer a path whenever `list` shows the name more than once — a bare name locks *every* placement carrying
 it. Get the path from `/doors list`, which echoes the nearest five doors into chat with each path on its
-own line, because the F8 console cannot be copied from. Every match still goes to the console and to
+own line, because the F8 console cannot be copied from. On ArcaneMP `1.18` or newer the nearest door's path
+also goes to the clipboard through `Game.setClipboard`, and chat says so, or that another program held the
+clipboard. Every match still goes to the console and to
 `logs/HogwartsMP.log`, so widen the radius and read there when five is not enough.
 
 `lock` needs explicit doors or gates: it is rejected on a `locks` or `alohomora` target, and on `"*"`. A
@@ -250,7 +252,7 @@ the host reports it. The nearby/open actions are diagnostics, not durable policy
 false outside testing if script APIs are the only desired management surface.
 
 `gates` lists every loaded gate, or those within the radius, with its kind and state; the nearest five go to
-chat with their path names. `gate` drives matching gates on your own client only, until they stream in again.
+chat with their path names, and the nearest one's path to the clipboard as `list` does. `gate` drives matching gates on your own client only, until they stream in again.
 `gateset` holds a gate for everyone through `Gates.set` and `release` lets go of both axes; a hold lasts until
 it is released or the server restarts, past a stop of this resource. `gatesheld` lists every gate the server
 holds, other resources' included.

@@ -1041,6 +1041,11 @@ declare global {
          * per resource and key, dropped when the resource stops and on disconnect. ArcaneMP `1.16` or newer.
          */
         setKeySwallowed?(key: string, swallowed: boolean): void;
+        /**
+         * Puts plain text (at most 65536 characters) on the player's clipboard. False when it could not be written:
+         * another program holds it open, or there is no game window yet. ArcaneMP `1.18` or newer.
+         */
+        setClipboard?(text: string): boolean;
     };
     const Key: {
         bind(key: string, state: "down" | "up" | "both", handler: (key: string, state: "down" | "up") => void): boolean;
