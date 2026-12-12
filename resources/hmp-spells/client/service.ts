@@ -310,6 +310,8 @@ function createSpellClient(dependencies: ClientDependencies) {
     const reportCast = (path: unknown): void => relaySpell("hmp-spells:cast", path);
     // A toggle spell went off; the host names it as its spellCast did.
     const reportStop = (path: unknown): void => relaySpell("hmp-spells:stopped", path);
+    // A host block refused a cast; named as its spellCast would have been.
+    const reportBlocked = (path: unknown): void => relaySpell("hmp-spells:blocked", path);
 
     function reportLesson(token: number, id: string, status: string, reason: string | null): void {
         if (status !== "completed") {
@@ -377,7 +379,7 @@ function createSpellClient(dependencies: ClientDependencies) {
     dependencies.events.emitServer("hmp-spells:ready");
     return Object.freeze({
         apply, acknowledgeAssignments, loadout, cooldowns, setLoadoutSlot, cast, castSpell, importNativeAssignments,
-        diagnostic, reportCast, reportStop, startLesson, lessonFinished, cancelLesson, stop,
+        diagnostic, reportCast, reportStop, reportBlocked, startLesson, lessonFinished, cancelLesson, stop,
         status: () => ({ ready, stopped, characterId, assignments, providers, assignmentsDirty, policy: current }),
     });
 }

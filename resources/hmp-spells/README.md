@@ -254,7 +254,8 @@ fails at once as `unsupported`, the player is told so, and nothing is granted.
 - `lessons.list/offer/cancel` run the configured lessons that grant a spell.
 - `loadouts.get/set/unmanage` manage the 0-3 bonus diamonds.
 - `loadouts.getAssignments/setAssignments/setSlot` inspect or change character-scoped slots.
-- `casting.lock/unlock/clear/list/isLocked/state/enabled` hold a player's casting off (see below).
+- `casting.lock/unlock/clear/list/isLocked/state/enabled` hold a player's casting off, and
+  `casting.block/unblock/blocks/isBlocked` only some spells (see below).
 - `cooldown(player, spell, seconds)` and `clearCooldowns(player)` set and end spell cooldowns (see below).
 - `status()` reports catalog, rule, synchronization, and lifecycle state.
 
@@ -313,6 +314,28 @@ whole lock off: `lock` returns false and nothing is held.
 A cast reported while the caster is locked is refused (see below). The holds need ArcaneMP `1.16` or newer.
 An older client has neither and casts as before; the server still keeps the locks and refuses those casts.
 
+### Blocking some spells
+
+A block refuses only the spells it names, owner-keyed like a lock:
+
+```ts
+Spells.casting.block(player, { resource: "hmp-arena", id: "dark-round", spells: ["DA_LumosSpellRecord", "Firestorm"] });
+Spells.casting.unblock(player, "hmp-arena", "dark-round");
+```
+
+`spells` names 1-128 spells as the host's `localSpellCast` does: a record's path or its object name
+(`"DA_LumosSpellRecord"`), or a defined spell's id, case ignored. A resource's next block under the same key
+replaces it, `blocks(player)` lists them, `isBlocked(player, spell)` checks one, and they go with their resource
+like locks (`clear(resource)` drops both). `"enabled": false` refuses blocks too.
+
+On ArcaneMP `1.17` or newer the client holds one host block, `Spells.blockCasts`, with every spell its blocks
+name: the game refuses the cast as it starts, so it never goes off, with the failed cast when
+`fizzleRefusedCasts` is on. A toggle already on (a lit Lumos) stays on; only new casts are refused, and the host
+may not cover Protego. The client relays each cast the host refused for its block, and the server raises
+`hmp:spells:cast-refused` (`spell-blocked`) for one it blocks. The block is the client's to keep, so the server
+also refuses a reported cast of a blocked spell, as it does on an older host, where the spell goes off and only
+the report is refused.
+
 ## Cooldowns
 
 The server can put one of a player's spells on cooldown, by its gameplay name as `Spells.loadout()` names it
@@ -368,9 +391,9 @@ caster than `maxDistance` cm or, for a defined spell with a `range` stat, that r
 kind of target this host can't list goes unchecked. With `castTargets` off, or on an older host, which reports
 no target, nothing is checked and every target stands.
 
-A refused cast, for a target or because the caster is under a casting lock or a server cooldown, raises no
-`hmp:spells:cast`. `hmp:spells:cast-refused` reports it instead, with `player`, `spell`, `name`, `reason`
-(`casting-locked`, `cooling-down`, `target-missing`, `target-world`, `target-hidden` or `target-range`) and
+A refused cast, for a target or because the caster is under a casting lock, a block or a server cooldown, raises
+no `hmp:spells:cast`. `hmp:spells:cast-refused` reports it instead, with `player`, `spell`, `name`, `reason`
+(`casting-locked`, `spell-blocked`, `cooling-down`, `target-missing`, `target-world`, `target-hidden` or `target-range`) and
 `receivedAt`, and with
 `fizzleRefusedCasts` (on by default) the caster sees the game's own failed cast, `Spells.fizzle()`: the wand's
 fail sound, a spark at the tip and the failed-cast pose. The spell itself already went off on every screen;

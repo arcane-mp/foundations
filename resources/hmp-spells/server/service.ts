@@ -49,6 +49,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
     const casting = createCastingLocks<P>({
         enabled: config.castingLock.enabled,
         send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(state)),
+        sendBlocks: (player, spells) => player.emit("hmp-spells:blocks", JSON.stringify({ spells, fizzle: config.fizzleRefusedCasts })),
         now,
     });
 
@@ -510,6 +511,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         casting: Object.freeze({
             enabled: casting.enabled, lock: casting.lock, unlock: casting.unlock, clear: casting.clear,
             list: casting.list, isLocked: casting.isLocked, state: casting.state,
+            block: casting.block, unblock: casting.unblock, blocks: casting.blocks, isBlocked: casting.isBlocked,
         }),
         loadouts: Object.freeze({
             get: async (player: P) => (await read(player)).bonusLoadouts,

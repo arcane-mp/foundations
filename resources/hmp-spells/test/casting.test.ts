@@ -72,7 +72,36 @@ locks.stop();
 assert.strictEqual(locks.lock(player, { resource: "hmp-arena" }), false, "a stopped service refuses locks");
 const off = createCastingLocks<HmpSpellPlayer>({ enabled: false, send: () => assert.fail("a disabled lock sends nothing") });
 assert.strictEqual(off.lock(player, { resource: "hmp-arena" }), false);
+assert.strictEqual(off.block(player, { resource: "hmp-arena", spells: ["DA_LumosSpellRecord"] }), false);
 assert.strictEqual(off.enabled(), false);
+
+// Blocks: owner-keyed like locks, and the client is sent every spell any of them refuses.
+const blockSent: Array<{ id: number; spells: string[] }> = [];
+const blocking = createCastingLocks<HmpSpellPlayer>({ enabled: true, send: () => undefined, sendBlocks: (target, spells) => blockSent.push({ id: target.id, spells }), now: () => 0 });
+assert.strictEqual(blocking.block(player, { resource: "hmp-arena", spells: ["DA_LumosSpellRecord", "da_lumosspellrecord", "Firestorm"], reason: "dark round" }), true);
+assert.deepStrictEqual(blockSent.splice(0), [{ id: 7, spells: ["DA_LumosSpellRecord", "Firestorm"] }]);
+assert.strictEqual(blocking.block(player, { resource: "hmp-arena", spells: ["DA_LumosSpellRecord", "Firestorm"], reason: "dark round" }), false, "the same block again changes nothing");
+assert.strictEqual(blocking.block(player, { resource: "hmp-jail", spells: ["/Game/Spells/Accio/DA_AccioSpellRecord.DA_AccioSpellRecord", "firestorm"] }), true);
+assert.deepStrictEqual(blockSent.splice(0), [{ id: 7, spells: ["DA_LumosSpellRecord", "Firestorm", "/Game/Spells/Accio/DA_AccioSpellRecord.DA_AccioSpellRecord"] }]);
+assert.strictEqual(blocking.isBlocked(player, "/Game/Spells/Lumos/DA_LumosSpellRecord.DA_LumosSpellRecord"), true, "a reported path matches its object name");
+assert.strictEqual(blocking.isBlocked(player, "/Game/Spells/Accio/DA_AccioSpellRecord"), true, "a package path matches the full path");
+assert.strictEqual(blocking.isBlocked(player, "FIRESTORM"), true);
+assert.strictEqual(blocking.isBlocked(player, "/Game/Spells/Incendio/DA_IncendioSpellRecord"), false);
+assert.strictEqual(blocking.isBlocked(other, "Firestorm"), false);
+assert.strictEqual(blocking.isLocked(player), false, "a block is no lock");
+assert.deepStrictEqual(blocking.blocks(player).map((entry) => `${entry.resource}:${entry.id}`), ["hmp-arena:default", "hmp-jail:default"]);
+assert.strictEqual(blocking.unblock(player, "hmp-arena"), true);
+assert.deepStrictEqual(blockSent.splice(0), [{ id: 7, spells: ["/Game/Spells/Accio/DA_AccioSpellRecord.DA_AccioSpellRecord", "firestorm"] }], "the jail's block stands after the arena lets go");
+assert.strictEqual(blocking.isBlocked(player, "DA_LumosSpellRecord"), false);
+assert.throws(() => blocking.block(player, { resource: "hmp-arena", spells: [] }), /1-128 spell names/);
+assert.throws(() => blocking.block(player, { resource: "hmp-arena", spells: ["bad spell"] }), /is invalid/);
+blocking.sync(player);
+assert.deepStrictEqual(blockSent.splice(0), [{ id: 7, spells: ["/Game/Spells/Accio/DA_AccioSpellRecord.DA_AccioSpellRecord", "firestorm"] }], "a restarted client gets its blocks back");
+assert.strictEqual(blocking.clear("hmp-jail"), 1);
+assert.deepStrictEqual(blockSent.splice(0), [{ id: 7, spells: [] }], "the last block going sends an empty list");
+blocking.block(player, { resource: "hmp-arena", spells: ["Firestorm"] });
+blocking.forget(player);
+assert.strictEqual(blocking.isBlocked(player, "Firestorm"), false, "a disconnect forgets the player's blocks");
 
 // Target check: the server's own world, not the caster's report.
 const at = (x: number, world = 0, area = "Overland") => ({ position: { x, y: 0, z: 0 }, virtualWorld: world, location: () => ({ areaId: area }) });
@@ -139,5 +168,24 @@ assert.deepStrictEqual(older.apply({ casting: true, aim: true }), { casting: tru
 assert.strictEqual(older.fizzle(), false);
 const throwing = createCastingClient({ player: { setCastingEnabled() { throw new Error("no pawn"); } }, spells: null, log: () => undefined });
 assert.doesNotThrow(() => throwing.apply({ casting: true }));
+
+// Client blocks: one host block holding every spell the server sends; a 1.16 client keeps the list without it.
+const hostBlocks: string[] = [];
+const blocker = createCastingClient({ player: host, spells: {
+    blockCasts: (spells, options) => { hostBlocks.push(`block ${spells?.join(",")} ${options?.fizzle}`); },
+    unblockCasts: () => { hostBlocks.push("unblock"); return true; },
+} });
+assert.deepStrictEqual(blocker.applyBlocks(JSON.stringify({ spells: ["DA_LumosSpellRecord", "Firestorm", 5], fizzle: true })), ["DA_LumosSpellRecord", "Firestorm"]);
+assert.deepStrictEqual(hostBlocks.splice(0), ["block DA_LumosSpellRecord,Firestorm true"]);
+blocker.applyBlocks({ spells: [] });
+assert.deepStrictEqual(hostBlocks.splice(0), ["unblock"]);
+blocker.applyBlocks({ spells: [] });
+assert.deepStrictEqual(hostBlocks.splice(0), [], "nothing held, nothing to end");
+blocker.applyBlocks({ spells: ["Firestorm"] });
+hostBlocks.length = 0;
+blocker.stop();
+assert.deepStrictEqual(hostBlocks.splice(0), ["unblock"], "stopping ends the block");
+assert.deepStrictEqual(blocker.blocked(), []);
+assert.deepStrictEqual(older.applyBlocks({ spells: ["Firestorm"] }), ["Firestorm"], "a 1.16 client keeps the list; the server refuses the casts");
 
 console.log("hmp-spells casting tests passed");

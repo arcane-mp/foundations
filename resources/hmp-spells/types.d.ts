@@ -241,7 +241,7 @@ export interface HmpSpellCastReport<P = HmpSpellPlayer> {
 }
 
 /** Why the server refused a reported cast. */
-export type HmpSpellCastRefusal = "casting-locked" | "cooling-down" | "target-missing" | "target-world" | "target-hidden" | "target-range";
+export type HmpSpellCastRefusal = "casting-locked" | "spell-blocked" | "cooling-down" | "target-missing" | "target-world" | "target-hidden" | "target-range";
 
 /** The `hmp:spells:cast-refused` payload: a reported cast the server would not count, so no `hmp:spells:cast` follows. */
 export interface HmpSpellCastRefusedReport<P = HmpSpellPlayer> {
@@ -270,6 +270,27 @@ export interface HmpSpellCastingLockInfo {
     since: string;
 }
 
+export interface HmpSpellCastBlockOptions {
+    /** The owning resource; its blocks go when it stops. */
+    resource: string;
+    /** Several blocks of one resource stay apart by id. Default `"default"`. */
+    id?: string;
+    /**
+     * 1-128 spells as the host's `localSpellCast` names them: a record's path or object name
+     * (`"DA_LumosSpellRecord"`), or a defined spell's id. Case is ignored.
+     */
+    spells: ReadonlyArray<string>;
+    reason?: string;
+}
+
+export interface HmpSpellCastBlockInfo {
+    resource: string;
+    id: string;
+    spells: string[];
+    reason: string;
+    since: string;
+}
+
 /** What a client holds: casting off while any lock stands, aim off while any of them takes aim too. */
 export interface HmpSpellCastingState {
     casting: boolean;
@@ -283,11 +304,18 @@ export interface HmpSpellCastingApi<P = HmpSpellPlayer> {
     lock(player: P, options: HmpSpellCastingLockOptions): boolean;
     /** Drops only this owner's lock; true when it held one. */
     unlock(player: P, resource: string, id?: string): boolean;
-    /** Drops every lock the resource holds, on every player. */
+    /** Drops every lock and block the resource holds, on every player. */
     clear(resource: string): number;
     list(player: P): HmpSpellCastingLockInfo[];
     isLocked(player: P): boolean;
     state(player: P): HmpSpellCastingState;
+    /** Adds or replaces this owner's block of some spells; true when it changed anything. Refused like `lock`. */
+    block(player: P, options: HmpSpellCastBlockOptions): boolean;
+    /** Drops only this owner's block; true when it held one. */
+    unblock(player: P, resource: string, id?: string): boolean;
+    blocks(player: P): HmpSpellCastBlockInfo[];
+    /** Whether any block refuses this spell, named as `block` takes it or as a reported cast's `spell`. */
+    isBlocked(player: P, spell: string): boolean;
 }
 
 /** The `hmp:spells:incantation` payload: a spoken incantation the server mapped to a spell the caster's policy unlocks. Still the client's word. */

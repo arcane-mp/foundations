@@ -14,6 +14,9 @@ declare const Spells: {
     cooldowns?(): Array<{ spell: string; remaining: number; total: number; paused: boolean }>;
     /** The game's own failed cast; absent before ArcaneMP 1.16. */
     fizzle?(): boolean;
+    /** One block of this resource's, refusing those casts as the game starts them; absent before ArcaneMP 1.17. */
+    blockCasts?(spells?: string[] | null, options?: { fizzle?: boolean }): void;
+    unblockCasts?(): boolean;
 };
 
 const { createSpellClient, parsePayload } = clientModule;
@@ -79,6 +82,9 @@ Events.on("hmp-spells:lesson-cancel", client.cancelLesson);
 Events.on("spellLearningFinished", client.lessonFinished);
 Events.on("hmp-spells:casting", casting.apply);
 Events.on("hmp-spells:fizzle", casting.fizzle);
+Events.on("hmp-spells:blocks", casting.applyBlocks);
+// Raised for any resource's block; only ours is the server's to hear of.
+Events.on("localSpellCastBlocked", (path: unknown) => { if (casting.blocked().length) client.reportBlocked(path); });
 Events.on("resourceStop", (name?: string) => {
     if (name && name !== "hmp-spells") return;
     casting.stop();

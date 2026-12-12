@@ -160,8 +160,27 @@ clientHandlers.get("hmp-spells:casting")(JSON.stringify({ casting: true, aim: fa
 assert.deepStrictEqual(holds.splice(0), ["casting false"]);
 assert.strictEqual(clientHandlers.get("hmp-spells:fizzle")(JSON.stringify({ spell: "Lumos", reason: "casting-locked" })), true);
 assert.strictEqual(fizzles, 1);
+// ArcaneMP 1.16 has no Spells.blockCasts: the client keeps the list, and the server refuses those casts itself.
+assert.deepStrictEqual(clientHandlers.get("hmp-spells:blocks")(JSON.stringify({ spells: ["DA_LumosSpellRecord"], fizzle: true })), ["DA_LumosSpellRecord"]);
 clientHandlers.get("resourceStop")("hmp-spells");
 assert.deepStrictEqual(holds.splice(0), ["casting true"], "stopping hmp-spells gives the casting hold back");
+// ArcaneMP 1.17: one host block holds every spell the server sends, and a cast it refused is relayed.
+const hostBlocks = [];
+global.Spells.blockCasts = (spells, options) => hostBlocks.push([spells, options]);
+global.Spells.unblockCasts = () => { hostBlocks.push("unblock"); return true; };
+clientHandlers.clear();
+clientEmits.length = 0;
+delete require.cache[path.resolve(__dirname, "..", "dist", "client.js")];
+require(path.resolve(__dirname, "..", "dist", "client.js"));
+clientHandlers.get("localSpellCastBlocked")("/Game/Spells/Lumos/DA_LumosSpellRecord");
+assert.deepStrictEqual(clientEmits.map((event) => event.name), ["hmp-spells:ready"], "another resource's block is not ours to report");
+clientHandlers.get("hmp-spells:blocks")(JSON.stringify({ spells: ["DA_LumosSpellRecord"], fizzle: true }));
+assert.deepStrictEqual(hostBlocks.splice(0), [[["DA_LumosSpellRecord"], { fizzle: true }]]);
+clientHandlers.get("localSpellCastBlocked")("/Game/Spells/Lumos/DA_LumosSpellRecord");
+assert.deepStrictEqual([clientEmits.at(-1).name, JSON.parse(clientEmits.at(-1).payload)], ["hmp-spells:blocked", { spell: "/Game/Spells/Lumos/DA_LumosSpellRecord", name: "Lumos" }]);
+clientHandlers.get("resourceStop")("hmp-spells");
+assert.deepStrictEqual(hostBlocks.splice(0), ["unblock"], "stopping hmp-spells ends its block");
+holds.length = 0;
 // ArcaneMP 1.16: the client listens for the unlocked spells, forwards what it hears and casts what the server agrees to.
 const heardLists = [];
 global.Speech = {
@@ -282,6 +301,27 @@ async function assignmentSaveContract() {
     assert.deepStrictEqual(serverReplies[0] && JSON.parse(serverReplies[0].payload), { casting: true, aim: true }, "a restarted client gets the standing lock back");
     serverHandlers.get("resourceStop")("hmp-arena");
     assert.strictEqual(casting.isLocked(player), false, "a stopping resource takes its locks with it");
+    // A block refuses only its spells: the client is told, a reported cast of one is refused, and the client's own
+    // refusal is reported without a second fizzle.
+    serverReplies.length = 0;
+    serverEmits.length = 0;
+    assert.strictEqual(casting.block(player, { resource: "hmp-arena", spells: ["Firestorm", "DA_LumosSpellRecord"] }), true);
+    assert.deepStrictEqual(serverReplies.map((reply) => [reply.name, JSON.parse(reply.payload)]), [["hmp-spells:blocks", { spells: ["Firestorm", "DA_LumosSpellRecord"], fizzle: true }]]);
+    serverHandlers.get("playerSpellCast")(player, "Firestorm", { aimYaw: 0, wand: { x: 0, y: 0, z: 0 }, target: null });
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Accio/DA_AccioSpellRecord", name: "Accio" }));
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.reason ?? event.payload.name]), [["hmp:spells:cast-refused", "spell-blocked"], ["hmp:spells:cast", "Accio"]]);
+    serverReplies.length = 0;
+    serverEmits.length = 0;
+    serverHandlers.get("client:hmp-spells:blocked")(player, JSON.stringify({ spell: "/Game/Spells/Lumos/DA_LumosSpellRecord", name: "Lumos" }));
+    serverHandlers.get("client:hmp-spells:blocked")(player, JSON.stringify({ spell: "/Game/Spells/Accio/DA_AccioSpellRecord", name: "Accio" }));
+    assert.deepStrictEqual(serverEmits.map((event) => [event.payload.name, event.payload.reason]), [["Lumos", "spell-blocked"]], "only a spell the server blocks");
+    assert.deepStrictEqual(serverReplies, [], "the client fizzled it already");
+    serverHandlers.get("resourceStop")("hmp-arena");
+    assert.deepStrictEqual(casting.blocks(player), [], "a stopping resource takes its blocks with it");
+    assert.deepStrictEqual(JSON.parse(serverReplies.at(-1).payload).spells, []);
+    // A fresh second of cast reports for what follows.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     // ArcaneMP 1.16 reports the target: with castTargets on, one past maxDistance (80 m), or one the server can't find, is refused.
     player.position = { x: 0, y: 0, z: 0 };
     player.virtualWorld = 0;

@@ -6,9 +6,11 @@ interface CastingHolds {
     setAimEnabled?(enabled: boolean): void;
 }
 
-// The game's own failed cast (ArcaneMP 1.16 or newer).
+// The game's own failed cast (ArcaneMP 1.16 or newer), and its per-spell cast refusal (ArcaneMP 1.17 or newer).
 interface Fizzle {
     fizzle?(): boolean;
+    blockCasts?(spells?: string[] | null, options?: { fizzle?: boolean }): void;
+    unblockCasts?(): boolean;
 }
 
 interface CastingClientDependencies {
@@ -28,6 +30,7 @@ function parse(raw: unknown): Record<string, unknown> {
 // The server decides who may cast; this client only applies its word through the host's holds.
 function createCastingClient(dependencies: CastingClientDependencies) {
     let state: HmpSpellCastingState = { casting: false, aim: false };
+    let blocked: string[] = [];
     let stopped = false;
 
     function hold(name: "setCastingEnabled" | "setAimEnabled", locked: boolean): boolean {
@@ -50,6 +53,25 @@ function createCastingClient(dependencies: CastingClientDependencies) {
         return { ...state };
     }
 
+    // This resource holds one host block, so the server sends every spell its owners' blocks refuse.
+    function applyBlocks(raw: unknown): string[] {
+        if (stopped) return [...blocked];
+        const value = parse(raw);
+        const next = Array.isArray(value.spells)
+            ? [...new Set(value.spells.filter((spell): spell is string => typeof spell === "string" && spell.length > 0 && spell.length <= 300))]
+            : [];
+        const host = dependencies.spells;
+        if (host && typeof host.blockCasts === "function" && typeof host.unblockCasts === "function" && (next.length || blocked.length)) {
+            try {
+                if (next.length) host.blockCasts(next, { fizzle: value.fizzle === true });
+                else host.unblockCasts();
+            }
+            catch (error) { dependencies.log?.(`[hmp-spells] blockCasts failed: ${error instanceof Error ? error.message : String(error)}`); }
+        }
+        blocked = next;
+        return [...blocked];
+    }
+
     function fizzle(): boolean {
         if (stopped || typeof dependencies.spells?.fizzle !== "function") return false;
         try { return dependencies.spells.fizzle() === true; }
@@ -61,13 +83,19 @@ function createCastingClient(dependencies: CastingClientDependencies) {
         if (stopped) return;
         if (state.casting) hold("setCastingEnabled", false);
         if (state.aim) hold("setAimEnabled", false);
+        if (blocked.length && typeof dependencies.spells?.unblockCasts === "function") {
+            try { dependencies.spells.unblockCasts(); }
+            catch (_) { /* the host drops it with the resource */ }
+        }
         state = { casting: false, aim: false };
+        blocked = [];
         stopped = true;
     }
 
     return Object.freeze({
-        apply, fizzle, stop,
+        apply, applyBlocks, fizzle, stop,
         state: () => ({ ...state }),
+        blocked: () => [...blocked],
         supported: () => typeof dependencies.player?.setCastingEnabled === "function",
     });
 }
