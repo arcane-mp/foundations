@@ -370,6 +370,11 @@ declare global {
         house?: "Gryffindor" | "Hufflepuff" | "Ravenclaw" | "Slytherin" | "Unaffiliated";
         /** Other houses' common rooms this player may enter besides their own; assign [] to take it away. Throws once disconnected. */
         commonRooms?: Array<"Gryffindor" | "Hufflepuff" | "Ravenclaw" | "Slytherin">;
+        /**
+         * Common rooms whose entrance stays shut for this player, their own house's included; wins over `commonRooms`, and
+         * `World.setCommonRoomEntrance("open")` still opens it. Assign [] to lift it. ArcaneMP `1.18` or newer.
+         */
+        commonRoomsBarred?: Array<"Gryffindor" | "Hufflepuff" | "Ravenclaw" | "Slytherin">;
         /** The host's account ID, signed with that account's key; not client-reported. */
         accountId?: string;
         steamId?: string;

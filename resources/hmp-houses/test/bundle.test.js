@@ -49,10 +49,11 @@ Object.defineProperty(disconnectedPlayer, "house", {
 assert.doesNotThrow(() => handlers.get("hmp:character:unloaded")({ session: { player: disconnectedPlayer } }));
 
 // Unloading a character takes its common rooms back along with its house.
-const leaving = { id: 3, nickname: "Leaving", house: "Gryffindor", commonRooms: ["Slytherin"] };
+const leaving = { id: 3, nickname: "Leaving", house: "Gryffindor", commonRooms: ["Slytherin"], commonRoomsBarred: ["Gryffindor"] };
 handlers.get("hmp:character:unloaded")({ session: { player: leaving } });
 assert.strictEqual(leaving.house, "Unaffiliated");
 assert.deepStrictEqual(leaving.commonRooms, []);
+assert.deepStrictEqual(leaving.commonRoomsBarred, [], "and lifts its common-room bars");
 
 void (async () => {
     await handlers.get("resourceStart")("hmp-houses");

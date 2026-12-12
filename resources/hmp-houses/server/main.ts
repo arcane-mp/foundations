@@ -45,6 +45,7 @@ Events.on("hmp:character:unloaded", (payload: unknown) => {
     try {
         player.house = "Unaffiliated";
         if (Array.isArray(player.commonRooms)) player.commonRooms = [];
+        if (Array.isArray(player.commonRoomsBarred)) player.commonRoomsBarred = [];
     }
     catch (error) { logger.debug(`Skipped native house reset for #${player.id}: ${messageOf(error)}`); }
     houses.disconnect(player);

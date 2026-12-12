@@ -10,6 +10,8 @@ export interface HmpHousePlayer {
     house?: HmpNativeHouse;
     /** Absent on a host older than `player.commonRooms`. */
     commonRooms?: Array<Exclude<HmpNativeHouse, "Unaffiliated">>;
+    /** Absent on a host older than `player.commonRoomsBarred` (ArcaneMP `1.18`). */
+    commonRoomsBarred?: Array<Exclude<HmpNativeHouse, "Unaffiliated">>;
     sendChat?(message: string): void;
 }
 
@@ -107,8 +109,16 @@ export interface HmpHouseCommonRoomsApi<P = HmpHousePlayer> {
     grant(target: P | number, house: HmpHouseId): Promise<boolean>;
     revoke(target: P | number, house: HmpHouseId): Promise<boolean>;
     clear(target: P | number): Promise<number>;
-    /** Applies the grants, or every common room for `commonRoomGroups`; null on a host without `player.commonRooms`. */
+    /**
+     * Applies the grants, or every common room for `commonRoomGroups`, and the bars; returns the access, null on a host
+     * without `player.commonRooms`.
+     */
     sync(player: P): Promise<HmpHouseId[] | null>;
+    /** Common rooms whose entrance stays shut for the character, their own house's included, e.g. until they give the password. */
+    barred(target: P | number): Promise<HmpHouseId[]>;
+    /** Bars a common room's entrance for the character; it beats a grant and `commonRoomGroups`. Needs ArcaneMP `1.18`. */
+    bar(target: P | number, house: HmpHouseId): Promise<boolean>;
+    unbar(target: P | number, house: HmpHouseId): Promise<boolean>;
 }
 
 export interface HmpHousesStatus {

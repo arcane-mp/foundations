@@ -8,7 +8,7 @@ import type { HousesRepository, Player, PointDraft, PointFilter } from "../serve
 
 const { house, nativeHouse } = normalizeModule;
 const { mapStanding, mapPoint } = repositoryModule;
-const { createHousesService, leader, COMMON_ROOMS_KEY } = serviceModule;
+const { createHousesService, leader, COMMON_ROOMS_KEY, BARRED_ROOMS_KEY } = serviceModule;
 const { loadConfig } = configModule;
 
 function now(): Date { return new Date("2026-08-28T12:00:00Z"); }
@@ -104,7 +104,7 @@ async function run(): Promise<void> {
         pendingPoints: async (count) => [...transactions.values()].filter((entry) => entry.status === "pending").slice(0, count),
     };
 
-    const player = { id: 7, nickname: "Tester", house: "Unaffiliated" as const, commonRooms: [] as NonNullable<Player["commonRooms"]> } as Player;
+    const player = { id: 7, nickname: "Tester", house: "Unaffiliated" as const, commonRooms: [] as NonNullable<Player["commonRooms"]>, commonRoomsBarred: [] as NonNullable<Player["commonRoomsBarred"]> } as Player;
     const character = { id: 42, accountId: 1, slot: 1, name: "Tester", status: "active", createdAt: now(), updatedAt: now(), deletedAt: null };
     const groups = new Map<string, { scope: "character"; key: string; grade: number; metadata: Record<string, unknown> }>();
     const emitted: Array<{ name: string; payload: unknown }> = [];
@@ -199,6 +199,21 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(player.commonRooms, ["Hufflepuff"]);
     characterMetadata.delete(COMMON_ROOMS_KEY);
 
+    // A bar keeps an entrance shut for the character, their own house's included, and is kept on the character too.
+    assert.deepStrictEqual(await service.commonRooms.barred(player), []);
+    assert.strictEqual(await service.commonRooms.bar(player, "slytherin"), true);
+    assert.strictEqual(await service.commonRooms.bar(42, "gryffindor"), true);
+    assert.strictEqual(await service.commonRooms.bar(player, "slytherin"), false);
+    assert.deepStrictEqual(player.commonRoomsBarred, ["Gryffindor", "Slytherin"]);
+    assert.deepStrictEqual(characterMetadata.get(BARRED_ROOMS_KEY), ["gryffindor", "slytherin"]);
+    assert.strictEqual(await service.commonRooms.unbar(player, "gryffindor"), true);
+    assert.strictEqual(await service.commonRooms.unbar(player, "gryffindor"), false);
+    assert.deepStrictEqual(player.commonRoomsBarred, ["Slytherin"]);
+    await assert.rejects(() => service.commonRooms.bar(player, "durmstrang" as HmpHouseId), /must be one of/);
+    player.commonRoomsBarred = [];
+    await service.characterLoaded(player);
+    assert.deepStrictEqual(player.commonRoomsBarred, ["Slytherin"], "a character load re-applies the bars");
+
     const announced = () => emitted.filter((event) => event.name === "hmp:houses:points").length;
     const announcedBefore = announced();
     const pointsBefore = (await service.points.get("hufflepuff")).points;
@@ -215,6 +230,8 @@ async function run(): Promise<void> {
 
     await service.stop();
     assert.deepStrictEqual(player.commonRooms, [], "stopping takes the access back");
+    assert.deepStrictEqual(player.commonRoomsBarred, [], "stopping lifts the bars");
+    characterMetadata.delete(BARRED_ROOMS_KEY);
 
     let failMigrations = 1;
     const flaky = createHousesService({
@@ -267,6 +284,20 @@ async function run(): Promise<void> {
     assert.strictEqual(warnings.length, 1);
     assert.match(warnings[0], /needs a HogwartsMP host with player.commonRooms/);
     await older.stop();
+
+    // A host before ArcaneMP 1.18 has no player.commonRoomsBarred: a bar is kept but shuts nothing, and warns once.
+    warnings.length = 0;
+    const unbarrable = { id: 7, nickname: "Tester", house: "Unaffiliated" as const, commonRooms: [] as NonNullable<Player["commonRooms"]> } as Player;
+    const noBars = createHousesService({ repository, core: core as never, events: { emit: () => undefined }, logger, config: baseConfig, migrations: [] });
+    assert.deepStrictEqual(await noBars.commonRooms.sync(unbarrable), []);
+    assert.deepStrictEqual(warnings, [], "nothing barred, nothing to warn about");
+    assert.strictEqual(await noBars.commonRooms.bar(unbarrable, "ravenclaw"), true);
+    await noBars.characterLoaded(unbarrable);
+    assert.strictEqual(unbarrable.commonRoomsBarred, undefined);
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0], /needs a HogwartsMP host with player.commonRoomsBarred/);
+    await noBars.stop();
+    characterMetadata.delete(BARRED_ROOMS_KEY);
 
     // A fixed house hangs at start and "game" comes back at stop; "game" itself never touches the host.
     const hung: string[] = [];

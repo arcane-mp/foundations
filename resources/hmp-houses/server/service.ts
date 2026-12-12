@@ -5,6 +5,7 @@ import type { HousesDependencies, HousesService, Player, PointDraft, PointFilter
 
 const { HOUSES, house: normalizeHouse, nativeHouse, clean, positiveId, limit, signedAmount, metadata } = normalizeModule;
 const COMMON_ROOMS_KEY = "hmp-houses:commonRooms";
+const BARRED_ROOMS_KEY = "hmp-houses:commonRoomsBarred";
 const HOURGLASS_LIMIT = 1_000_000;
 
 function messageOf(error: unknown): string {
@@ -31,11 +32,13 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
     const startedAt = now();
     const syncedPlayers = new Set<number>();
     const commonRoomPlayers = new Map<number, Player>();
+    const barredPlayers = new Map<number, Player>();
     let state: "starting" | "ready" | "degraded" | "stopped" = "starting";
     let lastError = "";
     let pendingTransactions = 0;
     let startPromise: Promise<void> | null = null;
     let warnedCommonRooms = false;
+    let warnedBarred = false;
     let warnedBanners = false;
     let hungBanners: HmpHouseId | "none" | null = null;
     let bannerQueue = Promise.resolve();
@@ -299,7 +302,52 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         player.commonRooms = access.map((house) => nativeHouse(house));
         if (access.length) commonRoomPlayers.set(playerId(player), player);
         else commonRoomPlayers.delete(playerId(player));
+        await syncBarredRooms(player);
         return access;
+    }
+
+    async function listBarredRooms(target: Player | number): Promise<HmpHouseId[]> {
+        await start();
+        return grantedRooms(await core.metadata.getCharacter(characterId(target), BARRED_ROOMS_KEY));
+    }
+
+    // ArcaneMP 1.18 keeps a barred entrance shut for this player alone, their own house's included.
+    async function syncBarredRooms(player: Player): Promise<HmpHouseId[] | null> {
+        const barred = grantedRooms(await core.metadata.getCharacter(activeCharacter(player).id, BARRED_ROOMS_KEY));
+        if (!Array.isArray(player.commonRoomsBarred)) {
+            if (barred.length && !warnedBarred) {
+                warnedBarred = true;
+                logger.warn("[hmp-houses] barring a common room needs a HogwartsMP host with player.commonRoomsBarred; every entrance opens as the game decides");
+            }
+            return null;
+        }
+        player.commonRoomsBarred = barred.map((house) => nativeHouse(house));
+        if (barred.length) barredPlayers.set(playerId(player), player);
+        else barredPlayers.delete(playerId(player));
+        return barred;
+    }
+
+    async function writeBarredRooms(target: Player | number, rooms: HmpHouseId[]): Promise<void> {
+        const id = characterId(target);
+        await core.metadata.setCharacter(id, BARRED_ROOMS_KEY, rooms);
+        const player = typeof target === "number" ? onlinePlayer(id) : target;
+        if (player) await syncBarredRooms(player);
+    }
+
+    async function barCommonRoom(target: Player | number, rawHouse: HmpHouseId): Promise<boolean> {
+        const house = normalizeHouse(rawHouse);
+        const rooms = await listBarredRooms(target);
+        if (rooms.includes(house)) return false;
+        await writeBarredRooms(target, HOUSES.filter((entry) => entry === house || rooms.includes(entry)));
+        return true;
+    }
+
+    async function unbarCommonRoom(target: Player | number, rawHouse: HmpHouseId): Promise<boolean> {
+        const house = normalizeHouse(rawHouse);
+        const rooms = await listBarredRooms(target);
+        if (!rooms.includes(house)) return false;
+        await writeBarredRooms(target, rooms.filter((entry) => entry !== house));
+        return true;
     }
 
     async function writeCommonRooms(target: Player | number, rooms: HmpHouseId[]): Promise<void> {
@@ -352,6 +400,7 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
     function disconnect(player: Player): boolean {
         syncedPlayers.delete(Number(player.id));
         commonRoomPlayers.delete(Number(player.id));
+        barredPlayers.delete(Number(player.id));
         return true;
     }
 
@@ -363,6 +412,11 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
             catch (error) { logger.warn(`[hmp-houses] could not take common rooms back from #${player.id}: ${messageOf(error)}`); }
         }
         commonRoomPlayers.clear();
+        for (const player of barredPlayers.values()) {
+            try { player.commonRoomsBarred = []; }
+            catch (error) { logger.warn(`[hmp-houses] could not lift the common-room bars on #${player.id}: ${messageOf(error)}`); }
+        }
+        barredPlayers.clear();
         releaseBanners();
     }
 
@@ -398,10 +452,11 @@ function createHousesService(dependencies: HousesDependencies): HousesService {
         }),
         commonRooms: Object.freeze({
             list: listCommonRooms, grant: grantCommonRoom, revoke: revokeCommonRoom, clear: clearCommonRooms, sync: syncCommonRooms,
+            barred: listBarredRooms, bar: barCommonRoom, unbar: unbarCommonRoom,
         }),
         status: () => ({ state, lastError, syncedPlayers: syncedPlayers.size, pendingTransactions, uptimeMs: Math.max(0, now() - startedAt) }),
         start, characterLoaded, groupsChanged, disconnect, stop,
     });
 }
 
-export = { createHousesService, leader, COMMON_ROOMS_KEY };
+export = { createHousesService, leader, COMMON_ROOMS_KEY, BARRED_ROOMS_KEY };
