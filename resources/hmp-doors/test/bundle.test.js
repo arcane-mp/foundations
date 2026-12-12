@@ -120,8 +120,13 @@ void (async () => {
         unlockNearby: () => 0, setOpen: () => true, setPolicy() {}, setLocked: () => 1,
     };
     const gatePolicies = [];
+    let olderHost = false;
     global.Gates = {
-        setPolicy: (policy) => { gatePolicies.push(policy); return 0; },
+        setPolicy: (policy) => {
+            if (olderHost && [...(policy.unlockAll ?? []), ...(policy.openAll ?? [])].includes("arithmancyDoor")) throw new RangeError("unknown gate kind arithmancyDoor");
+            gatePolicies.push(policy);
+            return 0;
+        },
         list: () => [{ name: "BP_Smoke_Gate", cls: "BP_Portcullis_C", path: "", kind: "portcullis", dist: 400, bearing: 0, isOpen: false, isLocked: false }],
         setOpen: () => 1, setLocked: () => 1,
     };
@@ -139,6 +144,12 @@ void (async () => {
     assert.deepStrictEqual(clientEmits.map((event) => event.name), ["hmp-doors:ready"]);
     clientHandlers.get("hmp-doors:policy")({ unlockAll: true, unlockGateKinds: ["portcullis"], lockGates: ["BP_Vault_Gate"] });
     assert.deepStrictEqual(gatePolicies, [{ unlockAll: ["portcullis"], openAll: [], freezeSchedule: false, unlockGates: [], openGates: [], allExcept: [], lockGates: ["BP_Vault_Gate"] }]);
+    clientHandlers.get("hmp-doors:policy")({ unlockGateKinds: ["portcullis", "arithmancyDoor"], openGateKinds: ["arithmancyDoor"] });
+    assert.deepStrictEqual(gatePolicies.at(-1).unlockAll, ["portcullis", "arithmancyDoor"], "a 1.17 host takes the Arithmancy doors");
+    olderHost = true;
+    clientHandlers.get("hmp-doors:policy")({ unlockGateKinds: ["portcullis", "arithmancyDoor"], openGateKinds: ["arithmancyDoor"] });
+    assert.deepStrictEqual([gatePolicies.at(-1).unlockAll, gatePolicies.at(-1).openAll], [["portcullis"], []], "an older host gets the policy without them");
+    olderHost = false;
     clientHandlers.get("hmp-doors:diagnostic")(JSON.stringify({ action: "list" }));
     assert.ok(notices.includes("250cm BP_Smoke_Door [Door] Lv.2"));
     clientHandlers.get("hmp-doors:diagnostic")(JSON.stringify({ action: "gates" }));

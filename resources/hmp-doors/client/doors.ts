@@ -1,7 +1,7 @@
 import gatesModule = require("../shared/gates");
 import type { HmpDoorGateKind, HmpResolvedDoorPolicy } from "../types";
 
-const { isGateKind } = gatesModule;
+const { NEWER_GATE_KINDS, isGateKind } = gatesModule;
 
 /**
  * `path` and `x`/`y`/`z` arrive only from client builds carrying the door-position change; older ones
@@ -170,6 +170,18 @@ function gatePolicy(policy: HmpResolvedDoorPolicy): Parameters<NativeGates["setP
     };
 }
 
+function pushGatePolicy(gates: NativeGates, policy: HmpResolvedDoorPolicy): void {
+    const full = gatePolicy(policy);
+    try {
+        gates.setPolicy(full);
+    } catch (error) {
+        const known = (kinds: HmpDoorGateKind[] | undefined) => (kinds ?? []).filter((kind) => !NEWER_GATE_KINDS.includes(kind));
+        const older = { ...full, unlockAll: known(full.unlockAll), openAll: known(full.openAll) };
+        if (older.unlockAll.length === (full.unlockAll ?? []).length && older.openAll.length === (full.openAll ?? []).length) throw error;
+        gates.setPolicy(older);
+    }
+}
+
 function createDoorClient(dependencies: ClientDependencies) {
     const { doors, gates } = dependencies;
     let current = normalizePolicy({});
@@ -189,7 +201,7 @@ function createDoorClient(dependencies: ClientDependencies) {
         doors.setPolicy({ unlockAll: next.unlockAll, unlockDoors: next.unlockDoors, unlockAllExcept: next.unlockAllExcept, lockDoors: next.lockDoors });
         // Gates are not doors, so the call above never reaches one. Every push carries the whole gate policy,
         // which clears rules a new one dropped. A host without Gates leaves every gate to the game.
-        gates?.setPolicy(gatePolicy(next));
+        if (gates) pushGatePolicy(gates, next);
         current = next;
         ready = true;
         return current;

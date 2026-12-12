@@ -114,6 +114,8 @@ async function run(): Promise<void> {
     assert.throws(() => normalizeRule({ priority: 1, action: "allow", gates: [] }, 0), /gates must be/);
     assert.throws(() => normalizeRule({ priority: 1, action: "allow", gates: ["BP_Gate"], kind: "portcullis" }, 0), /kind applies only to a gates '\*' rule/);
     assert.throws(() => normalizeRule({ priority: 1, action: "allow", gates: "*", kind: ["portcullis", "drawbridge"] }, 0), /kind must be portcullis, runeGate/);
+    assert.deepStrictEqual(normalizeRule({ priority: 1, action: "allow", gates: "*", kind: "arithmancyDoor", open: true }, 0).kind, ["arithmancyDoor"]);
+    assert.deepStrictEqual(evaluateRules([normalizeRule({ priority: 1, action: "allow", gates: "*" }, 0)], []).unlockGateKinds, ["portcullis", "runeGate", "swingGate", "crawlGrate", "arithmancyDoor"]);
     assert.throws(() => normalizeRule({ priority: 1, action: "deny", gates: ["BP_Gate"], open: true }, 0), /open must be true, on an allow rule targeting gates/);
     assert.throws(() => normalizeRule({ priority: 1, action: "allow", doors: ["BP_Door"], open: true }, 0), /open must be true/);
     assert.throws(() => normalizeRule({ priority: 1, action: "lock", gates: ["BP_Gate"], lockLevel: 2 }, 0), /naming doors/);
@@ -143,7 +145,7 @@ async function run(): Promise<void> {
         normalizeRule({ priority: 5, action: "allow", gates: "*", open: true }, 0),
         normalizeRule({ priority: 5, action: "allow", gates: "*", kind: "crawlGrate" }, 1),
     ], []);
-    assert.deepStrictEqual(tiedGates.openGateKinds, ["portcullis", "runeGate", "swingGate"]);
+    assert.deepStrictEqual(tiedGates.openGateKinds, ["portcullis", "runeGate", "swingGate", "arithmancyDoor"]);
     assert.deepStrictEqual(tiedGates.unlockGateKinds, ["crawlGrate"]);
 
     assert.strictEqual(configFrom({}).gateSchedule, "local", "each client's clock keeps moving portcullises by default");

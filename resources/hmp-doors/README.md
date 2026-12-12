@@ -138,8 +138,9 @@ private; asked to share, `hmp-doors` logs a warning at startup.
 
 ## Gates
 
-A gate is not a door. Portcullises, the Astronomy rune gate, goblin camp gates and goblin crawl grates are
-each their own actor class, so a `doors` rule never matches one and a `gates` rule never matches a door.
+A gate is not a door. Portcullises, the Astronomy rune gate, goblin camp gates, goblin crawl grates and the
+Arithmancy doors are each their own actor class, so a `doors` rule never matches one and a `gates` rule
+never matches a door.
 Names and path names come from `/doors gates`. Gate rules rank and `match` like door rules; personal grants
 are doors only.
 
@@ -149,12 +150,13 @@ are doors only.
 | `runeGate` | the Astronomy rune-puzzle gate | no |
 | `swingGate` | goblin temporary camp gates | no |
 | `crawlGrate` | breakable grates over goblin crawl spaces | no |
+| `arithmancyDoor` | the Arithmancy puzzle doors (ArcaneMP `1.17` or newer) | no |
 
 - `allow` unlocks a gate and leaves it closed: an unlocked portcullis rises as a player walks up to it and
   lowers a second after the last one leaves. Only a portcullis has a lock, so on other kinds it does nothing.
 - `"open": true` on an `allow` opens the gate instead, keeping a portcullis raised. On a crawl grate that
-  breaks it, which nothing undoes; on the rune gate it skips the puzzle. At equal priority a plain allow
-  beats it.
+  breaks it, which nothing undoes; on the rune gate and an Arithmancy door it skips the puzzle. At equal
+  priority a plain allow beats it.
 - `deny` withholds an unlock or an open. `lock` closes and locks, beating both, and needs named gates; a kind
   without a lock is closed instead, until a player opens it their own way.
 - `"kind"`, one kind or an array, narrows a `"gates": "*"` rule. Without it `"*"` covers every kind, so scope
@@ -183,7 +185,9 @@ portcullis off its clock; the default, `"local"`, leaves the game's schedule run
 stays off its clock until it streams in again.
 
 Gate rules need HogwartsMP `1.10` or newer for the client `Gates` builtin; an older client ignores them and
-leaves every gate to the game. `heldGates`, `gateset` and `gatesheld` need it for the server `Gates` builtin. On an
+leaves every gate to the game. The `arithmancyDoor` kind needs ArcaneMP `1.17`: an older client takes the
+rest of the policy without it and leaves its Arithmancy doors to the game. `heldGates`, `gateset` and
+`gatesheld` need `1.10` for the server `Gates` builtin. On an
 older host `hmp-doors` logs a warning for `heldGates` at startup and the commands say they are unavailable.
 
 ## API

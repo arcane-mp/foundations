@@ -19,7 +19,7 @@ export interface HmpDoorMatch {
 }
 
 /** Every family of gate the host's `Gates` builtin drives; only a portcullis has a lock. */
-export type HmpDoorGateKind = "portcullis" | "runeGate" | "swingGate" | "crawlGrate";
+export type HmpDoorGateKind = "portcullis" | "runeGate" | "swingGate" | "crawlGrate" | "arithmancyDoor";
 
 export interface HmpDoorRule {
     priority: number;

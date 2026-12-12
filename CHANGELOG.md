@@ -7,6 +7,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Added
 
+- `hmp-doors` rules the Arithmancy doors as the gate kind `arithmancyDoor`, which ArcaneMP `1.17` added
+  to `Gates`: an `allow` with `"gates": "*"`, `"kind": "arithmancyDoor"` and `"open": true` opens them and
+  skips the puzzle, and `/doors gates` lists them. A kindless `"gates": "*"` rule now covers them too, as the README
+  already promised for every kind. An older client refuses the kind in `setPolicy`, so hmp-doors sends it
+  the rest of the policy without it, and that client leaves its Arithmancy doors to the game.
 - `hmp-interact` takes a `font` in `Interact.register`: a family a client resource registered with
   `Fonts.register`, passed to `Hud.showPrompt`/`showPromptOn` so a label in a script the prompt's own
   font lacks, such as Cyrillic, keeps the native prompt look. A host whose prompts take no font ignores it.
