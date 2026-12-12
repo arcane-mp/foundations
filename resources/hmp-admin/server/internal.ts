@@ -87,7 +87,7 @@ export interface BanInput {
     trust: string;
     actorAccountId: number | null;
     reason: string;
-    expiresAt: Date | null;
+    expiresInSeconds: number | null;
 }
 
 export interface AdminRepository {

@@ -1,6 +1,7 @@
 import assert = require("node:assert");
 import { test } from "node:test";
 import configModule = require("../server/config");
+import repositoryModule = require("../server/repository");
 import permissionsModule = require("../server/permissions");
 import serviceModule = require("../server/service");
 import uiModule = require("../server/ui");
@@ -83,6 +84,7 @@ function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMp
     const audit: HmpAdminAuditEntry[] = [];
     const warnings: HmpAdminWarning[] = [];
     const bans: HmpAdminBan[] = [];
+    const banInputs: Array<{ expiresInSeconds: number | null }> = [];
     const inventoryMutations: unknown[][] = [];
     const groupMutations: unknown[][] = [];
     const jobMutations: unknown[][] = [];
@@ -183,7 +185,7 @@ function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMp
         async audit(limit, targetAccountId) { return audit.filter((entry) => !targetAccountId || entry.targetAccountId === targetAccountId).slice(-limit).reverse(); },
         async addWarning(accountId, actorAccountId, reason) { const warning = { id: nextWarning++, accountId, actorAccountId, reason, createdAt: new Date() }; warnings.push(warning); return warning; },
         async warnings(accountId, limit) { return warnings.filter((entry) => entry.accountId === accountId).slice(-limit).reverse(); },
-        async addBan(input) { const ban = { id: nextBan++, accountId: input.accountId, provider: input.provider, subject: input.subject, trust: input.trust, actorAccountId: input.actorAccountId, reason: input.reason, expiresAt: input.expiresAt, createdAt: new Date(), revokedAt: null }; bans.push(ban); return ban; },
+        async addBan(input) { const ban = { id: nextBan++, accountId: input.accountId, provider: input.provider, subject: input.subject, trust: input.trust, actorAccountId: input.actorAccountId, reason: input.reason, expiresAt: input.expiresInSeconds === null ? null : new Date(Date.now() + input.expiresInSeconds * 1000), createdAt: new Date(), revokedAt: null }; bans.push(ban); banInputs.push(input); return ban; },
         async activeBan(session) { return bans.find((entry) => !entry.revokedAt && entry.accountId === session.account.id) || null; },
         async revokeBan(id) { const ban = bans.find((entry) => entry.id === id && !entry.revokedAt); if (!ban) return false; ban.revokedAt = new Date(); return true; },
         async bans(limit) { return bans.slice(-limit).reverse(); },
@@ -295,7 +297,7 @@ function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMp
         config, logger: { debug: () => true, info: () => true, warn: () => true, error: () => true }, migrations: [],
         listPlayers: () => players, getPlayer: (id) => players.find((entry) => entry.id === id) || null,
     });
-    return { service, permissions, config, connect, sessions, verifiedAdmin, assertedAdmin, verifiedTarget, assertedTarget, audit, warnings, bans, kicked, holds, emitted, visibility, groupRows, inventoryMutations, groupMutations, jobMutations, bankMutations, spellMutations, transmogMutations, environmentMutations, audioMutations };
+    return { service, permissions, config, connect, sessions, verifiedAdmin, assertedAdmin, verifiedTarget, assertedTarget, audit, warnings, bans, banInputs, kicked, holds, emitted, visibility, groupRows, inventoryMutations, groupMutations, jobMutations, bankMutations, spellMutations, transmogMutations, environmentMutations, audioMutations };
 }
 
 test("requires verified staff identity but supports session-only closed-test bootstrap", async () => {
@@ -954,11 +956,29 @@ test("grants and revokes canonical personal spells with actor context and audit"
     assert.deepStrictEqual(state.audit[0].metadata, { spell: "Spell_Incendio", name: "Incendio" });
 });
 
+test("counts a ban's end on the database clock it is compared with", async () => {
+    const calls: Array<{ sql: string; params: unknown[] }> = [];
+    const row = { id: 1, account_id: 30, provider: "test", subject: "s", trust: "verified", actor_account_id: 1, reason: "r", expires_at: null, created_at: "2026-01-01 00:00:00", revoked_at: null };
+    const repository = repositoryModule.createRepository({
+        migrate: async () => undefined,
+        insert: async (sql: string, params: unknown[]) => { calls.push({ sql, params }); return 1; },
+        single: async () => row,
+        query: async () => [],
+        update: async () => 1,
+    } as never);
+    await repository.addBan({ accountId: 30, provider: "test", subject: "s", trust: "verified", actorAccountId: 1, reason: "r", expiresInSeconds: 3600 });
+    await repository.addBan({ accountId: 30, provider: "test", subject: "s", trust: "verified", actorAccountId: 1, reason: "r", expiresInSeconds: null });
+    assert.match(calls[0].sql, /CURRENT_TIMESTAMP \+ INTERVAL \? SECOND/);
+    assert.deepStrictEqual(calls.map((call) => call.params.slice(-2)), [[3600, 3600], [null, null]]);
+    assert.ok(calls.every((call) => !call.params.some((value) => value instanceof Date)), "no JS Date is bound for the end");
+});
+
 test("refuses durable bans for asserted identities and enforces verified bans on session ready", async () => {
     const state = setup();
     await assert.rejects(state.service.moderation.ban(state.verifiedAdmin, state.assertedTarget, "untrusted identity"), /verified target identity/);
     const ban = await state.service.moderation.ban(state.verifiedAdmin, state.verifiedTarget, "verified identity", 24);
     assert.strictEqual(ban.trust, "verified");
+    assert.strictEqual(state.banInputs.at(-1)?.expiresInSeconds, 86400, "a timed ban hands the repository its length, not a clock time");
     assert.match(state.kicked.get(state.verifiedTarget.id) || "", /Banned/);
     state.kicked.delete(state.verifiedTarget.id);
     const session = { player: state.verifiedTarget, playerId: state.verifiedTarget.id, account: { id: 30 }, principal: { provider: "test", subject: "subject-3", trust: "verified" }, character: null } as never;

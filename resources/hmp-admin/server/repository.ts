@@ -84,8 +84,8 @@ function createRepository(database: Database): AdminRepository {
 
     async function addBan(input: BanInput): Promise<HmpAdminBan> {
         const id = await database.insert(
-            "INSERT INTO hmp_admin_bans (account_id, provider, subject, trust, actor_account_id, reason, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [input.accountId, input.provider, input.subject, input.trust, input.actorAccountId, input.reason, input.expiresAt],
+            "INSERT INTO hmp_admin_bans (account_id, provider, subject, trust, actor_account_id, reason, expires_at) VALUES (?, ?, ?, ?, ?, ?, IF(? IS NULL, NULL, CURRENT_TIMESTAMP + INTERVAL ? SECOND))",
+            [input.accountId, input.provider, input.subject, input.trust, input.actorAccountId, input.reason, input.expiresInSeconds, input.expiresInSeconds],
         );
         const row = await database.single<BanRow>("SELECT * FROM hmp_admin_bans WHERE id = ?", [id]);
         if (!row) throw new Error("admin ban was not created");

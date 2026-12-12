@@ -761,7 +761,7 @@ function createAdminService(options: {
                 const ban = await repository.addBan({
                     accountId: targetSession.account.id, provider: targetSession.principal.provider, subject: targetSession.principal.subject,
                     trust: targetSession.principal.trust, actorAccountId: session(actor).account.id, reason: reasonOf(reason, "Banned by an administrator"),
-                    expiresAt: duration > 0 ? new Date(Date.now() + duration * 3600000) : null,
+                    expiresInSeconds: duration > 0 ? Math.round(duration * 3600) : null,
                 });
                 player.kick?.(`Banned: ${ban.reason}`);
                 return ban;

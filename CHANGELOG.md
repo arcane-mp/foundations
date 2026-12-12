@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-admin` timed bans last as long as they were set for. The end was a JS `Date` sent as UTC text, which
+  MySQL reads in the session time zone, while the active-ban check compares it with `CURRENT_TIMESTAMP`; on
+  a database not running in UTC every timed ban was off by that offset, so on a UTC+3 host a ban of up to
+  three hours never took effect. The end is now counted in SQL from `CURRENT_TIMESTAMP`.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
