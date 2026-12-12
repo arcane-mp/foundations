@@ -250,7 +250,12 @@ const arena = { create(enemyId: string, at: NativeNpcSpawnOptions | number) {
         setOwner(playerId: number | null) { owned.push(playerId); return ownerAnswer; },
     });
 } };
-const fighters = new Map([[1, { id: 1, position: { x: 1000, y: 0, z: 0 }, virtualWorld: 0 }], [2, { id: 2, position: { x: 20_000, y: 0, z: 0 }, virtualWorld: 0 }], [3, { id: 3, position: { x: 0, y: 0, z: 0 }, virtualWorld: 7 }]]);
+const overland = () => ({ areaId: "Overland" });
+const fighters = new Map([
+    [1, { id: 1, position: { x: 1000, y: 0, z: 0 }, virtualWorld: 0, location: overland }],
+    [2, { id: 2, position: { x: 20_000, y: 0, z: 0 }, virtualWorld: 0, location: overland }],
+    [3, { id: 3, position: { x: 0, y: 0, z: 0 }, virtualWorld: 7, location: overland }],
+]);
 let clock = 1_000;
 const claims: Array<{ name: string; payload: Record<string, unknown> & { npc: { id: number; resource: string } } }> = [];
 const combat = createNpcsService({
@@ -320,11 +325,13 @@ assert.strictEqual(relayed, 19, "20 a second per caster, the one above included"
 clock += 1000;
 assert.strictEqual(combat.spellHit(1, troll.id, "Confringo", 1), true, "a new second");
 // Maps: a dungeon's coordinates overlap Overland's, so a known map on either side must match the other's.
+let loaded: string | null = null;
 const travellers = new Map<number, { id: number; position: { x: number; y: number; z: number }; virtualWorld: number; location(): { areaId: string } | null }>([
     [11, { id: 11, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "Overland" }) }],
     [12, { id: 12, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "Azkaban_Dungeon" }) }],
     [13, { id: 13, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => null }],
     [14, { id: 14, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "" }) }],
+    [15, { id: 15, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => (loaded === null ? null : { areaId: loaded }) }],
 ]);
 const mapped = createNpcsService({
     config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
@@ -342,8 +349,18 @@ assert.strictEqual(mapped.verifyClaim(sentry.id, 11), null);
 assert.strictEqual(mapped.setVirtualWorld(sentry.id, "arena", 0), true);
 assert.strictEqual(mapped.verifyClaim(sentry.id, 12)?.id, sentry.id, "left out, the map stays");
 const stray = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 } });
-assert.strictEqual(mapped.verifyClaim(stray.id, 11), null, "no owner and no map: unknown, against a known one");
-assert.strictEqual(mapped.verifyClaim(stray.id, 13)?.id, stray.id, "both unknown: world and distance decide");
+assert.strictEqual(mapped.verifyClaim(stray.id, 11)?.id, stray.id, "an NPC spawned without an owner is in Overland");
+assert.strictEqual(mapped.verifyClaim(stray.id, 12), null, "not in a dungeon at the same coordinates");
+assert.strictEqual(mapped.verifyClaim(stray.id, 13), null, "a player whose map is unknown, against Overland");
+// An owner loading a world at spawn: the NPC's map stays unknown until the owner's is known, then it is kept.
+const late = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 15 });
+assert.strictEqual(mapped.verifyClaim(late.id, 13)?.id, late.id, "both unknown: world and distance decide");
+assert.strictEqual(mapped.verifyClaim(late.id, 12), null);
+loaded = "Azkaban_Dungeon";
+assert.strictEqual(mapped.verifyClaim(late.id, 12)?.id, late.id, "the owner's map, read on the next claim");
+loaded = "Overland";
+assert.strictEqual(mapped.verifyClaim(late.id, 11), null, "kept once known, wherever the owner goes next");
+assert.strictEqual(mapped.verifyClaim(late.id, 12)?.id, late.id);
 // Any argument the host leaves null or undefined drops the claim without throwing.
 for (const args of [[null, troll.id, "Confringo", 1], [1, undefined, "Confringo", 1], [1, troll.id, null, 1], [1, troll.id, "Confringo", undefined]] as const) {
     assert.strictEqual(combat.spellHit(...(args as unknown as [number, number, unknown, unknown])), false);

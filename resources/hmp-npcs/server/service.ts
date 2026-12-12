@@ -17,10 +17,11 @@ import type { NativeNpc, NativeNpcSpawnOptions, NativeNpcs, NpcsServiceOptions }
 
 /**
  * `world` is the last world setVirtualWorld gave it, for a handle that reports none. `area` is the map it is in, as
- * `location().areaId` names it: its spawn owner's at spawn, then the one setVirtualWorld gives it; the host reports
- * none, so it is unknown for an NPC spawned without an owner and never given a map.
+ * `location().areaId` names it: Overland for an NPC spawned without an owner, its spawn owner's for one spawned with
+ * one, then the one setVirtualWorld gives it. The host reports none. `areaOwner` is a spawn owner whose map was
+ * unknown at spawn (a world load), read again on the next claim until it is known.
  */
-interface ManagedNpc { resource: string; npc: NativeNpc; world?: number; area?: string }
+interface ManagedNpc { resource: string; npc: NativeNpc; world?: number; area?: string; areaOwner?: number }
 
 interface NpcsService extends HmpNpcs {
     died(id: number): boolean;
@@ -210,7 +211,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         if (map === undefined) npc.setVirtualWorld(virtualWorld);
         else npc.setVirtualWorld(virtualWorld, map);
         entry.world = virtualWorld;
-        if (map !== undefined) entry.area = areaOf(map);
+        if (map !== undefined) { entry.area = areaOf(map); entry.areaOwner = undefined; }
         return true;
     }
 
@@ -250,6 +251,11 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         return entry.npc.setOwner(playerId || null) === true;
     }
 
+    /** A connected player's map, as `location().areaId` names it; undefined while it is unknown. */
+    function mapOf(playerId: number): string | undefined {
+        try { return areaOf(options.player?.(playerId)?.location?.()?.areaId); } catch { return undefined; }
+    }
+
     /** The managed NPC a claim names, when it stands in the claiming player's world within reach of them. */
     function claimed(npcId: unknown, playerId: unknown): ManagedNpc | null {
         if (state === "stopped" || npcId === null || npcId === undefined || npcId === "") return null;
@@ -264,6 +270,11 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         // The host's readback, else the world this service last gave it; either side unknown is the shared world 0.
         const world = typeof npc.virtualWorld === "number" ? npc.virtualWorld : entry.world ?? 0;
         if (Number(player.virtualWorld ?? 0) !== Number(world)) return null;
+        // A spawn owner who was loading a world at spawn names the NPC's map once theirs is known.
+        if (entry.area === undefined && entry.areaOwner !== undefined) {
+            entry.area = mapOf(entry.areaOwner);
+            if (entry.area !== undefined) entry.areaOwner = undefined;
+        }
         // Coordinates of different maps overlap: a known map on one side must match the other's, which must be known too.
         let playerArea: string | undefined;
         try { playerArea = areaOf(player.location?.()?.areaId); } catch { playerArea = undefined; }
@@ -421,9 +432,12 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
                 throw error;
             }
             const entry: ManagedNpc = { resource, npc };
-            // NPC.create starts an owned NPC in its owner's world and map.
+            // NPC.create starts an owned NPC in its owner's world and map, and one without an owner in Overland.
             if (ownerId) {
-                try { entry.area = areaOf(options.player?.(ownerId)?.location?.()?.areaId); } catch { /* unknown */ }
+                entry.area = mapOf(ownerId);
+                if (entry.area === undefined) entry.areaOwner = ownerId;
+            } else {
+                entry.area = "Overland";
             }
             managed.set(npc.id, entry);
             return snapshot(entry);

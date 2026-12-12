@@ -189,7 +189,9 @@ export interface HmpNpcs {
     setOwner(id: number, resource: string, player: { id: number } | number | null): boolean;
     /**
      * The managed NPC a client's combat claim names (a `killerNpcId`, a `playerDamaged` or `npcSpellHit` NPC), when it
-     * stands in the player's virtual world within 150 m of them; null otherwise. It says the claim is possible, not true.
+     * is alive and stands in the connected player's virtual world and map within 150 m of them; null otherwise. An NPC
+     * spawned without an `ownerId` is in Overland until `setVirtualWorld` gives it a map. It says the claim is
+     * possible, not true.
      */
     verifyClaim(npcId: number, playerId: number): HmpNpcSnapshot | null;
     /**
