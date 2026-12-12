@@ -1224,8 +1224,16 @@ declare global {
         description?: string;
         icon?: string;
         incantation?: string;
-        stats?: Partial<Record<"damage" | "objectDamage" | "cooldown" | "range" | "projectileSpeed" | "projectileGravity" | "duration" | "playerDuration" | "chargeTime" | "impulse", number>>;
+        /** `outOfCombatCooldownRate` is ArcaneMP `1.18` or newer. */
+        stats?: Partial<Record<"damage" | "objectDamage" | "cooldown" | "range" | "projectileSpeed" | "projectileGravity" | "duration" | "playerDuration" | "chargeTime" | "impulse" | "outOfCombatCooldownRate", number>>;
+        /** A player spell's name; from ArcaneMP `1.18` also `"none"` (not `cast`) or an effect's, or for `cast` an Able ability's, asset path. */
         parts?: Partial<Record<"projectile" | "onHit" | "cast" | "muzzle", string>>;
+        /** ArcaneMP `1.18` or newer: false lets a Crucio, Imperius or Avada Kedavra base cast with nothing locked on. */
+        needsTarget?: boolean;
+        /** ArcaneMP `1.18` or newer: the spell-bar colour and spell-menu tab, nothing it does. */
+        category?: "control" | "force" | "damage" | "utility" | "darkArts";
+        /** ArcaneMP `1.16` or newer: a mod pak's own SpellToolRecord to run, as a plugin-rooted Package.Object path. */
+        record?: string;
     }
     /** A cast's target, client-reported like aimYaw: the entity's kind and network id, or a point no entity owns. */
     interface HogwartsMpSpellCastTarget {
@@ -1247,13 +1255,19 @@ declare global {
         readonly lock: string;
         readonly icon: string | null;
         readonly incantation: string | null;
+        /** null for the base's rule; absent before ArcaneMP `1.18`. */
+        readonly needsTarget?: boolean | null;
+        /** null for the base's; absent before ArcaneMP `1.18`. */
+        readonly category?: HogwartsMpSpellDefinitionInput["category"] | null;
+        /** null for the base's record; absent before ArcaneMP `1.16`. */
+        readonly record?: string | null;
     }
     const Spells: {
         setPolicy(lockIds: string[], bonusLoadouts?: number): void;
         loadout(loadoutIndex?: number): { index: number; current: number; slots: Array<string | null> } | null;
         setLoadoutSlot(slot: number, spellName: string | null, loadoutIndex?: number, emitAssignmentEvent?: boolean): boolean;
         cast(slot: number): { accepted: boolean; slot: number; spellName: string | null; reason: string | null };
-        /** Server: adds or replaces a spell running a player spell's class, on every client now and later. Throws on a bad definition or past 32. */
+        /** Server: adds or replaces a spell running a player spell's class, on every client now and later. Throws on a bad definition or a full table: 32, 128 from ArcaneMP `1.17`. */
         define(definition: HogwartsMpSpellDefinitionInput): HogwartsMpSpellDefinitionInfo;
         /** Server: removes a defined spell for later joiners; connected clients keep it until they reconnect. */
         remove(id: string): boolean;

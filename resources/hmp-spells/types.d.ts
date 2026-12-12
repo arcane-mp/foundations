@@ -97,9 +97,15 @@ export interface HmpDefinedSpellStats {
     playerDuration?: number;
     chargeTime?: number;
     impulse?: number;
+    /** How fast its cooldown drains out of a fight (the game's NonCombatCooldownMultiplier); 1 drains as in one. ArcaneMP 1.18 or newer. */
+    outOfCombatCooldownRate?: number;
 }
 
-/** Parts taken from other player spells, each named as in its DA_<spell>SpellRecord; a missing key keeps the base's. */
+/**
+ * Parts taken from other player spells, each named as in its DA_<spell>SpellRecord; a missing key keeps the base's.
+ * From ArcaneMP 1.18, `"none"` (projectile, onHit, muzzle) leaves that part out, and an asset path ("/Game/Dir/Asset",
+ * at most 160 characters) plays an effect in its place, or for `cast` an Able ability.
+ */
 export interface HmpDefinedSpellParts {
     projectile?: string;
     onHit?: string;
@@ -125,7 +131,15 @@ export interface HmpDefinedSpell {
     incantation?: string;
     stats?: HmpDefinedSpellStats;
     parts?: HmpDefinedSpellParts;
+    /** false lets a spell built on Crucio, Imperius or Avada Kedavra cast with nothing locked on. ArcaneMP 1.18 or newer. */
+    needsTarget?: boolean;
+    /** Its spell-bar colour and spell-menu tab instead of its base's; nothing it does. ArcaneMP 1.18 or newer. */
+    category?: HmpDefinedSpellCategory;
+    /** A mod pak's own SpellToolRecord to run in place of the base's, as a plugin-rooted Package.Object path. ArcaneMP 1.16 or newer. */
+    record?: string;
 }
+
+export type HmpDefinedSpellCategory = "control" | "force" | "damage" | "utility" | "darkArts";
 
 /** A defined spell as the host holds it; `resource` is null for one defined outside hmp-spells. */
 export interface HmpDefinedSpellInfo {
@@ -139,6 +153,12 @@ export interface HmpDefinedSpellInfo {
     incantation: string | null;
     stats: HmpDefinedSpellStats;
     parts: HmpDefinedSpellParts;
+    /** null for the base's rule, and on a host older than ArcaneMP 1.18. */
+    needsTarget: boolean | null;
+    /** null for the base's, and on a host older than ArcaneMP 1.18. */
+    category: HmpDefinedSpellCategory | null;
+    /** null for the base's record, and on a host older than ArcaneMP 1.16. */
+    record: string | null;
 }
 
 export interface HmpSpellResolution<P = HmpSpellPlayer> {

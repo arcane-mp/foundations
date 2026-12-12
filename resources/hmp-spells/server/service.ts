@@ -290,7 +290,11 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
 
     function definitionInfo(definition: HogwartsMpSpellDefinitionInfo): HmpDefinedSpellInfo {
         const { id, base, lock, name, description, icon, incantation, stats, parts } = definition;
-        return { id, resource: definitionOwners.get(id.toLowerCase())?.resource ?? null, base, lock, name, description, icon, incantation, stats: { ...stats }, parts: { ...parts } };
+        return {
+            id, resource: definitionOwners.get(id.toLowerCase())?.resource ?? null, base, lock, name, description, icon, incantation, stats: { ...stats }, parts: { ...parts },
+            // Absent on a host older than the field.
+            needsTarget: definition.needsTarget ?? null, category: definition.category ?? null, record: definition.record ?? null,
+        };
     }
 
     function dropDefinition(entry: { id: string; lock: string }): void {

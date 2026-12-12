@@ -160,6 +160,28 @@ spells as in their `DA_<spell>SpellRecord`, and it checks the `stats` keys, `nam
 as `"<resource>/<path>.png"`, listed in that resource's `files`. Spells another resource defines
 straight through the host join the catalog too, so the policy owns their locks as well.
 
+Newer hosts take more. `record` (ArcaneMP `1.16` or newer) runs a mod pak's own SpellToolRecord, a
+plugin-rooted `Package.Object` path, in place of the base's; a client without the pak casts the base.
+On ArcaneMP `1.18` or newer:
+
+- `category` (`control`, `force`, `damage`, `utility` or `darkArts`) sets the spell-bar colour and the
+  spell-menu tab, nothing the spell does.
+- `needsTarget: false` lets a spell built on Crucio, Imperius or Avada Kedavra cast with nothing locked on.
+- `stats.outOfCombatCooldownRate` (0-100) is how fast its cooldown drains out of a fight; `1` drains it
+  as in one.
+- `parts` may name `"none"` instead of a spell (an unseen bolt for `projectile`, a hit with no effect or
+  reaction for `onHit`, no wand-tip effects for `muzzle`), or an asset path (`"/Game/Dir/Asset"`, at most
+  160 characters): an effect drawn in place of that part, or for `cast` an Able ability, which must fire
+  the wand.
+
+```json
+{ "id": "Shadowbolt", "base": "Stupefy", "category": "darkArts", "parts": { "projectile": "none" }, "stats": { "outOfCombatCooldownRate": 1 } }
+```
+
+The host refuses what it doesn't know, so an older host refuses a definition using a newer stat and
+the others stand. Not every game spell is a player spell to the host: a definition on `FiendFyre` is
+refused. The host holds up to 128 defined spells, 32 before ArcaneMP `1.17`, whoever defined them.
+
 Gameplay resources can define their own, owner-scoped like rules and providers:
 
 ```ts

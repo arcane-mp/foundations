@@ -46,7 +46,7 @@ function fakeHost() {
         removed,
         define(input: HogwartsMpSpellDefinitionInput): HogwartsMpSpellDefinitionInfo {
             if (!["Confringo", "Depulso", "Glacius"].includes(input.base)) throw new TypeError(`Spells.define: base '${input.base}' is not a player spell`);
-            const stored = { id: input.id, base: input.base, lock: `Spell_${input.id}`, name: input.name || input.id, description: input.description || "", icon: input.icon || null, incantation: input.incantation || null, stats: { ...input.stats }, parts: { ...input.parts } };
+            const stored = { id: input.id, base: input.base, lock: `Spell_${input.id}`, name: input.name || input.id, description: input.description || "", icon: input.icon || null, incantation: input.incantation || null, stats: { ...input.stats }, parts: { ...input.parts }, needsTarget: input.needsTarget ?? null, category: input.category ?? null, record: input.record ?? null };
             const index = find(input.id);
             if (index >= 0) table[index] = stored;
             else table.push(stored);
@@ -416,6 +416,12 @@ async function run(): Promise<void> {
     assert.throws(() => normalizeDefinition({ id: "Fs", base: "Confringo" }, "definition", "test"), /3-32 characters/);
     assert.throws(() => normalizeDefinition({ id: "Bombarda", base: "Confringo" }, "definition", "test"), /already names a spell/, "a game name would resolve to Spell_Expulso");
     assert.throws(() => normalizeDefinition({ id: "Firestorm", base: "Confringo", stats: { damage: "40" } }, "definition", "test"), /finite numbers/);
+    // The newer fields pass through as given; the host checks the rest.
+    const shadow = { id: "Shadowbolt", base: "Confringo", category: "darkArts" as const, needsTarget: false, record: "/MyMod/Spells/DA_Shadow.DA_Shadow", stats: { outOfCombatCooldownRate: 1 }, parts: { projectile: "none", onHit: "/Game/VFX/NS_Shadow" } };
+    assert.deepStrictEqual(normalizeDefinition(shadow, "definition", "test"), { ...shadow, resource: "test" });
+    assert.throws(() => normalizeDefinition({ ...shadow, category: "dark" }, "definition", "test"), /category must be one of/);
+    assert.throws(() => normalizeDefinition({ ...shadow, needsTarget: "no" }, "definition", "test"), /needsTarget must be true or false/);
+    assert.throws(() => normalizeDefinition({ ...shadow, record: 5 }, "definition", "test"), /record must be a string/);
     const host = fakeHost();
     host.define({ id: "Mend", base: "Depulso" }); // another resource's, straight through the host
     const definedRules: HmpSpellRule[] = [];
@@ -456,11 +462,15 @@ async function run(): Promise<void> {
     assert.strictEqual(defined.catalog.resolve("Firestorm"), null);
     assert.ok((await definedPolicy()).lockSpells.includes("Spell_Firestorm"), "connected clients keep a removed spell, so it stays re-locked");
     defined.definitions.register({ id: "Frostfire", resource: "hmp-quests", base: "Confringo", parts: { onHit: "Glacius" } });
-    assert.strictEqual(defined.definitions.clear("hmp-quests"), 1);
+    assert.deepStrictEqual([defined.definitions.get("Frostfire")?.category, defined.definitions.get("Frostfire")?.record], [null, null], "unset newer fields read as the base's");
+    defined.definitions.register({ ...shadow, resource: "hmp-quests" });
+    const stored = defined.definitions.get("shadowbolt");
+    assert.deepStrictEqual([stored?.category, stored?.needsTarget, stored?.record, stored?.stats.outOfCombatCooldownRate, stored?.parts.projectile], ["darkArts", false, shadow.record, 1, "none"], "the newer fields reach the host");
+    assert.strictEqual(defined.definitions.clear("hmp-quests"), 2);
     defined.definitions.register({ id: "Icebolt", resource: "hmp-spells", base: "Glacius" });
     assert.strictEqual(defined.status().definitions, 1);
     defined.stop();
-    assert.deepStrictEqual(host.removed, ["Firestorm", "Frostfire", "Icebolt"], "stopping removes what hmp-spells defined, never another resource's");
+    assert.deepStrictEqual(host.removed, ["Firestorm", "Frostfire", "Shadowbolt", "Icebolt"], "stopping removes what hmp-spells defined, never another resource's");
     assert.ok(host.get("Mend"));
     // A host without Spells.define keeps the game's own spells and refuses a definition.
     const older = createSpellService({
@@ -473,6 +483,17 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(older.definitions.list(), []);
     assert.strictEqual(older.catalog.resolve("Firestorm"), null);
     older.stop();
+    // A 1.10-1.15 host's stored definition has no needsTarget, category or record.
+    const legacyHost = fakeHost();
+    const legacy = createSpellService({
+        core: core as never,
+        config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
+        definitions: { ...legacyHost, get: (id: string) => { const entry = legacyHost.get(id); if (!entry) return null; const { needsTarget, category, record, ...rest } = entry; return rest; } },
+        players: () => [player],
+    });
+    legacy.definitions.register({ id: "Firestorm", resource: "x", base: "Confringo" });
+    assert.deepStrictEqual([legacy.definitions.get("Firestorm")?.needsTarget, legacy.definitions.get("Firestorm")?.category, legacy.definitions.get("Firestorm")?.record], [null, null, null]);
+    legacy.stop();
 
     // A lesson gates a grant: only the pending offer's own completed result grants its spell, and
     // only to the character it was offered to.
