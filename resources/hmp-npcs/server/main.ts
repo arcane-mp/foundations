@@ -20,7 +20,13 @@ function hostAtLeast(version: unknown, major: number, minor: number): boolean {
 // NPC.create takes a mod's enemy class from ArcaneMP 1.16. The contract has no member to test for that, so the
 // host's own release decides; an unknown or older release keeps the verified catalog only.
 const moddedEnemies = typeof ExecutionEnvironment !== "undefined" && hostAtLeast(ExecutionEnvironment.modVersion, 1, 16);
-const service = createNpcsService({ config, native: NPC, moddedEnemies, emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); } });
+const service = createNpcsService({
+    config,
+    native: NPC,
+    moddedEnemies,
+    emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); },
+    player: (id) => PlayerManager.getById(id),
+});
 
 Exports.register("catalog", service.catalog);
 Exports.register("spawn", service.spawn);
@@ -31,11 +37,17 @@ Exports.register("list", service.list);
 Exports.register("status", service.status);
 Exports.register("movement", service.movement);
 Exports.register("setVirtualWorld", service.setVirtualWorld);
+Exports.register("setOwner", service.setOwner);
+Exports.register("verifyClaim", service.verifyClaim);
 
 Events.on("npcDied", (id: number) => service.died(id));
 // A host without NPC paths never raises these.
 Events.on("npcWaypoint", (npc: { id: number }, index: number, lap: number) => service.waypoint(Number(npc?.id), index, lap));
 Events.on("npcMoveEnded", (npc: { id: number }, reason: HmpNpcMoveEndReason) => service.moveEnded(Number(npc?.id), reason));
+// ArcaneMP 1.18 or newer: client-reported combat, relayed only for a managed NPC the claim can be true of.
+Events.on("npcSpellHit", (casterId: number, npcId: number, spell: string, damage: number) => service.spellHit(Number(casterId), npcId, spell, damage));
+Events.on("playerDamaged", (player: { id: number }, amount: number, npcId: number) => service.playerDamaged(Number(player?.id), amount, npcId));
+Events.on("playerDied", (player: { id: number }, killerNpcId?: number | null) => service.playerDied(Number(player?.id), killerNpcId));
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === RESOURCE) service.stop();
     else service.clear(name);

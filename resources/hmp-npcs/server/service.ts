@@ -23,6 +23,12 @@ interface NpcsService extends HmpNpcs {
     waypoint(id: number, index: number, lap: number): boolean;
     /** The host's npcMoveEnded, forwarded as hmp:npcs:moveEnded when this service manages the NPC. */
     moveEnded(id: number, reason: HmpNpcMoveEndReason): boolean;
+    /** The host's npcSpellHit, relayed as hmp:npcs:spellHit when the claim passes verifyClaim and the rate limit. */
+    spellHit(casterId: number, npcId: number, spell: unknown, damage: unknown): boolean;
+    /** The host's playerDamaged, relayed as hmp:npcs:playerDamaged when the claim passes verifyClaim and the rate limit. */
+    playerDamaged(playerId: number, amount: unknown, npcId: number): boolean;
+    /** The host's playerDied with a `killerNpcId`, relayed as hmp:npcs:playerKilled when the claim passes verifyClaim and the rate limit. */
+    playerDied(playerId: number, killerNpcId: unknown): boolean;
     stop(): void;
 }
 
@@ -30,6 +36,11 @@ const GAITS = ["walk", "jog", "sprint"] as const;
 const LOOPS = ["once", "loop", "pingpong"] as const;
 const IDLES = ["native", "stand", "wander"] as const;
 const MAXIMUM_WAYPOINTS = 64;
+/** How far from the player a claimed NPC may stand: a ranged attacker's or a long cast's reach, with room for a knock-back. */
+const CLAIM_RANGE_CM = 15_000;
+/** Claims a player may make of each kind per window; the host sums one NPC's hits within a frame. */
+const CLAIM_RATES = { spellHit: [20, 1000], playerDamaged: [20, 1000], playerKilled: [3, 10_000] } as const;
+const MAXIMUM_CLAIM_AMOUNT = 100_000_000;
 
 function resourceName(value: unknown): string {
     if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value)) {
@@ -140,7 +151,9 @@ function snapshot(entry: ManagedNpc): HmpNpcSnapshot {
 
 export function createNpcsService(options: NpcsServiceOptions): NpcsService {
     const { config, native, emit } = options;
+    const now = options.now || Date.now;
     const managed = new Map<number, ManagedNpc>();
+    const claimWindows = new Map<string, { start: number; count: number }>();
     let state: "ready" | "stopped" = "ready";
 
     function ensureReady(): void {
@@ -210,6 +223,63 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         const entry = managed.get(Number(id));
         if (state === "stopped" || !entry) return false;
         emit?.(eventName, { npc: snapshot(entry), ...detail });
+        return true;
+    }
+
+    function setOwner(id: number, resource: string, player: { id: number } | number | null): boolean {
+        ensureReady();
+        const owner = resourceName(resource);
+        const key = integer(id, "NPC id", 0);
+        const playerId = player === null ? 0 : integer(typeof player === "object" ? player.id : player, "NPC owner id", 0);
+        const entry = managed.get(key);
+        // npc.setOwner arrived in ArcaneMP 1.18; an older host keeps its own choice of owner.
+        if (!entry || entry.resource !== owner || typeof entry.npc.setOwner !== "function") return false;
+        return entry.npc.setOwner(playerId || null) === true;
+    }
+
+    /** The managed NPC a claim names, when it stands in the claiming player's world within reach of them. */
+    function claimed(npcId: unknown, playerId: unknown): ManagedNpc | null {
+        if (state === "stopped" || npcId === null || npcId === undefined || npcId === "") return null;
+        const key = Number(npcId);
+        const who = Number(playerId);
+        if (!Number.isSafeInteger(key) || key < 0 || !Number.isSafeInteger(who) || who < 0) return null;
+        const entry = managed.get(key);
+        const player = entry ? options.player?.(who) : null;
+        if (!entry || !player) return null;
+        const npc = entry.npc;
+        if (typeof npc.virtualWorld === "number" && Number(player.virtualWorld || 0) !== npc.virtualWorld) return null;
+        const from = npc.position;
+        const to = player.position;
+        if (!from || !to) return null;
+        const distance = (from.x - to.x) ** 2 + (from.y - to.y) ** 2 + (from.z - to.z) ** 2;
+        return Number.isFinite(distance) && distance <= CLAIM_RANGE_CM ** 2 ? entry : null;
+    }
+
+    function withinRate(kind: keyof typeof CLAIM_RATES, playerId: number): boolean {
+        const [limit, windowMs] = CLAIM_RATES[kind];
+        const key = `${kind}:${playerId}`;
+        const at = now();
+        let window = claimWindows.get(key);
+        if (!window || at - window.start >= windowMs) {
+            if (!window && claimWindows.size >= 4096) claimWindows.clear();
+            window = { start: at, count: 0 };
+            claimWindows.set(key, window);
+        }
+        window.count += 1;
+        return window.count <= limit;
+    }
+
+    function amount(value: unknown, minimum: number): number | null {
+        const parsed = typeof value === "number" ? value : Number.NaN;
+        return Number.isFinite(parsed) && parsed >= minimum && parsed <= MAXIMUM_CLAIM_AMOUNT ? parsed : null;
+    }
+
+    /** Relays a client's combat claim about a managed NPC once it is possible and within the claimant's rate. */
+    function relay(kind: keyof typeof CLAIM_RATES, playerId: number, npcId: unknown, detail: Record<string, unknown>): boolean {
+        if (state === "stopped" || !Number.isSafeInteger(playerId) || !withinRate(kind, playerId)) return false;
+        const entry = claimed(npcId, playerId);
+        if (!entry) return false;
+        emit?.(`hmp:npcs:${kind}`, { npc: snapshot(entry), ...detail });
         return true;
     }
 
@@ -310,6 +380,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
             if (!(["hostile", "friendly"] as const).includes(disposition)) throw new TypeError("NPC disposition is invalid");
             const ownerId = input.ownerId === undefined ? undefined : integer(input.ownerId, "NPC ownerId", 0);
             const maxHealth = input.maxHealth === undefined ? undefined : finite(input.maxHealth, "NPC maxHealth", 1, 100_000_000);
+            const health = input.health === undefined ? undefined : finite(input.health, "NPC health", 1, 100_000_000);
             const scale = input.scale === undefined ? undefined : finite(input.scale, "NPC scale", 0.05, 100);
             const at: NativeNpcSpawnOptions = { x, y, z, disposition };
             if (yaw !== undefined) at.yaw = yaw;
@@ -321,7 +392,9 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
                 throw new Error(`Framework returned duplicate NPC id ${npc.id}`);
             }
             try {
-                if (maxHealth !== undefined) { npc.setMaxHealth(maxHealth); npc.setHealth(maxHealth); }
+                if (maxHealth !== undefined) npc.setMaxHealth(maxHealth);
+                // Before ArcaneMP 1.18 setHealth is lost on an NPC nobody is near, which then spawns at full.
+                if (health !== undefined || maxHealth !== undefined) npc.setHealth(health ?? maxHealth!);
                 if (scale !== undefined) npc.setScale(scale);
             } catch (error) {
                 try { npc.destroy(); } catch { /* Best effort rollback. */ }
@@ -357,16 +430,34 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
             };
         },
         setVirtualWorld,
+        setOwner,
+        verifyClaim(npcId: number, playerId: number) {
+            const entry = claimed(npcId, playerId);
+            return entry ? snapshot(entry) : null;
+        },
         movement,
         died(id: number) { return managed.delete(id); },
         waypoint: (id: number, index: number, lap: number) => forward(id, "hmp:npcs:waypoint", { index, lap }),
         moveEnded: (id: number, reason: HmpNpcMoveEndReason) => forward(id, "hmp:npcs:moveEnded", { reason }),
+        spellHit(casterId: number, npcId: number, spell: unknown, damage: unknown) {
+            const priced = amount(damage, 0);
+            if (typeof spell !== "string" || !spell || spell.length > 256 || priced === null) return false;
+            return relay("spellHit", casterId, npcId, { casterId, spell, damage: priced });
+        },
+        playerDamaged(playerId: number, lost: unknown, npcId: number) {
+            const health = amount(lost, Number.MIN_VALUE);
+            return health === null ? false : relay("playerDamaged", playerId, npcId, { playerId, amount: health });
+        },
+        playerDied(playerId: number, killerNpcId: unknown) {
+            return killerNpcId === null || killerNpcId === undefined ? false : relay("playerKilled", playerId, killerNpcId, { playerId });
+        },
         stop() {
             if (state === "stopped") return;
             for (const entry of managed.values()) {
                 try { entry.npc.destroy(); } catch { /* Best effort shutdown. */ }
             }
             managed.clear();
+            claimWindows.clear();
             state = "stopped";
         },
     });

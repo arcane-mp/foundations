@@ -53,12 +53,14 @@ const enemy = npcs.spawn({
   disposition: "hostile",
   ownerId: player.id,
   maxHealth: 250,
+  health: 120,
   scale: 1.1
 });
 
 npcs.catalog.list();
 npcs.get(enemy.id);
 npcs.setVirtualWorld(enemy.id, "my-gamemode", instance, player.location().areaId);
+npcs.setOwner(enemy.id, "my-gamemode", player);
 npcs.destroy(enemy.id, "my-gamemode");
 npcs.clear("my-gamemode");
 ```
@@ -76,6 +78,17 @@ out, the NPC keeps its map. It is false for an NPC another resource spawned. An 
 Placing an NPC in a map's world needs HogwartsMP `1.10` or newer, whose `setVirtualWorld` takes a map. An
 older host ignores `map` and keeps the bare world number, so outside Overland the NPC never reaches
 the players in that world.
+
+`health` (1 to 100000000) is the health it spawns with, set after `maxHealth`; the game clamps it to the
+maximum. Without it an NPC given a `maxHealth` spawns full, as before. ArcaneMP `1.18` keeps it on an NPC
+nobody is near; before `1.18` it is lost there and the NPC starts at full.
+
+`setOwner(id, resource, player)` has that player's client run the AI of an NPC the resource spawned, as
+`ownerId` does at spawn, so its attacks land natively on their screen. The host holds it while they stay
+in the NPC's world within 400 m; `null` gives it back to the host's own choice. It is false for an NPC
+another resource spawned, a dead NPC, a player who is not in its world within 300 m (the host's refusal),
+and on a host before ArcaneMP `1.18`, which has no `npc.setOwner` and keeps its own owner. The contract
+declares `NPC.setOwner` static, but it is a call on the NPC, which `hmp-npcs` checks for when it runs.
 
 Wave composition, encounter behavior, rewards, and boss rules belong to the consuming gamemode.
 The catalog documents inert or encounter-dependent entries but does not hide them.
@@ -140,3 +153,31 @@ They forward the host's `npcWaypoint` and `npcMoveEnded` for NPCs this service m
 NPC's snapshot, whose `resource` is its owner. `"replaced"` comes before the new path's events. A path
 a death ends may not be forwarded, because `npcDied` removes the NPC from `hmp-npcs`; watch `npcDied`
 for deaths.
+
+### Combat claims
+
+ArcaneMP `1.18` reports NPC combat from the players' clients. `hmp-npcs` relays it for the NPCs it
+manages:
+
+```ts
+Events.on("hmp:npcs:spellHit", ({ npc, casterId, spell, damage }) => {});
+Events.on("hmp:npcs:playerDamaged", ({ npc, playerId, amount }) => {});
+Events.on("hmp:npcs:playerKilled", ({ npc, playerId }) => {});
+```
+
+- `spellHit` relays `npcSpellHit`: the caster's spell struck the NPC. `spell` is a defined spell's id or
+  its record's path (at most 256 characters), `damage` what the caster's game priced the hit at.
+- `playerDamaged` relays `playerDamaged`: the NPC's hit cost the player `amount` health.
+- `playerKilled` relays `playerDied` with a `killerNpcId`: the NPC's hit within the last 10 seconds
+  killed them. A death with no NPC to name (a fall included) is not relayed.
+
+Each is the client's claim. It is relayed only when `verifyClaim` passes: the NPC is managed (one
+`npcDied` already removed is not), the player is connected, both are in the same virtual world and
+within 150 m of each other. Each player may make 20 `spellHit` and 20 `playerDamaged` claims a second and
+3 `playerKilled` claims in 10 seconds; the rest are dropped. A relayed claim says what could have
+happened, not that it did: use it for feeds and effects, never to pay rewards or to override `pvpHit`
+and `pvpDefeat`.
+
+`verifyClaim(npcId, playerId)` runs the same check for a gamemode that reads the host's events itself
+and returns the NPC's snapshot, or null. A host before `1.18` raises none of these events, so nothing is
+relayed.

@@ -25,6 +25,9 @@ export interface NativeNpc {
     readonly scale: number;
     readonly health: number;
     readonly maxHealth: number;
+    /** Where it stands, in world cm, and the virtual world scripts put it in; for checking a client's combat claims. */
+    readonly position?: HmpNpcVector3;
+    readonly virtualWorld?: number;
     setScale(scale: number): void;
     setMaxHealth(health: number): void;
     setHealth(health: number): void;
@@ -44,6 +47,8 @@ export interface NativeNpc {
     home?: HmpNpcVector3 | null;
     /** Absent on a host before NPC follow. */
     follow?(target: { id: number }, options?: HmpNpcFollowOptions): boolean;
+    /** Pins its AI to a player's client; false when dead or the player is not in its world within 300 m. ArcaneMP 1.18 or newer. */
+    setOwner?(playerId: number | null): boolean;
 }
 
 /** `NPC.create`'s options form; a host before it throws a TypeError for it. */
@@ -65,6 +70,13 @@ export interface NativeNpcs {
     ): NativeNpc | undefined;
 }
 
+/** What a combat claim is checked against: the player's position and virtual world. */
+export interface NativePlayer {
+    readonly id: number;
+    readonly position: HmpNpcVector3;
+    readonly virtualWorld?: number;
+}
+
 export interface NpcsServiceOptions {
     config: NpcsConfig;
     native: NativeNpcs;
@@ -72,5 +84,7 @@ export interface NpcsServiceOptions {
     moddedEnemies?: boolean;
     /** Raises the `hmp:npcs:*` events other resources listen for. */
     emit?(eventName: string, payload: unknown): void;
+    /** The connected player with that id, for checking the host's client-reported combat events; without it none is relayed. */
+    player?(id: number): NativePlayer | null;
     now?: () => number;
 }

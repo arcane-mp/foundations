@@ -13,8 +13,11 @@ global.Imports = { get: () => ({ logger: { create: () => ({ info() {}, warn() {}
 global.ExecutionEnvironment = { modVersion: "1.16.2" };
 global.Events = { on: (name, handler) => handlers.set(name, handler), emit: (name, payload) => emitted.push({ name, payload }) };
 const spawns = [];
+const owners = [];
+global.PlayerManager = { getById: (id) => id === 4 ? { id: 4, position: { x: 300, y: 0, z: 0 }, virtualWorld: 0 } : null };
 global.NPC = { create: (enemyId, at) => (spawns.push(at), {
     id: nextId++, enemyId, disposition: at.disposition, ownerId: at.preferredOwnerId, alive: true, scale: 1, health: 100, maxHealth: 100,
+    position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, setOwner: (playerId) => (owners.push(playerId), true),
     setScale(value) { this.scale = value; }, setMaxHealth(value) { this.maxHealth = value; }, setHealth(value) { this.health = value; }, destroy() { this.alive = false; },
     moveAlong: (waypoints, options) => { walks.push({ waypoints, options }); return true; },
     follow: (target, options) => { walks.push({ follow: [target, options] }); return true; },
@@ -22,7 +25,7 @@ global.NPC = { create: (enemyId, at) => (spawns.push(at), {
 }) };
 
 require(path.resolve(__dirname, "..", "dist", "server.js"));
-assert.deepStrictEqual([...exportsMap.keys()], ["catalog", "spawn", "destroy", "clear", "get", "list", "status", "movement", "setVirtualWorld"]);
+assert.deepStrictEqual([...exportsMap.keys()], ["catalog", "spawn", "destroy", "clear", "get", "list", "status", "movement", "setVirtualWorld", "setOwner", "verifyClaim"]);
 assert.strictEqual(exportsMap.get("catalog").list().length, 40);
 assert.deepStrictEqual(exportsMap.get("catalog").get(GHOUL), { id: GHOUL, label: "BP_Ghoul", modded: true });
 assert.strictEqual(exportsMap.get("status")().moddedEnemies, 1);
@@ -39,6 +42,13 @@ handlers.get("npcWaypoint")({ id: 10 }, 0, 1);
 handlers.get("npcMoveEnded")({ id: 10 }, "targetGone");
 assert.deepStrictEqual(emitted.map((event) => [event.name, event.payload.npc.resource]), [["hmp:npcs:waypoint", "smoke"], ["hmp:npcs:moveEnded", "smoke"]]);
 assert.strictEqual(emitted[1].payload.reason, "targetGone");
+assert.strictEqual(exportsMap.get("setOwner")(10, "smoke", { id: 4 }), true);
+assert.deepStrictEqual(owners, [4]);
+handlers.get("playerDied")({ id: 4 }, 10);
+handlers.get("playerDied")({ id: 4 }, null);
+handlers.get("playerDamaged")({ id: 4 }, 12, 10, "Wolf");
+handlers.get("npcSpellHit")(5, 10, "Confringo", 80);
+assert.deepStrictEqual(emitted.slice(2).map((event) => [event.name, event.payload.npc.id, event.payload.playerId]), [["hmp:npcs:playerKilled", 10, 4], ["hmp:npcs:playerDamaged", 10, 4]]);
 handlers.get("npcDied")(10);
 assert.strictEqual(exportsMap.get("status")().managed, 0);
 const ghoul = exportsMap.get("spawn")({ resource: "smoke", enemyId: GHOUL, position: { x: 0, y: 0, z: 0 } });

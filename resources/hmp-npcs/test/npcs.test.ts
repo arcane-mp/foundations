@@ -236,4 +236,71 @@ assert.strictEqual(before116.status().moddedEnemies, 0);
 before116.spawn({ resource: "crypt", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 } });
 assert.deepStrictEqual(created, ["Wolf"]);
 
+// ArcaneMP 1.18: a spawn health, the AI's owner, and client combat claims relayed only when they can be true.
+const owned: Array<number | null> = [];
+const healths: number[] = [];
+let ownerAnswer = true;
+const arena = { create(enemyId: string, at: NativeNpcSpawnOptions | number) {
+    const npc = native.create(enemyId, 0, 0, 0, typeof at === "object" ? at.disposition : undefined);
+    return Object.assign(npc, {
+        position: { x: 0, y: 0, z: 0 }, virtualWorld: 0,
+        setHealth(value: number) { healths.push(value); npc.health = value; },
+        setOwner(playerId: number | null) { owned.push(playerId); return ownerAnswer; },
+    });
+} };
+const fighters = new Map([[1, { id: 1, position: { x: 1000, y: 0, z: 0 }, virtualWorld: 0 }], [2, { id: 2, position: { x: 20_000, y: 0, z: 0 }, virtualWorld: 0 }], [3, { id: 3, position: { x: 0, y: 0, z: 0 }, virtualWorld: 7 }]]);
+let clock = 1_000;
+const claims: Array<{ name: string; payload: Record<string, unknown> & { npc: { id: number; resource: string } } }> = [];
+const combat = createNpcsService({
+    config: { maximumManagedNpcs: 8, maximumPerResource: 8 },
+    native: arena,
+    emit: (name, payload) => claims.push({ name, payload: payload as never }),
+    player: (id) => fighters.get(id) || null,
+    now: () => clock,
+});
+const troll = combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, maxHealth: 900, health: 300 });
+combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, maxHealth: 900 });
+combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, health: 50 });
+assert.deepStrictEqual([troll.maxHealth, healths], [900, [300, 900, 50]], "health follows maxHealth; maxHealth alone still fills");
+assert.throws(() => combat.spawn({ resource: "gauntlet", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, health: 0 }), /NPC health/);
+assert.strictEqual(combat.setOwner(troll.id, "gauntlet", fighters.get(1)!), true);
+assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 2), true);
+assert.strictEqual(combat.setOwner(troll.id, "gauntlet", null), true);
+assert.deepStrictEqual(owned, [1, 2, null]);
+ownerAnswer = false;
+assert.strictEqual(combat.setOwner(troll.id, "gauntlet", 2), false, "the host's refusal (out of range, another world) is surfaced");
+assert.strictEqual(combat.setOwner(troll.id, "intruder", 1), false, "another resource cannot take its AI");
+assert.strictEqual(owned.length, 4);
+assert.throws(() => combat.setOwner(troll.id, "gauntlet", -1), /owner id/);
+assert.strictEqual(older.setOwner(still.id, "patrols", 1), false, "a host before 1.18 keeps its own owner");
+
+assert.strictEqual(combat.verifyClaim(troll.id, 1)?.id, troll.id);
+assert.strictEqual(combat.verifyClaim(troll.id, 2), null, "too far from the player");
+assert.strictEqual(combat.verifyClaim(troll.id, 3), null, "another virtual world");
+assert.strictEqual(combat.verifyClaim(troll.id, 9), null, "no such player");
+assert.strictEqual(combat.verifyClaim(9999, 1), null, "an NPC this service does not manage");
+assert.strictEqual(combat.verifyClaim(null as never, 1), null);
+assert.strictEqual(combat.playerDied(1, troll.id), true);
+assert.strictEqual(combat.playerDied(1, null), false, "a death with no NPC to name");
+assert.strictEqual(combat.playerDamaged(1, 42.5, troll.id), true);
+assert.strictEqual(combat.playerDamaged(1, -4, troll.id), false);
+assert.strictEqual(combat.playerDamaged(1, Number.NaN, troll.id), false);
+assert.strictEqual(combat.spellHit(1, troll.id, "Confringo", 120), true);
+assert.strictEqual(combat.spellHit(1, troll.id, "x".repeat(257), 120), false);
+assert.strictEqual(combat.spellHit(2, troll.id, "Confringo", 120), false);
+assert.deepStrictEqual(claims.map((claim) => [claim.name, claim.payload.npc.resource, claim.payload.playerId ?? claim.payload.casterId]), [
+    ["hmp:npcs:playerKilled", "gauntlet", 1],
+    ["hmp:npcs:playerDamaged", "gauntlet", 1],
+    ["hmp:npcs:spellHit", "gauntlet", 1],
+]);
+assert.deepStrictEqual([claims[1].payload.amount, claims[2].payload.spell, claims[2].payload.damage], [42.5, "Confringo", 120]);
+claims.length = 0;
+let relayed = 0;
+for (let index = 0; index < 30; index++) if (combat.spellHit(1, troll.id, "Confringo", 1)) relayed++;
+assert.strictEqual(relayed, 19, "20 a second per caster, the one above included");
+clock += 1000;
+assert.strictEqual(combat.spellHit(1, troll.id, "Confringo", 1), true, "a new second");
+assert.strictEqual(combat.died(troll.id), true);
+assert.strictEqual(combat.playerDamaged(1, 5, troll.id), false, "a dead NPC leaves the registry");
+
 console.log("hmp-npcs tests passed");

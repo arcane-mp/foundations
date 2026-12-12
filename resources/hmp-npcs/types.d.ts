@@ -24,6 +24,11 @@ export interface HmpNpcSpawnInput {
     disposition?: HmpNpcDisposition;
     ownerId?: number;
     maxHealth?: number;
+    /**
+     * Health it spawns with, 1 to 100000000, after `maxHealth`; the game clamps it to the maximum. Before ArcaneMP 1.18
+     * it is lost on an NPC nobody is near when it spawns, which then starts at full.
+     */
+    health?: number;
     scale?: number;
 }
 
@@ -123,6 +128,29 @@ export interface HmpNpcMoveEndedEvent {
     reason: HmpNpcMoveEndReason;
 }
 
+/** `hmp:npcs:spellHit`: a player's client reports its spell struck a managed NPC (ArcaneMP 1.18 or newer). A claim. */
+export interface HmpNpcSpellHitEvent {
+    npc: HmpNpcSnapshot;
+    casterId: number;
+    /** A defined spell's id, else its record's path. */
+    spell: string;
+    /** What the caster's game priced the hit at; 0 for one that deals none. */
+    damage: number;
+}
+
+/** `hmp:npcs:playerDamaged`: a player's client reports a managed NPC's hit cost them `amount` health (ArcaneMP 1.18 or newer). A claim. */
+export interface HmpNpcPlayerDamagedEvent {
+    npc: HmpNpcSnapshot;
+    playerId: number;
+    amount: number;
+}
+
+/** `hmp:npcs:playerKilled`: a player's client reports a managed NPC's hit killed them (ArcaneMP 1.18 or newer). A claim. */
+export interface HmpNpcPlayerKilledEvent {
+    npc: HmpNpcSnapshot;
+    playerId: number;
+}
+
 export interface HmpNpcStatus {
     state: "ready" | "stopped";
     managed: number;
@@ -153,6 +181,17 @@ export interface HmpNpcs {
      * or "" the shared map), where it meets the players in that world of that map. Left out, the map stays.
      */
     setVirtualWorld(id: number, resource: string, world: number, map?: string): boolean;
+    /**
+     * Has a player's client run the AI of an NPC the resource spawned, while they stay in its world within 400 m;
+     * null gives it back to the host's choice. False for an NPC another resource owns, a dead NPC, a player not in its
+     * world within 300 m, and on a host before ArcaneMP 1.18.
+     */
+    setOwner(id: number, resource: string, player: { id: number } | number | null): boolean;
+    /**
+     * The managed NPC a client's combat claim names (a `killerNpcId`, a `playerDamaged` or `npcSpellHit` NPC), when it
+     * stands in the player's virtual world within 150 m of them; null otherwise. It says the claim is possible, not true.
+     */
+    verifyClaim(npcId: number, playerId: number): HmpNpcSnapshot | null;
     /**
      * Paths for NPCs the calling resource spawned. Each call is false for an NPC another resource owns, a gone or dead
      * NPC, or a host without NPC movement, and throws on malformed input.
