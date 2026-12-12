@@ -375,8 +375,13 @@ to one of its chairs can both run an interaction and sit the player down.
 On ArcaneMP `1.18` or newer the key is an **Interact** row in the game's Controls page (group
 **Interaction**, under the server's name), F by default. A player who rebinds it there presses their own
 key: the prompt shows that key's glyph (`Key.getLabel`) and the swallow moves to it within one scan,
-giving F back to the game. A rebind raises no event, so the client reads the key as it draws. An older
-host keeps F through `Key.bind` and the prompt keeps reading F.
+giving F back to the game. A rebind raises no event, so the client reads the key as it draws. A player who
+leaves the row on no key `Key.bind` can name gets the prompt with `?` for its key, and nothing is taken
+from the game; a key only the Controls page knows still runs the interaction. The key is kept on the
+player's machine, not with their account.
+
+An older host keeps F through `Key.bind`, and the prompt reads `F` as before. After a server-side
+`shortcuts.rebind`, it reads the new key in capitals.
 
 ## Player-facing texts
 
