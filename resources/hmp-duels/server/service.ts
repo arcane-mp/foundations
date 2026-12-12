@@ -223,10 +223,18 @@ function createDuelService<P extends HmpDuelPlayer>(dependencies: Dependencies<P
         }
     }
 
-    async function answer(target: P, accept: boolean, reason = "declined"): Promise<boolean> {
+    function pickInvitation(target: P, challenger?: P | number): HmpActivityInvitation | null {
         const invitations = duelInvitations(Number(target.id), "incoming");
-        if (invitations.length !== 1) return false;
-        const invitation = invitations[0];
+        if (challenger !== undefined && challenger !== null) {
+            const from = typeof challenger === "number" ? challenger : Number(challenger.id);
+            return invitations.find((entry) => entry.fromPlayerId === from) || null;
+        }
+        return invitations.reduce<HmpActivityInvitation | null>((newest, entry) => !newest || Date.parse(entry.createdAt) >= Date.parse(newest.createdAt) ? entry : newest, null);
+    }
+
+    async function answer(target: P, accept: boolean, reason = "declined", challenger?: P | number): Promise<boolean> {
+        const invitation = pickInvitation(target, challenger);
+        if (!invitation) return false;
         if (!accept) {
             await activities.invitations.decline(target, invitation.id, reason);
             if (activities.sessions.get(invitation.sessionId)) await activities.sessions.cancel(invitation.sessionId, { resource: "hmp-duels", reason });
@@ -285,7 +293,7 @@ function createDuelService<P extends HmpDuelPlayer>(dependencies: Dependencies<P
         await disposeDefinition(); active.clear(); live.clear(); ending.clear(); sides.clear(); fightStarts.clear();
     }
 
-    return Object.freeze({ challenge, accept: (player: P) => answer(player, true), decline: (player: P, reason?: string) => answer(player, false, reason), cancel, forfeit, status: () => ({ state, pending: activities.invitations.list().filter((entry) => entry.activityId === "duel:standard").length, countdowns: countdowns.size, live: live.size, uptimeMs: now() - startedAt }), defeated, expired, died, disconnected, stop });
+    return Object.freeze({ challenge, accept: (player: P, challenger?: P | number) => answer(player, true, undefined, challenger), decline: (player: P, reason?: string, challenger?: P | number) => answer(player, false, reason, challenger), cancel, forfeit, status: () => ({ state, pending: activities.invitations.list().filter((entry) => entry.activityId === "duel:standard").length, countdowns: countdowns.size, live: live.size, uptimeMs: now() - startedAt }), defeated, expired, died, disconnected, stop });
 }
 
 export = { createDuelService };

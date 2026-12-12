@@ -14,8 +14,8 @@ export interface HmpDuelsStatus { state: "ready" | "stopped"; pending: number; c
 
 export interface HmpDuels<P = HmpDuelPlayer> {
     challenge(challenger: P, target: P): Promise<HmpDuelChallenge>;
-    accept(target: P): Promise<boolean>;
-    decline(target: P, reason?: string): Promise<boolean>;
+    accept(target: P, challenger?: P | number): Promise<boolean>;
+    decline(target: P, reason?: string, challenger?: P | number): Promise<boolean>;
     cancel(challenger: P): Promise<boolean>;
     forfeit(player: P): Promise<boolean>;
     status(): HmpDuelsStatus;

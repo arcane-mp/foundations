@@ -190,6 +190,44 @@ void (async () => {
   assert.deepStrictEqual([ratedEvents[1][1].winnerPlayerId, ratedEvents[1][1].loserPlayerId], [null, 2], "the stale player id is nulled");
   assert.strictEqual(ratedEvents[1][1].match.winnerCharacterId, 10, "the character id is still trusted");
 
+  const typedHandlers = new Map(), answers = [];
+  const challenger = { id: 1, nickname: "Smoke", emit() {}, sendChat() {} }, challenged = { id: 2, nickname: "Rival", emit() {}, sendChat() {} };
+  const typedInvitation = { id: "t", sessionId: "ts", activityId: "duel:standard", fromPlayerId: 1, toPlayerId: 2, createdAt: "2026-12-12T00:00:00.000Z", expiresAt: "2026-12-12T00:00:30.000Z" };
+  const typedSession = { id: "ts", participants: session.participants };
+  let openInvitations = [], closePrompt = () => {};
+  const typedUi = { notify() {}, alert: () => new Promise((resolve) => { closePrompt = () => resolve(null); }), close: () => closePrompt() };
+  const typedActivities = {
+    definitions: { register: () => async () => 0 },
+    sessions: { forPlayer: () => [], get: () => typedSession, create: async () => typedSession, cancel: async () => { answers.push("cancel"); }, complete: async () => {}, start: async () => typedSession },
+    invitations: {
+      list: () => openInvitations,
+      invite: async () => { openInvitations = [typedInvitation]; return typedInvitation; },
+      accept: async () => { await new Promise((resolve) => setImmediate(resolve)); answers.push("accept"); openInvitations = []; return typedSession; },
+      decline: async () => { answers.push("decline"); openInvitations = []; return typedInvitation; },
+      cancel: async () => {},
+    },
+  };
+  global.PlayerManager = { getById: (id) => id === 2 ? challenged : challenger };
+  global.Exports = { register() {} };
+  global.Events = { on: (name, handler) => { if (!typedHandlers.has(name)) typedHandlers.set(name, handler); }, onClient() {} };
+  global.Imports = { get: (name) => {
+    if (name === "hmp-lib") return { ...lib, player: { find: () => challenged }, config: { load: (_path, options) => ({ ...options.defaults, countdownSeconds: 1, ranking: { enabled: false } }) } };
+    if (name === "hmp-mysql") throw new Error("hmp-mysql is not installed");
+    if (name === "hmp-core") return {};
+    if (name === "hmp-activities") return typedActivities;
+    if (name === "hmp-pvp") return { policy: { register: () => () => {} } };
+    return typedUi;
+  } };
+  delete require.cache[bundlePath];
+  require(bundlePath);
+  const typedCommand = typedHandlers.get("chatCommand");
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  typedCommand(challenger, "duel Rival", "duel", ["Rival"]);
+  await settle();
+  typedCommand(challenged, "duel accept", "duel", ["accept"]);
+  await settle();
+  assert.deepStrictEqual(answers, ["accept"], "the closed prompt declined the challenge being accepted");
+
   // Ranking off loads without hmp-mysql at all.
   const offExports = new Map(), offHandlers = new Map();
   global.Exports = { register: (name, value) => offExports.set(name, value) };

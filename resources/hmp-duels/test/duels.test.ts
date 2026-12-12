@@ -166,4 +166,29 @@ async function dodgeRule(): Promise<void> {
     assert.deepStrictEqual(dodges, [[1, false], [3, false], [1, true], [3, true]]);
 }
 
-run().then(dodgeRule).then(() => console.log("hmp-duels tests passed"));
+async function twoChallengers(): Promise<void> {
+    const players = [makePlayer(1), makePlayer(2), makePlayer(3)];
+    const core = { characters: { active: (player: Player | number) => { const id = typeof player === "number" ? player : player.id; return { id: id * 10, accountId: id, slot: 1, name: `Character ${id}`, status: "active", createdAt: "", updatedAt: "", deletedAt: null }; } } };
+    let sequence = 0;
+    const activities = createActivityService<Player>({ core: core as never, config: { command: "activities", enableCommands: false, maxDefinitions: 10, maxSessions: 10, maxMetadataBytes: 1024, maxInvitations: 20, defaultInvitationTtlSeconds: 30, maximumInvitationTtlSeconds: 60, defaultLobbyTtlSeconds: 300, maximumLobbyTtlSeconds: 600, sweepIntervalSeconds: 30, enableTestActivity: false }, id: () => `dodge-${++sequence}` });
+    const pvp = createPvpService({ defaultDecision: "deny", initialLethalMode: false, install: () => undefined, clearPolicy: () => undefined, vitals: () => null, applyMode: () => undefined });
+    const duels = createDuelService<Player>({
+        activities, pvp, player: (id) => players.find((entry) => entry.id === id) || null,
+        pair: () => true, setRecovery() {}, emit() {}, notify() {},
+        countdownSeconds: 3, invitationTtlSeconds: 30, koHp: 1,
+        setTimer: (() => ({}) as NodeJS.Timeout), clearTimer() {},
+    });
+    const [first, target, second] = players;
+    const fromFirst = await duels.challenge(first, target);
+    const fromSecond = await duels.challenge(second, target);
+    assert.strictEqual(activities.invitations.list({ playerId: target.id, direction: "incoming" }).length, 2);
+
+    assert.strictEqual(await duels.decline(target, "challenge declined", first), true);
+    assert.strictEqual(activities.sessions.get(fromFirst.sessionId), null);
+    assert.deepStrictEqual(activities.invitations.list({ playerId: target.id, direction: "incoming" }).map((entry) => entry.id), [fromSecond.invitationId]);
+    assert.strictEqual(await duels.accept(target), true);
+    assert.strictEqual(activities.sessions.get(fromSecond.sessionId)?.state, "running");
+    await duels.stop(); await activities.stop(); pvp.stop();
+}
+
+run().then(dodgeRule).then(twoChallengers).then(() => console.log("hmp-duels tests passed"));
