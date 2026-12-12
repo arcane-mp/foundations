@@ -37,6 +37,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-core` no longer deletes a character that is still loading. `characters.delete` only refused a
+  character claimed by another session or already active, and a load claims the character before it sets
+  it, so a delete sent right after a select went through: the load then finished and the player played a
+  deleted character whose slot was free again. A delete during the player's own load is now refused with
+  `HMP_CORE_CHARACTER_IN_USE`, and a load that reaches its claim while a delete is running gives up with
+  `HMP_CORE_CHARACTER_NOT_FOUND`.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
