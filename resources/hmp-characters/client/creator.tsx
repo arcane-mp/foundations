@@ -331,17 +331,21 @@ function App() {
             if (importPending.current) { importPending.current = false; setImportBusy(false); setImportError(message); }
             else setNotice(message);
         });
-        const removeExport = hostEvent<{ json?: string }>("hmp-creator:export", async (detail) => {
+        // `copied` is the game's own clipboard write: true once done, false while another program holds the clipboard,
+        // null where the game cannot write it; the page copies unless the game already has.
+        const removeExport = hostEvent<{ json?: string; copied?: boolean | null }>("hmp-creator:export", async (detail) => {
             const text = detail?.json || "";
-            let copied = false;
-            try { await navigator.clipboard.writeText(text); copied = true; }
-            catch (_) {
-                const area = document.createElement("textarea"); area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
-                document.body.appendChild(area); area.select();
-                try { copied = document.execCommand("copy"); } catch (_) { copied = false; }
-                area.remove();
+            let copied = detail?.copied === true;
+            if (!copied) {
+                try { await navigator.clipboard.writeText(text); copied = true; }
+                catch (_) {
+                    const area = document.createElement("textarea"); area.value = text; area.style.position = "fixed"; area.style.opacity = "0";
+                    document.body.appendChild(area); area.select();
+                    try { copied = document.execCommand("copy"); } catch (_) { copied = false; }
+                    area.remove();
+                }
             }
-            setNotice(copied ? "Character look copied as JSON. You can cancel without creating it." : "Could not copy automatically.");
+            setNotice(copied ? "Character look copied as JSON. You can cancel without creating it." : detail?.copied === false ? "Another program is holding the clipboard. Try again in a moment." : "Could not copy automatically.");
         });
         emit("creator:ready");
         if (!isHost) {

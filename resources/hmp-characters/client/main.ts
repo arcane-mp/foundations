@@ -362,6 +362,14 @@ function applyLook(look: HmpCharacterLook): void {
     enqueuePortrait(character);
 }
 
+// ArcaneMP 1.18 writes the clipboard from the game: true once copied, false while another program holds it, and null
+// on an older host or for text past its limit, which leave the copy to the page.
+function writeClipboard(text: string): boolean | null {
+    if (typeof Game.setClipboard !== "function" || !text || text.length > 65536) return null;
+    try { return Game.setClipboard(text) === true; }
+    catch (_) { return null; }
+}
+
 function exportLook(characterId: unknown): void {
     const character = model?.characters.find((candidate) => candidate.id === Number(characterId));
     if (!character?.look) {
@@ -372,7 +380,14 @@ function exportLook(characterId: unknown): void {
         characterId: character.id,
         name: character.name,
         json: JSON.stringify(character.look, null, 2),
+        gameClipboard: typeof Game.setClipboard === "function",
     });
+}
+
+function copyLook(characterId: unknown): void {
+    const character = model?.characters.find((candidate) => candidate.id === Number(characterId));
+    const copied = character?.look ? writeClipboard(JSON.stringify(character.look, null, 2)) : null;
+    if (view >= 0) Web.emit(view, "hmp-characters:copied", { characterId: character?.id ?? null, copied });
 }
 
 function importLook(payload: unknown): void {
@@ -543,7 +558,8 @@ function wireCreator(): void {
         }
         // The game takes the Witch/Wizard pick only when the saved look loads, so copy the page's pick.
         if (creatorFeatures.pronoun) look = withPronoun(look, creatorRecord(payload).dorm);
-        Web.emit(creatorView, "hmp-creator:export", { json: JSON.stringify(look, null, 2) });
+        const json = JSON.stringify(look, null, 2);
+        Web.emit(creatorView, "hmp-creator:export", { json, copied: writeClipboard(json) });
     });
     Web.on(creatorView, "creator:camera", (payload) => {
         if (!creatorVisible) return;
@@ -580,6 +596,7 @@ function wire(): void {
     Web.on(view, "create", () => requestCreate());
     Web.on(view, "import", (payload) => importLook(payload));
     Web.on(view, "export", (payload) => exportLook(payload && typeof payload === "object" && "characterId" in payload ? payload.characterId : null));
+    Web.on(view, "copy", (payload) => copyLook(payload && typeof payload === "object" && "characterId" in payload ? payload.characterId : null));
     Web.on(view, "delete", (payload) => Events.emitServer("hmp-characters:delete", JSON.stringify(payload || {})));
     Web.on(view, "close", () => Events.emitServer("hmp-characters:close", "{}"));
 }

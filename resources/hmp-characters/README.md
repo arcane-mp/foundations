@@ -17,6 +17,10 @@ character session, the native Creator API validates and applies that look before
 Import remains available from every creator page. The final page also offers **Copy Look JSON**, so a
 player can design and share an appearance and then cancel without creating a character.
 
+On ArcaneMP `1.18` or newer both copies go through the game's own clipboard (`Game.setClipboard`). When
+another program holds the clipboard the page tries its own copy and, failing that, says so; an older host
+keeps the page's copy, falling back to selecting the text for a manual copy.
+
 On HogwartsMP `1.11` or newer the creator offers two more choices. The final page asks for a
 **Dormitory**, Witch or Wizard: the server saves the pick in the new character's look, and each time
 that character loads the game's dormitory staircases follow it. An imported look brings its own pick.

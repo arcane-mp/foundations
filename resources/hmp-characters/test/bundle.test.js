@@ -174,6 +174,22 @@ webHandlers.get("export")({ characterId: 4 });
 const exported = emittedToWeb.find((event) => event.name === "hmp-characters:export");
 assert.strictEqual(exported?.payload.name, "Natsai Onai");
 assert.strictEqual(JSON.parse(exported?.payload.json).presets.hairStyle, "saved-look");
+assert.strictEqual(exported?.payload.gameClipboard, false, "an older host leaves the copy to the page");
+webHandlers.get("copy")({ characterId: 4 });
+assert.deepStrictEqual(last("hmp-characters:copied"), { characterId: 4, copied: null });
+// ArcaneMP 1.18 copies the saved look from the game, and says when another program holds the clipboard.
+const clipboard = [];
+let clipboardFree = true;
+global.Game.setClipboard = (text) => { if (clipboardFree) clipboard.push(text); return clipboardFree; };
+webHandlers.get("export")({ characterId: 4 });
+assert.strictEqual(last("hmp-characters:export").gameClipboard, true);
+webHandlers.get("copy")({ characterId: 4 });
+assert.deepStrictEqual(last("hmp-characters:copied"), { characterId: 4, copied: true });
+assert.strictEqual(JSON.parse(clipboard[0]).presets.hairStyle, "saved-look");
+clipboardFree = false;
+webHandlers.get("copy")({ characterId: 4 });
+assert.deepStrictEqual(last("hmp-characters:copied"), { characterId: 4, copied: false });
+clipboardFree = true;
 setTimeout(() => {
     assert.ok(emittedToWeb.some((event) => event.name === "hmp-characters:portrait" && event.payload.characterId === 4 && event.payload.src.startsWith("data:image/png")));
     const imported = { format: "hogwartsmp-look", version: 2, gender: "female", presets: { hairStyle: "shared-look" }, gear: [] };
@@ -219,6 +235,8 @@ setTimeout(() => {
     assert.strictEqual(copied.presets.hairStyle, "shared-look");
     assert.strictEqual(copied.presets.hairColour, "#4a3020");
     assert.strictEqual(copied.pronoun, "witch");
+    assert.strictEqual(last("hmp-creator:export").copied, true, "the game copies the creator's look");
+    assert.strictEqual(JSON.parse(clipboard.at(-1)).pronoun, "witch");
     webHandlers.get("creator:confirm")({ first: "Natsai", last: "Onai", dorm: "" });
     assert.strictEqual(creatorCommitted, 0);
     assert.strictEqual(last("hmp-creator:error").message, "Choose Witch or Wizard before confirming.");
@@ -242,8 +260,10 @@ setTimeout(() => {
     webHandlers.get("creator:hair-colour")({ colour: "#4a3020" });
     assert.deepStrictEqual(patches, []);
     assert.strictEqual(last("hmp-creator:error").message, "This client does not support a custom hair colour.");
+    delete global.Game.setClipboard;
     webHandlers.get("creator:export")({ dorm: "witch" });
     assert.strictEqual(JSON.parse(last("hmp-creator:export").json).pronoun, "wizard");
+    assert.strictEqual(last("hmp-creator:export").copied, null, "an older host leaves the creator's copy to the page");
     webHandlers.get("creator:confirm")({ first: "Natsai", last: "Onai", dorm: "witch" });
     assert.strictEqual(creatorCommitted, 2);
     assert.deepStrictEqual(JSON.parse(emittedToServer.at(-1).payload), { first: "Natsai", last: "Onai" });

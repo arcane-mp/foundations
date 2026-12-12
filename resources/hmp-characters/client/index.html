@@ -179,6 +179,7 @@
       const importFile = document.getElementById("import-file");
       const importStatus = document.getElementById("import-status");
       let model = { characters: [], activeCharacterId: null, lastCharacterId: null, limit: 4 };
+      let exportSource = { characterId: null, gameClipboard: false };
 
       const initials = (name) => String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0].toUpperCase()).join("") || "?";
 
@@ -315,17 +316,21 @@
         exportStatus.textContent = "";
       }
 
-      async function copyExport() {
-        let copied = false;
+      async function browserCopy() {
         try {
           await navigator.clipboard.writeText(exportJson.value);
-          copied = true;
+          return true;
         } catch (_) {
           exportJson.focus();
           exportJson.select();
-          try { copied = document.execCommand("copy"); } catch (_) { copied = false; }
+          try { return document.execCommand("copy"); } catch (_) { return false; }
         }
-        exportStatus.textContent = copied ? "Copied to clipboard." : "Select the text and copy it manually.";
+      }
+
+      // A game that writes the clipboard itself copies the saved look; hmp-characters:copied answers.
+      async function copyExport() {
+        if (exportSource.gameClipboard) { send("copy", { characterId: exportSource.characterId }); return; }
+        exportStatus.textContent = await browserCopy() ? "Copied to clipboard." : "Select the text and copy it manually.";
       }
 
       function openImport() {
@@ -379,10 +384,19 @@
       window.addEventListener("hmp-characters:export", (event) => {
         const detail = event.detail || {};
         exportTitle.textContent = `Export ${detail.name || "Character"}`;
+        exportSource = { characterId: detail.characterId ?? null, gameClipboard: detail.gameClipboard === true };
         exportJson.value = detail.json || "";
         exportStatus.textContent = "";
         exportModal.hidden = false;
         exportJson.focus();
+      });
+      window.addEventListener("hmp-characters:copied", async (event) => {
+        const detail = event.detail || {};
+        if (detail.copied === true) { exportStatus.textContent = "Copied to clipboard."; return; }
+        if (await browserCopy()) { exportStatus.textContent = "Copied to clipboard."; return; }
+        exportStatus.textContent = detail.copied === false
+          ? "Another program is holding the clipboard. Try again, or select the text and copy it manually."
+          : "Select the text and copy it manually.";
       });
       window.addEventListener("hmp-characters:error", (event) => {
         error.textContent = event.detail?.message || "The action could not be completed.";
