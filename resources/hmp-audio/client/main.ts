@@ -17,7 +17,9 @@ const voiceVolume = typeof Voice !== "undefined" && typeof Web !== "undefined" &
     ? createVoiceVolume({
         voice: Voice,
         web: Web,
-        shortcuts: Hmp.input.shortcuts,
+        keys: Key,
+        // The Controls page arrived in ArcaneMP 1.18; an older host binds the server's keys with Key.bind, as before.
+        shortcuts: typeof Keybinds === "undefined" ? null : Hmp.input.shortcuts,
         emitServer: (eventName, payload) => Events.emitServer(eventName, payload),
         after: (handler, ms) => setTimeout(handler, ms),
         cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),

@@ -26,6 +26,11 @@ export interface VoiceWeb {
     emit(view: number, eventName: string, payload?: unknown): boolean;
 }
 
+export interface VoiceKeys {
+    bind(key: string, state: "down", handler: () => void): boolean;
+    unbind(key: string, state: "down", handler: () => void): boolean;
+}
+
 /** hmp-lib's shortcuts: a labelled one is a Controls row the player can rebind. */
 export interface VoiceShortcuts {
     register(definition: { resource: string; id: string; key: string; label?: string; category?: string; state?: "down"; handler(): unknown }): () => boolean;
@@ -34,7 +39,10 @@ export interface VoiceShortcuts {
 export interface VoiceVolumeOptions {
     voice: NativeVoice | null;
     web: VoiceWeb;
-    shortcuts: VoiceShortcuts;
+    /** The host's Key, which binds the server's keys before the Controls page. */
+    keys: VoiceKeys;
+    /** hmp-lib's shortcuts on ArcaneMP 1.18 or newer, where the keys are Controls rows; null before. */
+    shortcuts?: VoiceShortcuts | null;
     emitServer(eventName: string, payload: string): void;
     after(handler: () => void, ms: number): unknown;
     cancel(timer: unknown): void;
@@ -124,8 +132,13 @@ export function createVoiceVolume(options: VoiceVolumeOptions) {
 
     function unbind(): void {
         if (!bound) return;
-        for (const remove of unregister) { try { remove(); } catch {} }
-        unregister = [];
+        if (options.shortcuts) {
+            for (const remove of unregister) { try { remove(); } catch {} }
+            unregister = [];
+        } else {
+            try { options.keys.unbind(bound.upKey, "down", up); } catch {}
+            try { options.keys.unbind(bound.downKey, "down", down); } catch {}
+        }
         bound = null;
     }
 
@@ -143,7 +156,8 @@ export function createVoiceVolume(options: VoiceVolumeOptions) {
         bound = { upKey: keys.upKey, downKey: keys.downKey, step, label };
         for (const [id, key, label, handler] of [["voice-up", bound.upKey, "Turn voices up", up], ["voice-down", bound.downKey, "Turn voices down", down]] as const) {
             try {
-                unregister.push(options.shortcuts.register({ resource: "hmp-audio", id, key, label, category: "Voice chat", state: "down", handler }));
+                if (options.shortcuts) unregister.push(options.shortcuts.register({ resource: "hmp-audio", id, key, label, category: "Voice chat", state: "down", handler }));
+                else options.keys.bind(key, "down", handler);
             } catch (error) {
                 options.warn?.(`Could not bind the voice volume key '${key}': ${error instanceof Error ? error.message : String(error)}`);
             }
