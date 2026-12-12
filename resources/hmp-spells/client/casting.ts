@@ -19,7 +19,12 @@ interface CastingClientDependencies {
     player: CastingHolds | null;
     spells: Fizzle | null;
     log?(message: string): void;
+    setTimer?(handler: () => void, ms: number): unknown;
+    clearTimer?(timer: unknown): void;
 }
+
+// How long a lock waits for Nox to put Lumos out before it holds casting anyway.
+const NOX_HOLD_DELAY_MS = 300;
 
 function parse(raw: unknown): Record<string, unknown> {
     if (typeof raw === "string") {
@@ -31,7 +36,10 @@ function parse(raw: unknown): Record<string, unknown> {
 
 // The server decides who may cast; this client only applies its word through the host's holds.
 function createCastingClient(dependencies: CastingClientDependencies) {
+    // What the server holds, and what this client has applied; they differ only while Nox goes out.
     let state: HmpSpellCastingState = { casting: false, aim: false };
+    let held: HmpSpellCastingState = { casting: false, aim: false };
+    let deferred: unknown = null;
     let blocked: string[] = [];
     // Lumos is a toggle the host reports on and off; nothing else says whether it is lit.
     let lumosLit = false;
@@ -59,17 +67,40 @@ function createCastingClient(dependencies: CastingClientDependencies) {
 
     const isLumos = (path: unknown) => /\/Spells\/Lumos\//i.test(String(path ?? ""));
     const noteCast = (path: unknown): void => { if (isLumos(path)) lumosLit = true; };
-    const noteStop = (path: unknown): void => { if (isLumos(path)) lumosLit = false; };
+
+    function cancelDeferred(): void {
+        if (deferred === null) return;
+        if (dependencies.clearTimer) dependencies.clearTimer(deferred);
+        else clearTimeout(deferred as ReturnType<typeof setTimeout>);
+        deferred = null;
+    }
+
+    function commit(): void {
+        cancelDeferred();
+        if (state.casting !== held.casting) hold("setCastingEnabled", state.casting);
+        if (state.aim !== held.aim) hold("setAimEnabled", state.aim);
+        held = { ...state };
+    }
+
+    // Lumos going out ends the wait for Nox.
+    function noteStop(path: unknown): void {
+        if (!isLumos(path)) return;
+        lumosLit = false;
+        if (deferred !== null) commit();
+    }
 
     function apply(raw: unknown): HmpSpellCastingState {
         if (stopped) return { ...state };
         const value = parse(raw);
         const next = { casting: value.casting === true, aim: value.casting === true && value.aim === true };
-        // Put out first: a lock leaves a lit toggle on, and the cast must start before the hold does.
-        if (next.casting && !state.casting && value.nox === true && lumosLit) castGameSpell("Nox");
-        if (next.casting !== state.casting) hold("setCastingEnabled", next.casting);
-        if (next.aim !== state.aim) hold("setAimEnabled", next.aim);
+        const putOut = next.casting && !state.casting && value.nox === true && lumosLit;
         state = next;
+        // A lock leaves a lit toggle on: Nox goes first, and the hold waits for Lumos to go out, or a moment, so it
+        // can't cut Nox short.
+        if (putOut && deferred === null && castGameSpell("Nox")) {
+            deferred = (dependencies.setTimer ?? setTimeout)(() => { deferred = null; commit(); }, NOX_HOLD_DELAY_MS);
+        }
+        else if (deferred === null) commit();
         return { ...state };
     }
 
@@ -109,13 +140,15 @@ function createCastingClient(dependencies: CastingClientDependencies) {
     // The host drops a stopping resource's holds too; giving them back first keeps a reload clean.
     function stop(): void {
         if (stopped) return;
-        if (state.casting) hold("setCastingEnabled", false);
-        if (state.aim) hold("setAimEnabled", false);
+        cancelDeferred();
+        if (held.casting) hold("setCastingEnabled", false);
+        if (held.aim) hold("setAimEnabled", false);
         if (blocked.length && typeof dependencies.spells?.unblockCasts === "function") {
             try { dependencies.spells.unblockCasts(); }
             catch (_) { /* the host drops it with the resource */ }
         }
         state = { casting: false, aim: false };
+        held = { casting: false, aim: false };
         blocked = [];
         stopped = true;
     }

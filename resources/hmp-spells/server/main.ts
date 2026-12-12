@@ -22,6 +22,12 @@ const definitions = typeof Spells !== "undefined" && Spells !== null
     && (["define", "remove", "get", "list"] as const).every((name) => typeof Spells[name] === "function")
     ? Spells
     : null;
+// Who kneels near death, for putOutLumos: no Nox for a lock while kneeling. Kept before any lock reads it.
+const downed = new Set<number>();
+if (config.castingLock.putOutLumos) {
+    Events.on("playerDowned", (player: HmpSpellPlayer) => { downed.add(Number(player.id)); });
+    for (const name of ["playerDownedEnded", "playerDownedEnd"]) Events.on(name, (player: HmpSpellPlayer) => { downed.delete(Number(player.id)); });
+}
 // player.setSpellCooldown came with the 1.18 definition fields; the class has it before anyone connects, if exposed.
 function newerDefinitionFields(): boolean {
     const playerClass = (globalThis as { Player?: { prototype?: { setSpellCooldown?: unknown } } }).Player;
@@ -30,7 +36,7 @@ function newerDefinitionFields(): boolean {
 }
 const spells = createSpellService<HmpSpellPlayer>({
     core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args),
-    warn: (message) => logger.warn(message), newerDefinitionFields,
+    warn: (message) => logger.warn(message), newerDefinitionFields, downed: (player) => downed.has(Number(player.id)),
 });
 
 // The host checks the base, stats, parts and texts; one it refuses leaves the others defined.
@@ -80,6 +86,7 @@ Events.on("playerConnect", safeSync);
 Events.on("playerDisconnect", (player: HmpSpellPlayer) => {
     castWindows.delete(Number(player.id));
     speechWindows.delete(Number(player.id));
+    downed.delete(Number(player.id));
     spells.forgetPlayer(player);
 });
 Events.on("hmp:session:ready", (session: unknown) => {
@@ -208,6 +215,8 @@ function refuseCast(player: HmpSpellPlayer, spell: string, name: string, reason:
 }
 
 function castRefusal(player: HmpSpellPlayer, spell: string, name: string, cast?: HogwartsMpSpellCastInfo): HmpSpellCastRefusal | null {
+    // Nox, which putOutLumos and castRecord send through a lock, puts a light out and is never refused.
+    if (name.toLowerCase() === "nox") return null;
     if (spells.casting.isLocked(player)) return "casting-locked";
     if (spells.casting.isBlocked(player, spell)) return "spell-blocked";
     if (spells.coolingDown(player, spell, name)) return "cooling-down";

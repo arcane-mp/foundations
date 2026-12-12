@@ -297,6 +297,10 @@ async function assignmentSaveContract() {
     assert.strictEqual(serverEmits.at(-1).payload.reason, "casting-locked");
     assert.deepStrictEqual(JSON.parse(serverReplies.at(-1).payload), { spell: "Firestorm", reason: "casting-locked" });
     assert.strictEqual(serverReplies.at(-1).name, "hmp-spells:fizzle");
+    serverEmits.length = 0;
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Nox/DA_NoxSpellRecord", name: "Nox" }));
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.name]), [["hmp:spells:cast", "Nox"]], "a Nox under a lock is never refused");
     serverReplies.length = 0;
     serverHandlers.get("client:hmp-spells:ready")(player);
     assert.deepStrictEqual(serverReplies[0] && JSON.parse(serverReplies[0].payload), { casting: true, aim: true }, "a restarted client gets the standing lock back");

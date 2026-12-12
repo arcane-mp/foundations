@@ -84,7 +84,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
     });
     const casting = createCastingLocks<P>({
         enabled: config.castingLock.enabled,
-        send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(config.castingLock.putOutLumos ? { ...state, nox: true } : state)),
+        send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(config.castingLock.putOutLumos && !dependencies.downed?.(player) ? { ...state, nox: true } : state)),
         sendBlocks: (player, spells) => player.emit("hmp-spells:blocks", JSON.stringify({ spells, fizzle: config.fizzleRefusedCasts })),
         now,
     });

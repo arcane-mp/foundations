@@ -188,11 +188,15 @@ assert.deepStrictEqual(hostBlocks.splice(0), ["unblock"], "stopping ends the blo
 assert.deepStrictEqual(blocker.blocked(), []);
 assert.deepStrictEqual(older.applyBlocks({ spells: ["Firestorm"] }), ["Firestorm"], "a 1.16 client keeps the list; the server refuses the casts");
 
-// Nox: a lock that begins puts out a lit Lumos only when the server asks, and before the hold.
+// Nox: a lock that begins puts out a lit Lumos only when the server asks, and holds casting once Lumos is out or a
+// moment has passed, so the hold can't cut Nox short.
 const steps: string[] = [];
+const noxTimers: Array<() => void> = [];
 const noxer = createCastingClient({
     player: { setCastingEnabled: (enabled: boolean) => steps.push(`casting ${enabled}`), setAimEnabled: () => undefined },
     spells: { castRecord: (spell: string) => { steps.push(`cast ${spell}`); return { accepted: true }; } },
+    setTimer: (handler) => { noxTimers.push(handler); return noxTimers.length; },
+    clearTimer: () => { noxTimers.length = 0; },
 });
 noxer.apply({ casting: true, nox: true });
 assert.deepStrictEqual(steps.splice(0), ["casting false"], "no Lumos lit, nothing to put out");
@@ -202,7 +206,17 @@ noxer.apply({ casting: true });
 assert.deepStrictEqual(steps.splice(0), ["casting true", "casting false"], "off unless the server turns it on");
 noxer.apply({ casting: false });
 noxer.apply({ casting: true, nox: true });
-assert.deepStrictEqual(steps.splice(0), ["casting true", "cast Nox", "casting false"]);
+assert.deepStrictEqual(steps.splice(0), ["casting true", "cast Nox"], "the hold waits for Nox");
+assert.deepStrictEqual(noxer.state(), { casting: true, aim: false }, "the server's word stands meanwhile");
+noxer.noteStop("/Game/Spells/Lumos/DA_LumosSpellRecord");
+assert.deepStrictEqual(steps.splice(0), ["casting false"], "Lumos going out holds casting at once");
+assert.strictEqual(noxTimers.length, 0);
+noxer.apply({ casting: false });
+noxer.noteCast("/Game/Spells/Lumos/DA_LumosSpellRecord");
+noxer.apply({ casting: true, nox: true });
+assert.strictEqual(noxTimers.length, 1);
+noxTimers.shift()!();
+assert.deepStrictEqual(steps.splice(0), ["casting true", "cast Nox", "casting false"], "or after a moment, whatever Lumos did");
 noxer.noteStop("/Game/Spells/Lumos/DA_LumosSpellRecord");
 // The server's own casts: refused under a lock but Nox, and nothing on a host without castRecord.
 assert.strictEqual(noxer.castRecord(JSON.stringify({ spell: "Accio" })), false);

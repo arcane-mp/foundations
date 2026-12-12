@@ -793,6 +793,21 @@ async function run(): Promise<void> {
     assert.strictEqual(restarted.coolingDown(olderCooler, "", "Glacius"), false);
     hasActiveCharacter = true;
     restarted.stop();
+    // putOutLumos asks the client for Nox when a lock begins, but not for a player kneeling near death.
+    let kneeling = false;
+    const noxSent: unknown[] = [];
+    const noxService = createSpellService<HmpSpellPlayer>({
+        core: core as never,
+        config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, castingLock: { ...CAST_DEFAULTS.castingLock, putOutLumos: true }, speech: SPEECH_OFF },
+        players: () => [], downed: () => kneeling,
+    });
+    const lit = { id: 12, nickname: "Lit", emit: (name: string, payload?: unknown) => { if (name === "hmp-spells:casting") noxSent.push(JSON.parse(String(payload)).nox); } };
+    noxService.casting.lock(lit, { resource: "hmp-arena" });
+    noxService.casting.unlock(lit, "hmp-arena");
+    kneeling = true;
+    noxService.casting.lock(lit, { resource: "hmp-arena" });
+    assert.deepStrictEqual(noxSent, [true, true, undefined]);
+    noxService.stop();
     // The server's own cast of a game spell: never past a lock or a block, but Nox.
     const recorder = timedService();
     const recorded: string[] = [];
