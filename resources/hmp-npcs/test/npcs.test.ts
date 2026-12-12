@@ -319,6 +319,15 @@ for (let index = 0; index < 30; index++) if (combat.spellHit(1, troll.id, "Confr
 assert.strictEqual(relayed, 19, "20 a second per caster, the one above included");
 clock += 1000;
 assert.strictEqual(combat.spellHit(1, troll.id, "Confringo", 1), true, "a new second");
+// Any argument the host leaves null or undefined drops the claim without throwing.
+for (const args of [[null, troll.id, "Confringo", 1], [1, undefined, "Confringo", 1], [1, troll.id, null, 1], [1, troll.id, "Confringo", undefined]] as const) {
+    assert.strictEqual(combat.spellHit(...(args as unknown as [number, number, unknown, unknown])), false);
+}
+assert.strictEqual(combat.playerDamaged(Number.NaN, 5, troll.id), false);
+assert.strictEqual(combat.playerDamaged(1, null, troll.id), false);
+assert.strictEqual(combat.playerDamaged(1, 5, undefined as never), false);
+assert.strictEqual(combat.playerDied(Number.NaN, troll.id), false);
+assert.strictEqual(combat.playerDied(1, undefined), false);
 assert.strictEqual(combat.died(troll.id), true);
 assert.strictEqual(combat.playerDamaged(1, 5, troll.id), false, "a dead NPC leaves the registry");
 

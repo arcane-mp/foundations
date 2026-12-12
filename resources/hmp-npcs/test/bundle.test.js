@@ -48,6 +48,12 @@ handlers.get("playerDied")({ id: 4 }, 10);
 handlers.get("playerDied")({ id: 4 }, null);
 handlers.get("playerDamaged")({ id: 4 }, 12, 10, "Wolf");
 handlers.get("npcSpellHit")(5, 10, "Confringo", 80);
+// A host that leaves an argument out drops the claim instead of throwing.
+handlers.get("playerDied")(null, 10);
+handlers.get("playerDied")({ id: 4 });
+handlers.get("playerDamaged")(undefined, 12, 10, "Wolf");
+handlers.get("playerDamaged")({ id: 4 }, null, null, null);
+handlers.get("npcSpellHit")(null, null, null, null);
 assert.deepStrictEqual(emitted.slice(2).map((event) => [event.name, event.payload.npc.id, event.payload.playerId]), [["hmp:npcs:playerKilled", 10, 4], ["hmp:npcs:playerDamaged", 10, 4]]);
 handlers.get("npcDied")(10);
 assert.strictEqual(exportsMap.get("status")().managed, 0);
