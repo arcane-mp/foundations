@@ -258,7 +258,8 @@ fails at once as `unsupported`, the player is told so, and nothing is granted.
 - `loadouts.getAssignments/setAssignments/setSlot` inspect or change character-scoped slots.
 - `casting.lock/unlock/clear/list/isLocked/state/enabled` hold a player's casting off, and
   `casting.block/unblock/blocks/isBlocked` only some spells (see below).
-- `cooldown(player, spell, seconds)` and `clearCooldowns(player)` set and end spell cooldowns (see below).
+- `cooldown(player, spell, seconds, { resource })` and `clearCooldowns(player, { resource })` set and end spell
+  cooldowns (see below).
 - `castRecord(player, spell)` casts one of the game's own spells on the player's client (see below).
 - `status()` reports catalog, rule, synchronization, and lifecycle state.
 
@@ -365,25 +366,34 @@ policy keeps from the player.
 ## Cooldowns
 
 The server can put one of a player's spells on cooldown, by its gameplay name as `Spells.loadout()` names it
-(`"Confringo"`) or a defined spell's id:
+(`"Confringo"`) or a defined spell's id, under an owner resource:
 
 ```ts
-Spells.cooldown(player, "Confringo", 10); // 0-3600 seconds; 0 ends it
-await Spells.clearCooldowns(player);
+Spells.cooldown(player, "Apparition", 600, { resource: "hmp-jail" }); // 0-3600 seconds; 0 ends this owner's
+await Spells.clearCooldowns(player, { resource: "hmp-arena" });
 ```
 
 On ArcaneMP `1.18` or newer the player's own client shows it on the spell bar and the game refuses the cast until
-it runs out (`player.setSpellCooldown`), and `cooldown` returns true. The client is the player's own and can
-ignore it, and the game forgets it when the player rejoins, so the server keeps its own copy, by character, and
-refuses a reported cast of that spell while it runs as it does one under a casting lock (`cooling-down`), matched
-by name, by id or by lock, so `"Spell_Wingardium"` and `"Wingardium"` are one spell here. A cast
-reported in the first half second is let through, as it may have left before the client heard. The server sends
-the rest of a running cooldown again when the client restarts `hmp-spells` or the character loads.
+it runs out (`player.setSpellCooldown`), and `cooldown` returns true. The game holds one cooldown per spell, so
+it is always given the longest any owner still holds: another owner's shorter cooldown, or its 0, never cuts a
+penalty short. The client is the player's own and can ignore it, and the game forgets it when the player rejoins,
+so the server keeps its own copy and refuses a reported cast of that spell while any owner's runs, as it does one
+under a casting lock (`cooling-down`), matched by name, by id or by lock, so `"Spell_Wingardium"` and
+`"Wingardium"` are one spell here. A cast reported in the first half second is let through, as it may have left
+before the client heard.
 
-`clearCooldowns` ends every cooldown `cooldown` set on the player's character and, on their client, those of every
-native spell on their saved loadouts, which is where a cast's own cooldown can run; it resolves to how many spells
-the host was told to clear. On an older host `cooldown` returns false and sets nothing on the client, the server
-still refuses casts by its own copy, and `clearCooldowns` ends only that copy and resolves to 0.
+The copy is kept on the active character, as absolute expiries under the `hmp-spells:cooldowns` metadata key, so it
+outlasts a rejoin and a restart of `hmp-spells`. It is read when the character loads (and, after a restart, for
+everyone already here), and what is left is sent to the client again once its world is ready
+(`worldReady`, `loadingFinished`) and when the client restarts `hmp-spells`. A player without a character keeps
+theirs only until they leave.
+
+`clearCooldowns` ends the owner's own cooldowns and, on the client, the game's own on every native spell the
+player's saved loadouts slot and every defined spell their policy unlocks, which is where a cast's own cooldown can
+run. Another owner's cooldown on one of those spells stands: the client gets what is left of it instead of 0. It
+resolves to how many spells the host was told about. On an older host `cooldown` returns false and sets nothing on
+the client, the server still refuses casts by its own copy, and `clearCooldowns` changes nothing and resolves to 0,
+as a server entry goes only once the host has taken the clear; end one there with `cooldown(..., 0, ...)`.
 
 ## Advisory spell-cast event
 

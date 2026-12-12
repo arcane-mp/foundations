@@ -1,10 +1,11 @@
 import catalogModule = require("../shared/catalog");
 import loadoutsModule = require("../shared/loadouts");
 import castingModule = require("./casting");
+import cooldownsModule = require("./cooldowns");
 import configModule = require("./config");
 import policyModule = require("./policy");
 import providersModule = require("../shared/providers");
-import type { HmpDefinedSpell, HmpDefinedSpellInfo, HmpSpellEntitlements, HmpSpellLesson, HmpSpellLoadoutAssignments, HmpSpellPlayer, HmpSpellProviderDefinition, HmpSpellProviderInfo, HmpSpellRule } from "../types";
+import type { HmpDefinedSpell, HmpDefinedSpellInfo, HmpSpellCooldownOptions, HmpSpellEntitlements, HmpSpellLesson, HmpSpellLoadoutAssignments, HmpSpellPlayer, HmpSpellProviderDefinition, HmpSpellProviderInfo, HmpSpellRule } from "../types";
 import type { SpellDependencies, SpellService } from "./internal";
 
 const { createCatalog, resolveSpell } = catalogModule;
@@ -12,11 +13,11 @@ const { cloneLoadoutAssignments, normalizeLoadoutAssignments, normalizeSlotSpell
 const { normalizeProvider, resolveProvidedSpell } = providersModule;
 const { normalizeDefinition, normalizeRule } = configModule;
 const { createCastingLocks } = castingModule;
+const { createCooldowns } = cooldownsModule;
 const { evaluateRules, ALL_LOCKS } = policyModule;
 const METADATA_KEY = "hmp-spells:entitlements";
 const ASSIGNMENTS_METADATA_KEY = "hmp-spells:loadout-assignments";
-// A cast reported this soon after its cooldown began may have left before the client heard of it.
-const COOLDOWN_GRACE_MS = 500;
+const COOLDOWNS_METADATA_KEY = "hmp-spells:cooldowns";
 
 function sanitizeEntitlements(raw: unknown): HmpSpellEntitlements {
     const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -61,11 +62,18 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
     const definitionOwners = new Map<string, { id: string; resource: string; lock: string }>();
     // A removed spell lives on in connected clients until they reconnect, so keep re-locking it.
     const retiredLocks = new Set<string>();
-    // Cooldowns set here, by character (by player without one), keyed by lower-cased spell. The host's own copy is
-    // the client's to keep and a rejoin forgets it, so the server refuses casts and re-sends from this one.
-    const cooldownTable = new Map<string, Map<string, { spell: string; lock: string | null; startedAt: number; until: number }>>();
     let stopped = false;
     // The client applies the server's word through the host's own casting and aim holds.
+    const cooldowns = createCooldowns<P>({
+        now,
+        resolveLock: (spell) => catalog.resolve(spell),
+        character: (player) => activeCharacter(player)?.id ?? null,
+        store: {
+            read: (characterId) => core.metadata.getCharacter(characterId, COOLDOWNS_METADATA_KEY),
+            write: (characterId, value) => core.metadata.setCharacter(characterId, COOLDOWNS_METADATA_KEY, value),
+        },
+        warn: dependencies.warn,
+    });
     const casting = createCastingLocks<P>({
         enabled: config.castingLock.enabled,
         send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(config.castingLock.putOutLumos ? { ...state, nox: true } : state)),
@@ -433,77 +441,17 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         return true;
     }
 
-    function cooldownOwner(player: P): string {
-        const character = activeCharacter(player);
-        return character ? `character:${character.id}` : `player:${Number(player.id)}`;
-    }
-
-    function hostCooldown(player: P, spell: string, seconds: number): boolean {
-        if (typeof player.setSpellCooldown !== "function") return false;
-        try { player.setSpellCooldown(spell, seconds); return true; }
-        catch (_) { return false; } // gone already
-    }
-
-    function pruneCooldowns(at: number): void {
-        for (const [owner, held] of cooldownTable) {
-            for (const [key, entry] of held) if (entry.until <= at) held.delete(key);
-            if (!held.size) cooldownTable.delete(owner);
-        }
-    }
-
-    function cooldown(player: P, rawSpell: string, rawSeconds: number): boolean {
-        if (stopped) throw new Error("hmp-spells is stopped");
-        const spell = String(rawSpell ?? "").trim();
-        if (!spell || spell.length > 64) throw new TypeError("spell must be a name of 1-64 characters");
-        const seconds = Number(rawSeconds);
-        if (!Number.isFinite(seconds) || seconds < 0 || seconds > 3600) throw new TypeError("seconds must be from 0 to 3600");
-        const at = now();
-        pruneCooldowns(at);
-        const owner = cooldownOwner(player);
-        const held = cooldownTable.get(owner) ?? new Map<string, { spell: string; lock: string | null; startedAt: number; until: number }>();
-        if (seconds > 0) held.set(spell.toLowerCase(), { spell, lock: catalog.resolve(spell), startedAt: at, until: at + seconds * 1000 });
-        else held.delete(spell.toLowerCase());
-        if (held.size) cooldownTable.set(owner, held);
-        else cooldownTable.delete(owner);
-        return hostCooldown(player, spell, seconds);
-    }
-
-    // The game's own cooldowns are the client's: the spells it can have running are the ones its loadouts slot.
-    async function clearCooldowns(player: P): Promise<number> {
-        if (stopped) throw new Error("hmp-spells is stopped");
-        const spells = new Map<string, string>();
-        const owner = cooldownOwner(player);
-        for (const entry of cooldownTable.get(owner)?.values() ?? []) spells.set(entry.spell.toLowerCase(), entry.spell);
-        cooldownTable.delete(owner);
-        for (const spellRef of (await readAssignments(player))?.flat() ?? []) {
+    // The game's own cooldowns are the client's: the spells it can have running are the ones its loadouts slot and
+    // the defined spells its policy unlocks.
+    async function clearCooldowns(player: P, options: HmpSpellCooldownOptions): Promise<number> {
+        const { assignments, policy } = await resolve(player);
+        const spells: string[] = [];
+        for (const spellRef of assignments?.flat() ?? []) {
             const spell = spellRef ? resolveProviderSpell(spellRef) : null;
-            const name = spell?.kind === "native" ? spell.nativeName : null;
-            if (name && name.length <= 64) spells.set(name.toLowerCase(), name);
+            if (spell?.kind === "native" && spell.nativeName) spells.push(spell.nativeName);
         }
-        let cleared = 0;
-        for (const spell of spells.values()) if (hostCooldown(player, spell, 0)) cleared++;
-        return cleared;
-    }
-
-    function coolingDown(player: P, spell: string, name: string): boolean {
-        const held = cooldownTable.get(cooldownOwner(player));
-        if (!held) return false;
-        const at = now();
-        // By name or id, or by lock: "Spell_Wingardium" and "Wingardium" are one spell.
-        const keys = [spell, name].filter(Boolean).map((key) => key.toLowerCase());
-        const locks = [spell, name].map((key) => key ? catalog.resolve(key) : null).filter(Boolean);
-        return [...held].some(([key, entry]) => at < entry.until && at - entry.startedAt >= COOLDOWN_GRACE_MS
-            && (keys.includes(key) || (!!entry.lock && locks.includes(entry.lock))));
-    }
-
-    function syncCooldowns(player: P): number {
-        if (stopped) return 0;
-        const at = now();
-        let sent = 0;
-        for (const entry of cooldownTable.get(cooldownOwner(player))?.values() ?? []) {
-            if (entry.until > at && hostCooldown(player, entry.spell, Math.min(3600, (entry.until - at) / 1000))) sent++;
-        }
-        return sent;
+        for (const definition of hostDefinitions()) if (policy.unlockSpells.includes(definition.lock)) spells.push(definition.id);
+        return cooldowns.clear(player, options?.resource, spells);
     }
 
     return Object.freeze({
@@ -544,9 +492,9 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         }),
         acceptLessonResult,
         // A character's cooldowns outlive a rejoin; a player's without one do not.
-        forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); casting.forget(player); cooldownTable.delete(`player:${Number(player.id)}`); },
+        forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
         syncCasting: casting.sync,
-        cooldown, clearCooldowns, coolingDown, syncCooldowns, castRecord,
+        cooldown: cooldowns.set, clearCooldowns, coolingDown: cooldowns.coolingDown, loadCooldowns: cooldowns.load, syncCooldowns: cooldowns.sync, castRecord,
         casting: Object.freeze({
             enabled: casting.enabled, lock: casting.lock, unlock: casting.unlock, clear: casting.clear,
             list: casting.list, isLocked: casting.isLocked, state: casting.state,
@@ -564,7 +512,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         stop: () => {
             stopped = true; synced.clear(); runtimeRules.clear(); runtimeProviders.clear();
             for (const entry of [...definitionOwners.values()]) dropDefinition(entry);
-            retiredLocks.clear(); pendingLessons.clear(); casting.stop(); cooldownTable.clear();
+            retiredLocks.clear(); pendingLessons.clear(); casting.stop(); cooldowns.stop();
         },
     });
 }

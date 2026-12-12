@@ -694,73 +694,95 @@ async function run(): Promise<void> {
     client.stop();
     assert.deepStrictEqual(policies.at(-1), { ids: [], loadouts: -1, relock: [] });
 
-    // Cooldowns: the host's goes on the spell bar, and the server keeps its own copy by character.
+    // Cooldowns: the host's goes on the spell bar, and the server keeps its own copy by character and owner.
     let clock = 10_000;
     const cooled: string[] = [];
     const cooler = { id: 9, nickname: "Cooler", emit() {}, setSpellCooldown: (spell: string, seconds: number) => { cooled.push(`${spell} ${seconds}`); } };
-    const timed = createSpellService<HmpSpellPlayer>({
+    const timedService = () => createSpellService<HmpSpellPlayer>({
         core: core as never,
         config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
         players: () => [cooler], now: () => clock,
     });
+    const timed = timedService();
+    const arena = { resource: "hmp-arena" };
+    const jail = { resource: "hmp-jail" };
     hasActiveCharacter = true;
     activeCharacterId = 51;
-    assert.strictEqual(timed.cooldown(cooler, "Confringo", 10), true);
+    assert.strictEqual(timed.cooldown(cooler, "Confringo", 10, arena), true);
     assert.deepStrictEqual(cooled.splice(0), ["Confringo 10"]);
-    assert.throws(() => timed.cooldown(cooler, "", 1), /1-64 characters/);
-    assert.throws(() => timed.cooldown(cooler, "Confringo", 3601), /0 to 3600/);
+    assert.throws(() => timed.cooldown(cooler, "", 1, arena), /1-64 characters/);
+    assert.throws(() => timed.cooldown(cooler, "Confringo", 3601, arena), /0 to 3600/);
+    assert.throws(() => timed.cooldown(cooler, "Confringo", 1, { resource: "bad resource" }), /resource is invalid/);
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Confringo/DA_ConfringoSpellRecord", "confringo"), false, "a cast already on its way is let through");
     clock += 1000;
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Confringo/DA_ConfringoSpellRecord", "confringo"), true);
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Lumos/DA_LumosSpellRecord", "Lumos"), false);
-    timed.cooldown(cooler, "Spell_Wingardium", 5);
+    timed.cooldown(cooler, "Spell_Wingardium", 5, arena);
     clock += 1000;
     assert.strictEqual(timed.coolingDown(cooler, "/Game/Spells/Wingardium/DA_WingardiumSpellRecord", "Wingardium"), true, "a lock id matches the spell's name");
-    timed.cooldown(cooler, "Spell_Wingardium", 0);
+    timed.cooldown(cooler, "Spell_Wingardium", 0, arena);
+    // Owners stand apart: the host is never given less than another owner still holds.
     cooled.length = 0;
+    timed.cooldown(cooler, "Apparition", 600, jail);
+    timed.cooldown(cooler, "Apparition", 5, arena);
+    timed.cooldown(cooler, "Apparition", 0, arena);
+    assert.deepStrictEqual(cooled.splice(0), ["Apparition 600", "Apparition 600", "Apparition 600"]);
     // A rejoin: the game forgot it, so the client gets what is left.
     timed.forgetPlayer(cooler);
-    assert.strictEqual(timed.syncCooldowns(cooler), 1);
-    assert.deepStrictEqual(cooled.splice(0), ["Confringo 8"]);
+    assert.strictEqual(await timed.syncCooldowns(cooler), 2);
+    assert.deepStrictEqual(cooled.splice(0).sort(), ["Apparition 600", "Confringo 8"]);
     activeCharacterId = 52;
     assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "another character has its own");
     activeCharacterId = 51;
     clock += 9000;
     assert.strictEqual(timed.coolingDown(cooler, "", "Confringo"), false, "a cooldown runs out");
-    assert.strictEqual(timed.cooldown(cooler, "Firestorm", 30), true);
-    clock += 1000;
-    assert.strictEqual(timed.cooldown(cooler, "firestorm", 0), true, "0 ends it");
-    assert.strictEqual(timed.coolingDown(cooler, "Firestorm", "Firestorm"), false);
+    // Clearing one owner's: its own, and the game's on the loadout's spells, but never another owner's.
+    metadata.set(`51:${ASSIGNMENTS_METADATA_KEY}`, { version: 2, assignments: [["native:Lumos", "native:Apparition", null, null], ["native:Lumos", null, null, null], [null, null, null, null], ["record:/MyMod/Spells/DA_A.DA_A", null, null, null]] });
+    timed.cooldown(cooler, "Glacius", 20, { resource: "hmp-duels" });
     cooled.length = 0;
-    // Clearing reaches the set ones and every native spell on the saved loadouts.
-    metadata.set(`51:${ASSIGNMENTS_METADATA_KEY}`, { version: 2, assignments: [["native:Lumos", "native:Accio", null, null], ["native:Lumos", null, null, null], [null, null, null, null], ["record:/MyMod/Spells/DA_A.DA_A", null, null, null]] });
-    timed.cooldown(cooler, "Glacius", 20);
-    cooled.length = 0;
-    assert.strictEqual(await timed.clearCooldowns(cooler), 3);
-    assert.deepStrictEqual(cooled.sort(), ["Accio 0", "Glacius 0", "Lumos 0"]);
+    assert.strictEqual(await timed.clearCooldowns(cooler, { resource: "hmp-duels" }), 3);
+    assert.deepStrictEqual(cooled.sort(), ["Apparition 591", "Glacius 0", "Lumos 0"], "the jail's Apparition stands");
     clock += 1000;
     assert.strictEqual(timed.coolingDown(cooler, "Glacius", "Glacius"), false);
-    // A host before ArcaneMP 1.18: the server still keeps and refuses by its copy.
+    assert.strictEqual(timed.coolingDown(cooler, "", "Apparition"), true);
+    // Stored on the character as absolute expiries: a restarted hmp-spells reads them back.
+    await new Promise(setImmediate);
+    assert.deepStrictEqual(metadata.get("51:hmp-spells:cooldowns"), { version: 1, cooldowns: [{ resource: "hmp-jail", spell: "Apparition", until: 10_000 + 2000 + 600_000 }] });
+    timed.stop();
+    const restarted = timedService();
+    assert.strictEqual(restarted.coolingDown(cooler, "", "Apparition"), false, "nothing before the read");
+    await restarted.loadCooldowns(cooler);
+    assert.strictEqual(restarted.coolingDown(cooler, "", "Apparition"), true);
+    cooled.length = 0;
+    assert.strictEqual(await restarted.syncCooldowns(cooler), 1);
+    assert.deepStrictEqual(cooled.splice(0), ["Apparition 590"]);
+    // A host before ArcaneMP 1.18: the server keeps and refuses by its copy, and a clear changes nothing.
     const olderCooler = { id: 10, nickname: "Older", emit() {} };
-    assert.strictEqual(timed.cooldown(olderCooler, "Glacius", 20), false);
+    hasActiveCharacter = false;
+    assert.strictEqual(restarted.cooldown(olderCooler, "Glacius", 20, arena), false);
     clock += 1000;
-    assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), true);
-    assert.strictEqual(await timed.clearCooldowns(olderCooler), 0);
-    assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), false);
+    assert.strictEqual(restarted.coolingDown(olderCooler, "", "Glacius"), true);
+    assert.strictEqual(await restarted.clearCooldowns(olderCooler, arena), 0);
+    assert.strictEqual(restarted.coolingDown(olderCooler, "", "Glacius"), true, "the server's entry stays while the client's could");
+    assert.strictEqual(restarted.cooldown(olderCooler, "Glacius", 0, arena), false);
+    assert.strictEqual(restarted.coolingDown(olderCooler, "", "Glacius"), false);
+    hasActiveCharacter = true;
+    restarted.stop();
     // The server's own cast of a game spell: never past a lock or a block, but Nox.
+    const recorder = timedService();
     const recorded: string[] = [];
     const caster = { id: 11, nickname: "Caster", emit: (name: string, payload?: unknown) => { if (name === "hmp-spells:cast-record") recorded.push(JSON.parse(String(payload)).spell); } };
-    assert.strictEqual(timed.castRecord(caster, "Lumos"), true);
-    assert.throws(() => timed.castRecord(caster, "bad spell"), /short name or a record path/);
-    timed.casting.lock(caster, { resource: "hmp-arena" });
-    assert.strictEqual(timed.castRecord(caster, "Accio"), false);
-    assert.strictEqual(timed.castRecord(caster, "Nox"), true, "putting a light out is no cast the lock keeps");
-    timed.casting.unlock(caster, "hmp-arena");
-    timed.casting.block(caster, { resource: "hmp-arena", spells: ["/Game/Spells/Accio/DA_AccioSpellRecord"] });
-    assert.strictEqual(timed.castRecord(caster, "/Game/Spells/Accio/DA_AccioSpellRecord"), false);
+    assert.strictEqual(recorder.castRecord(caster, "Lumos"), true);
+    assert.throws(() => recorder.castRecord(caster, "bad spell"), /short name or a record path/);
+    recorder.casting.lock(caster, { resource: "hmp-arena" });
+    assert.strictEqual(recorder.castRecord(caster, "Accio"), false);
+    assert.strictEqual(recorder.castRecord(caster, "Nox"), true, "putting a light out is no cast the lock keeps");
+    recorder.casting.unlock(caster, "hmp-arena");
+    recorder.casting.block(caster, { resource: "hmp-arena", spells: ["/Game/Spells/Accio/DA_AccioSpellRecord"] });
+    assert.strictEqual(recorder.castRecord(caster, "/Game/Spells/Accio/DA_AccioSpellRecord"), false);
     assert.deepStrictEqual(recorded, ["Lumos", "Nox"]);
-    timed.stop();
-    assert.throws(() => timed.cooldown(cooler, "Glacius", 1), /stopped/);
+    recorder.stop();
+    assert.throws(() => recorder.cooldown(cooler, "Glacius", 1, arena), /stopped/);
 }
 
 run().then(() => console.log("hmp-spells tests passed"));

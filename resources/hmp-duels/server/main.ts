@@ -104,7 +104,7 @@ const duels = createDuelService({
         const player = PlayerManager.getById(id);
         const spells = spellsOf();
         if (!player || typeof player.setSpellCooldown !== "function" || typeof spells?.clearCooldowns !== "function") return;
-        spells.clearCooldowns(player).catch((error) => logger.warn(`Could not reset spell cooldowns for #${id}: ${messageOf(error)}`));
+        spells.clearCooldowns(player, { resource: "hmp-duels" }).catch((error) => logger.warn(`Could not reset spell cooldowns for #${id}: ${messageOf(error)}`));
     },
     // Each duelist's client holds its own dodge, through LocalPlayer.setDodgeEnabled.
     dodge: loaded.dodge !== false,

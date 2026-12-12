@@ -349,7 +349,7 @@ async function assignmentSaveContract() {
     await new Promise(setImmediate);
     assert.strictEqual(serverReplies.length, 1, "past maxPerSecond, and a raw lock id, map to nothing");
     // A cooldown the server set: kept here on a host without setSpellCooldown, and checked once it is half a second old.
-    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 30), false);
+    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 30, { resource: "hmp-arena" }), false);
     // A locked caster's incantation is still raised, but the server tells their client to cast nothing.
     await new Promise((resolve) => setTimeout(resolve, 1100));
     serverReplies.length = 0;
@@ -365,7 +365,7 @@ async function assignmentSaveContract() {
     serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Lumos/DA_LumosSpellRecord", name: "Lumos" }));
     await new Promise(setImmediate);
     assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.reason]), [["hmp:spells:cast-refused", "cooling-down"]]);
-    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 0), false);
+    assert.strictEqual(serverExports.get("cooldown")(player, "Lumos", 0, { resource: "hmp-arena" }), false);
 
     serverHandlers.get("resourceStop")("hmp-spells");
     assert.deepStrictEqual(removedSpells, ["Firestorm"], "stopping hmp-spells removes the spells it defined");

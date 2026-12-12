@@ -333,6 +333,11 @@ export interface HmpSpellIncantationReport<P = HmpSpellPlayer> {
 /** The `hmp:spells:stopped` payload: a toggle spell the caster had on went off. The caster's client's word too. */
 export type HmpSpellStopReport<P = HmpSpellPlayer> = Omit<HmpSpellCastReport<P>, "cast">;
 
+export interface HmpSpellCooldownOptions {
+    /** The owning resource: its cooldowns stand apart from other resources' on the same spell. */
+    resource: string;
+}
+
 /** A slotted spell cooling down (client `cooldowns()`), in seconds at the rate the game drains it now. */
 export interface HmpSpellCooldown {
     /** The gameplay name the slot projects and the game keys its cooldown by. */
@@ -438,15 +443,17 @@ export interface HmpSpellsServer<P = HmpSpellPlayer> {
     casting: HmpSpellCastingApi<P>;
     /**
      * Puts a spell (its gameplay name, as `Spells.loadout()` names it, or a defined spell's id) on cooldown for 0-3600
-     * seconds; 0 ends it. The server refuses that spell's reported casts until it runs out and sends it to the player's
-     * client again after a rejoin. True when the host also put it on their spell bar (ArcaneMP 1.18 or newer).
+     * seconds under the owner resource; 0 ends that owner's. The server refuses that spell's reported casts while any
+     * owner's runs, keeps it on the character and sends it to the client again. True when the host also took it
+     * (ArcaneMP 1.18 or newer).
      */
-    cooldown(player: P, spell: string, seconds: number): boolean;
+    cooldown(player: P, spell: string, seconds: number, options: HmpSpellCooldownOptions): boolean;
     /**
-     * Ends every cooldown `cooldown` set on the player's character and, on the player's own client, those of the spells
-     * on their saved loadouts. How many spells the host was told to clear: 0 before ArcaneMP 1.18.
+     * Ends the owner resource's cooldowns and, on the player's own client, the game's own on the spells their loadouts
+     * slot and the defined spells their policy unlocks; another owner's cooldown stands. How many spells the host was
+     * told about: 0 before ArcaneMP 1.18, where nothing changes.
      */
-    clearCooldowns(player: P): Promise<number>;
+    clearCooldowns(player: P, options: HmpSpellCooldownOptions): Promise<number>;
     /**
      * Tells the player's client to cast one of the game's spells through `Spells.castRecord`: a record path, a short name
      * ("Lumos", "Accio") or "Nox" to put out a lit Lumos (short names and Nox: ArcaneMP 1.18 or newer). The server's word,

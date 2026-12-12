@@ -55,9 +55,16 @@ function safeSync(player: HmpSpellPlayer): void {
     spells.policy.sync(player).catch((error) => logger.warn(`Could not sync spell policy for #${player.id}: ${messageOf(error)}`));
 }
 
+function syncCooldowns(player: HmpSpellPlayer): void {
+    spells.syncCooldowns(player).catch((error) => logger.warn(`Could not sync spell cooldowns for #${player.id}: ${messageOf(error)}`));
+}
+
+// A restarted hmp-spells reads the stored cooldowns of whoever is already here.
+for (const player of PlayerManager.getAll()) void spells.loadCooldowns(player);
+
 Events.onClient("hmp-spells:ready", (player: HmpSpellPlayer) => {
     spells.syncCasting(player);
-    spells.syncCooldowns(player);
+    syncCooldowns(player);
     safeSync(player);
 });
 Events.on("playerConnect", safeSync);
@@ -70,18 +77,18 @@ Events.on("hmp:session:ready", (session: unknown) => {
     const player = session && typeof session === "object" && "player" in session ? session.player as HmpSpellPlayer : null;
     if (player) safeSync(player);
 });
+// The cooldowns are read here and sent once the world is ready: the game may not have its spells yet.
 Events.on("hmp:character:loaded", (payload: unknown) => {
     const player = playerFromCharacterPayload(payload);
     if (!player) return;
-    spells.syncCooldowns(player);
+    void spells.loadCooldowns(player);
     safeSync(player);
 });
 Events.on("hmp:character:unloaded", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) safeSync(player); });
 // Character selection can complete before the client has rebuilt its native spell manager.
 // Re-send after both gameplay readiness boundaries so persisted slots are restored after any
 // world-load reset instead of only during the early account/character handshake.
-Events.on("worldReady", safeSync);
-Events.on("loadingFinished", safeSync);
+for (const name of ["worldReady", "loadingFinished"]) Events.on(name, (player: HmpSpellPlayer) => { syncCooldowns(player); safeSync(player); });
 function groupChangePlayers(change: unknown): HmpSpellPlayer[] | undefined {
     const value = change as { scope?: unknown; ownerId?: unknown; group?: { scope?: unknown } } | null;
     const scope = value?.group?.scope ?? value?.scope;
