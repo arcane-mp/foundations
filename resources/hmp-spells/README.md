@@ -328,8 +328,8 @@ is cast for a player kneeling near death. An older client leaves Lumos lit.
 
 Nox may report as a cast of its own or as one of Lumos. For 1.5 s after the server sends Nox (a lock that begins
 with `putOutLumos`, or `castRecord(player, "Nox")`) to a client that can cast it, a reported Lumos or Nox cast is
-taken for that Nox: its client neither counts Lumos as lit nor relays it, and the server refuses it for no lock,
-block or cooldown. The server knows the cast by the spell reported (its path, record or id), never by the name the
+taken for that Nox: its client neither counts Lumos as lit nor relays it, and the server does not refuse it for a
+lock, block or cooldown. The server knows the cast by the spell reported (its path, record or id), never by the name the
 client gives it. On a host before ArcaneMP `1.18` no window opens, and a cast under a lock is refused as before.
 
 A cast reported while the caster is locked is refused (see below). The holds need ArcaneMP `1.16` or newer.
@@ -383,7 +383,9 @@ policy keeps from the player.
 ## Cooldowns
 
 The server can put one of a player's spells on cooldown, by its gameplay name as `Spells.loadout()` names it
-(`"Confringo"`) or a defined spell's id, under an owner resource:
+(`"Confringo"`, `"Expulso"`) or a defined spell's id, under an owner resource. Those are the names the host takes;
+the server keeps and refuses by a lock id (`"Spell_Confringo"`) or a catalog alias (`"Bombarda"`) too, but the host
+may not know one, so the client may not show it:
 
 ```ts
 Spells.cooldown(player, "Apparition", 600, { resource: "hmp-jail" }); // 0-3600 seconds; 0 ends this owner's
@@ -392,12 +394,13 @@ await Spells.clearCooldowns(player, { resource: "hmp-arena" });
 
 On ArcaneMP `1.18` or newer the player's own client shows it on the spell bar and the game refuses the cast until
 it runs out (`player.setSpellCooldown`), and `cooldown` returns true. The game holds one cooldown per spell, so
-it is always given the longest any owner still holds: another owner's shorter cooldown, or its 0, never cuts a
-penalty short. The client is the player's own and can ignore it, and the game forgets it when the player rejoins,
-so the server keeps its own copy and refuses a reported cast of that spell while any owner's runs, as it does one
-under a casting lock (`cooling-down`), matched by name, by id or by lock, so `"Spell_Wingardium"` and
-`"Wingardium"` are one spell here. A cast reported in the first half second is let through, as it may have left
-before the client heard.
+it is always given the longest any owner still holds under the same name (case ignored): another owner's shorter
+cooldown, or its 0, never cuts a penalty short. Owners that name one spell two ways (`"Expulso"` and
+`"Spell_Expulso"`) stand apart there, and each is sent under its own name. The client is the player's own and can
+ignore it, and the game forgets it when the player rejoins, so the server keeps its own copy and refuses a reported
+cast of that spell while any owner's runs, as it does one under a casting lock (`cooling-down`). Only that refusal
+matches by name, by id or by lock, so `"Spell_Wingardium"` and `"Wingardium"` are one spell there and nowhere else. A
+cast reported in the first half second is let through, as it may have left before the client heard.
 
 The copy is kept on the active character, as absolute expiries under the `hmp-spells:cooldowns` metadata key, so it
 outlasts a rejoin and a restart of `hmp-spells`. It is read when the character loads (and, after a restart, for
@@ -407,10 +410,12 @@ table for whoever plays, so when a character is unloaded its cooldowns end on th
 still holds; the server keeps them with the character for its next load. A player without a character keeps
 theirs only until they leave.
 
-`clearCooldowns` ends the owner's own cooldowns and, on the client, the game's own on every native spell the
-player's saved loadouts slot and every defined spell their policy unlocks, which is where a cast's own cooldown can
-run. Another owner's cooldown on one of those spells stands: the client gets what is left of it instead of 0. It
-resolves to how many spells the host was told about. On an older host `cooldown` returns false and sets nothing on
+`clearCooldowns` ends the owner's own entries and sends the client a cooldown for every native spell the player's
+saved loadouts slot, every defined spell their policy unlocks and every spell the owner held: 0, or what another
+`hmp-spells` owner still holds on that spell under that name, whose entry stands. A 0 ends whatever the game has
+running on that spell, so it also ends the cooldowns the player's own casts started, and any a resource set straight
+through `player.setSpellCooldown`. A spell that is on no loadout (cast through `castRecord`, say) keeps the game's
+own. It resolves to how many spells the host was told about. On an older host `cooldown` returns false and sets nothing on
 the client, the server still refuses casts by its own copy, and `clearCooldowns` changes nothing and resolves to 0,
 as a server entry goes only once the host has taken the clear; end one there with `cooldown(..., 0, ...)`.
 

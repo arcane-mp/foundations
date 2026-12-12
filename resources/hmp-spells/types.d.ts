@@ -442,23 +442,26 @@ export interface HmpSpellsServer<P = HmpSpellPlayer> {
     loadouts: HmpSpellLoadoutsApi<P>;
     casting: HmpSpellCastingApi<P>;
     /**
-     * Puts a spell (its gameplay name, as `Spells.loadout()` names it, or a defined spell's id) on cooldown for 0-3600
-     * seconds under the owner resource; 0 ends that owner's. The server refuses that spell's reported casts while any
-     * owner's runs, keeps it on the character and sends it to the client again. True when the host also took it
-     * (ArcaneMP 1.18 or newer).
+     * Puts a spell (its gameplay name, as `Spells.loadout()` names it, or a defined spell's id: the names the host takes)
+     * on cooldown for 0-3600 seconds under the owner resource; 0 ends that owner's. The host is given the longest any
+     * owner holds under the same name. The server refuses that spell's reported casts while any owner's runs, matched by
+     * name, id or lock (`Spell_*`), keeps it on the character and sends it to the client again. True when the host also
+     * took it (ArcaneMP 1.18 or newer).
      */
     cooldown(player: P, spell: string, seconds: number, options: HmpSpellCooldownOptions): boolean;
     /**
-     * Ends the owner resource's cooldowns and, on the player's own client, the game's own on the spells their loadouts
-     * slot and the defined spells their policy unlocks; another owner's cooldown stands. How many spells the host was
-     * told about: 0 before ArcaneMP 1.18, where nothing changes.
+     * Ends the owner resource's entries, and sends the player's own client 0 for every native spell their saved loadouts
+     * slot, every defined spell their policy unlocks and every spell the owner held, which ends the game's own cast
+     * cooldowns on them too. Another hmp-spells owner's entry stands, and the client gets what is left of it on that
+     * spell instead of 0. How many spells the host was told about: 0 before ArcaneMP 1.18, where nothing changes.
      */
     clearCooldowns(player: P, options: HmpSpellCooldownOptions): Promise<number>;
     /**
      * Tells the player's client to cast one of the game's spells through `Spells.castRecord`: a record path, a short name
      * ("Lumos", "Accio") or "Nox" to put out a lit Lumos (short names and Nox: ArcaneMP 1.18 or newer). The server's word,
-     * so the spell policy is not consulted. False, and nothing sent, while a casting lock or a block holds the player,
-     * except for "Nox".
+     * so the spell policy is not consulted. False, and nothing sent, while a casting lock holds the player, a block names
+     * the spell (a short name counts as its DA_<name>SpellRecord) or a server cooldown covers it, except for "Nox". True
+     * means sent: an older client casts only a plugin-rooted mod record.
      */
     castRecord(player: P, spell: string): boolean;
     status(): HmpSpellsStatus;
