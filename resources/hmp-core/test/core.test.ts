@@ -566,6 +566,33 @@ test("raises each unload event once when the player disconnects during the previ
     assert.ok(!loadedWanted, "a load began for an ended session");
 });
 
+test("a player who leaves while the duplicate check yields gets no session", async () => {
+    let onEnded: (() => Promise<void>) | null = null;
+    const { core, emitted } = setup({ duplicateSession: "replace-old" }, (name) => (name === "hmp:session:ended" && onEnded ? onEnded() : undefined));
+    await core.start();
+    const first = player(1, "First", { steamId: "100" });
+    const second = player(2, "Second", { steamId: "100" });
+    assert.ok(await core.connect(first));
+    onEnded = async () => { onEnded = null; assert.strictEqual(await core.disconnect(second), false); };
+    assert.strictEqual(await core.connect(second), null);
+    assert.strictEqual(core.sessions.get(second), null, "no session is left behind for the player who left");
+    assert.deepStrictEqual(core.sessions.all(), []);
+    assert.strictEqual(emitted.filter((event) => event.name === "hmp:session:ready").length, 1, "only the first session was announced");
+
+    const grouped = setup({ duplicateSession: "allow-group" });
+    await grouped.core.start();
+    const third = player(3, "Third", { steamId: "200" });
+    const fourth = player(4, "Fourth", { steamId: "200" });
+    const thirdSession = await grouped.core.connect(third);
+    assert.ok(thirdSession);
+    await grouped.core.groups.setAccount(thirdSession.account.id, "admin", 1);
+    const listAccountGroups = grouped.repository.listAccountGroups;
+    grouped.repository.listAccountGroups = async (id: number) => { await grouped.core.disconnect(fourth); return listAccountGroups(id); };
+    assert.strictEqual(await grouped.core.connect(fourth), null);
+    assert.strictEqual(grouped.core.sessions.get(fourth), null);
+    assert.strictEqual(grouped.core.sessions.all().length, 1);
+});
+
 test("allows duplicate sessions for an account group and keeps characters exclusive", async () => {
     const { core } = setup({ duplicateSession: "allow-group" });
     await core.start();

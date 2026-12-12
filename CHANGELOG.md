@@ -37,6 +37,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-core` gives no session to a player who leaves while the duplicate-session check is still running.
+  With `replace-old` the old session's teardown yields, and with `allow-group` the account group lookup
+  does; the player's disconnect found no session yet, and the connection then went on to store one and raise
+  `hmp:session:ready` for a player who was gone. That session was never removed, and a later player given
+  the same id took it over, with another account. The connection now stops once the player has left.
+
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered

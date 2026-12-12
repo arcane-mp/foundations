@@ -291,6 +291,7 @@ function createCore(options: CoreOptions) {
                     throw fail("HMP_CORE_DUPLICATE_SESSION", "This account already has an active session");
                 }
             }
+            if (attempts.get(id) !== token) return null;
 
             const session = {
                 player,
