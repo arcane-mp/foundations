@@ -179,8 +179,8 @@ On ArcaneMP `1.18` or newer:
 ```
 
 The host refuses what it doesn't know, so an older host refuses a definition using a newer stat and
-the others stand. Not every game spell is a player spell to the host: a definition on `FiendFyre` is
-refused. The host holds up to 128 defined spells, 32 before ArcaneMP `1.17`, whoever defined them.
+the others stand. Not every game spell is a player spell to the host: a `projectile` or `onHit` part
+naming `FiendFyre` is refused as "not a player spell". The host holds up to 128 defined spells, 32 before ArcaneMP `1.17`, whoever defined them.
 
 Gameplay resources can define their own, owner-scoped like rules and providers:
 
