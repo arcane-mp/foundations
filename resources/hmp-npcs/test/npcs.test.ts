@@ -319,6 +319,31 @@ for (let index = 0; index < 30; index++) if (combat.spellHit(1, troll.id, "Confr
 assert.strictEqual(relayed, 19, "20 a second per caster, the one above included");
 clock += 1000;
 assert.strictEqual(combat.spellHit(1, troll.id, "Confringo", 1), true, "a new second");
+// Maps: a dungeon's coordinates overlap Overland's, so a known map on either side must match the other's.
+const travellers = new Map<number, { id: number; position: { x: number; y: number; z: number }; virtualWorld: number; location(): { areaId: string } | null }>([
+    [11, { id: 11, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "Overland" }) }],
+    [12, { id: 12, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "Azkaban_Dungeon" }) }],
+    [13, { id: 13, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => null }],
+    [14, { id: 14, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "" }) }],
+]);
+const mapped = createNpcsService({
+    config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
+    native: { create: (enemyId: string) => Object.assign(native.create(enemyId, 0, 0, 0), { position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, setVirtualWorld() {} }) },
+    player: (id) => travellers.get(id) || null,
+});
+const sentry = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 }, ownerId: 11 });
+assert.strictEqual(mapped.verifyClaim(sentry.id, 11)?.id, sentry.id, "spawned in its owner's map");
+assert.strictEqual(mapped.verifyClaim(sentry.id, 14)?.id, sentry.id, "\"\" is the shared map");
+assert.strictEqual(mapped.verifyClaim(sentry.id, 12), null, "a dungeon at the same coordinates");
+assert.strictEqual(mapped.verifyClaim(sentry.id, 13), null, "a player whose map is unknown, against a known one");
+assert.strictEqual(mapped.setVirtualWorld(sentry.id, "arena", 0, "Azkaban_Dungeon"), true);
+assert.strictEqual(mapped.verifyClaim(sentry.id, 12)?.id, sentry.id, "setVirtualWorld moved it into the dungeon");
+assert.strictEqual(mapped.verifyClaim(sentry.id, 11), null);
+assert.strictEqual(mapped.setVirtualWorld(sentry.id, "arena", 0), true);
+assert.strictEqual(mapped.verifyClaim(sentry.id, 12)?.id, sentry.id, "left out, the map stays");
+const stray = mapped.spawn({ resource: "arena", enemyId: "Wolf", position: { x: 0, y: 0, z: 0 } });
+assert.strictEqual(mapped.verifyClaim(stray.id, 11), null, "no owner and no map: unknown, against a known one");
+assert.strictEqual(mapped.verifyClaim(stray.id, 13)?.id, stray.id, "both unknown: world and distance decide");
 // Any argument the host leaves null or undefined drops the claim without throwing.
 for (const args of [[null, troll.id, "Confringo", 1], [1, undefined, "Confringo", 1], [1, troll.id, null, 1], [1, troll.id, "Confringo", undefined]] as const) {
     assert.strictEqual(combat.spellHit(...(args as unknown as [number, number, unknown, unknown])), false);

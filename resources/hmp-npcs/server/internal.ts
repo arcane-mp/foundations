@@ -75,6 +75,8 @@ export interface NativePlayer {
     readonly id: number;
     readonly position: HmpNpcVector3;
     readonly virtualWorld?: number;
+    /** The map the player is in, as `areaId`; null while it is unknown (during a world load). */
+    location?(): { areaId: string } | null;
 }
 
 export interface NpcsServiceOptions {

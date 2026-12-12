@@ -14,7 +14,8 @@ global.ExecutionEnvironment = { modVersion: "1.16.2" };
 global.Events = { on: (name, handler) => handlers.set(name, handler), emit: (name, payload) => emitted.push({ name, payload }) };
 const spawns = [];
 const owners = [];
-global.PlayerManager = { getById: (id) => id === 4 ? { id: 4, position: { x: 300, y: 0, z: 0 }, virtualWorld: 0 } : null };
+// In the map the smoke NPC is moved to below, which a claim must share.
+global.PlayerManager = { getById: (id) => id === 4 ? { id: 4, position: { x: 300, y: 0, z: 0 }, virtualWorld: 0, location: () => ({ areaId: "Dungeon_Crypt" }) } : null };
 global.NPC = { create: (enemyId, at) => (spawns.push(at), {
     id: nextId++, enemyId, disposition: at.disposition, ownerId: at.preferredOwnerId, alive: true, scale: 1, health: 100, maxHealth: 100,
     position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, setOwner: (playerId) => (owners.push(playerId), true),

@@ -173,8 +173,12 @@ Events.on("hmp:npcs:playerKilled", ({ npc, playerId }) => {});
 
 Each is the client's claim. It is relayed only when `verifyClaim` passes: the NPC is managed (one
 `npcDied` already removed is not) and alive, the player is connected, both are in the same virtual
-world and within 150 m of each other. The NPC's world is the host's readback, else the one
-`setVirtualWorld` last gave it, else 0; a claim that cannot be checked is dropped. Each player may make 20 `spellHit` and 20 `playerDamaged` claims a second and
+world and map and within 150 m of each other. The NPC's world is the host's readback, else the one
+`setVirtualWorld` last gave it, else 0. The host reports no NPC map, so `hmp-npcs` keeps one: its
+`ownerId`'s `location().areaId` at spawn, then the `map` `setVirtualWorld` gives it (`""` is Overland).
+A map known on one side must match the other's, which must be known too; an NPC spawned without an
+`ownerId` and never given a map has none, so its claims pass only while the player's map is unknown as
+well. A claim that cannot be checked is dropped. Each player may make 20 `spellHit` and 20 `playerDamaged` claims a second and
 3 `playerKilled` claims in 10 seconds; the rest are dropped. A relayed claim says what could have
 happened, not that it did: use it for feeds and effects, never to pay rewards or to override `pvpHit`
 and `pvpDefeat`.
