@@ -188,6 +188,43 @@ const chat = (player, ...args) => handlers.get("chatCommand")(player, `/quidditc
     assert.deepStrictEqual(emitted(guest, "quidditch:lobbyCard").at(-1), { closed: true });
     assert.strictEqual(contextCalls, contextsBefore + 1, "calling off opened a dialog");
 
+    const finite = (args) => args.every((n) => Number.isFinite(n));
+    start(admin, "practice", true);
+    await flush();
+    const ball = objects.get("quidditch:quaffle");
+    const launches = [];
+    ball.setVelocity = (...args) => { launches.push(args); return true; };
+    admin.position = { x: ball.opts.x, y: ball.opts.y, z: ball.opts.z };
+    tick();
+    handlers.get("client:quidditch:pickup")(admin);
+    handlers.get("client:quidditch:throw")(admin, { x: 1 });
+    assert.deepStrictEqual(launches, [], "a throw with a partial aim launched the quaffle");
+    handlers.get("client:quidditch:throw")(admin, { x: 1, y: 0, z: 0 });
+    assert.ok(launches.length === 1 && finite(launches[0]), "a whole aim no longer throws");
+    await chat(admin, "role", "keeper");
+    handlers.get("client:quidditch:block")(admin, { x: 1, z: NaN });
+    assert.strictEqual(launches.length, 2, "the keeper did not clear the ball");
+    assert.ok(finite(launches[1]), `a partial aim cleared the ball at ${launches[1]}`);
+    stop("test");
+    await flush();
+
+    start(admin, "snitchHunt", true);
+    await flush();
+    const bludgers = [...objects.values()].filter((o) => o.model === CONFIG.bludgers.mesh);
+    const home = { ...bludgers[0].position };
+    admin.position = { x: home.x + 300, y: home.y, z: home.z };
+    guest.position = { x: home.x + 50000, y: home.y, z: home.z };
+    tick();
+    await chat(admin, "role", "beater");
+    handlers.get("client:quidditch:swing")(admin, { x: 1 });
+    for (let i = 0; i < 3; i++) tick();
+    assert.ok(bludgers.every((o) => finite([o.position.x, o.position.y, o.position.z])), "a bludger flew on NaN");
+    const gap = Math.max(...bludgers.map((o) => Math.hypot(o.position.x - admin.position.x, o.position.y - admin.position.y, o.position.z - admin.position.z)));
+    assert.ok(gap > 300, `a partial aim left the batted bludger parked at the centre (${Math.round(gap)} from the beater)`);
+    stop("test");
+    await flush();
+    admin.position = guest.position = { x: 0, y: 0, z: 0 };
+
     handlers.get("resourceStop")("hmp-quidditch");
     global.setInterval = realSetInterval;
     global.setTimeout = realSetTimeout;

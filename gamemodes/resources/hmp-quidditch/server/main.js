@@ -139,6 +139,13 @@ const norm = (a) => { const l = len(a) || 1; return scale(a, 1 / l); };
 const dist = (a, b) => len(sub(a, b));
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+function aimOf(aim) {
+    if (!aim || !Number.isFinite(aim.x) || !Number.isFinite(aim.y) || !Number.isFinite(aim.z)) return null;
+    const dir = v(aim.x, aim.y, aim.z);
+    const l = len(dir);
+    return Number.isFinite(l) && l > 1e-6 ? scale(dir, 1 / l) : null;
+}
+
 /**
  * Build the six hoops from the pitch's measured long axis. The goal-plane normal is the axis
  * itself, pointing back toward the centre, which is what the segment test crosses.
@@ -1136,8 +1143,7 @@ function blockBall(seat, aim) {
     if (dist(seat.lastPos, S.ball.pos) > ((CONFIG.keeper && CONFIG.keeper.blockRadius) || 1000)) return false;
     seat.blockedAt = now;
 
-    const dir = aim && typeof aim.x === "number"
-        ? norm(v(aim.x, aim.y, aim.z)) : norm(sub(S.ball.pos, seat.lastPos));
+    const dir = aimOf(aim) || norm(sub(S.ball.pos, seat.lastPos));
     const speed = (CONFIG.keeper && CONFIG.keeper.blockSpeed) || 2400;
     // A cleared ball belongs to nobody: the keeper should not become the scorer if it later goes in,
     // and the scoring-area rule would wave that off anyway.
@@ -1182,7 +1188,7 @@ function swingAt(seat, aim) {
     seat.swungAt = now;
 
     // No aim reported yet? Send it away from the swinger, which is the sane default.
-    const dir = aim && typeof aim.x === "number" ? norm(v(aim.x, aim.y, aim.z)) : norm(sub(b.pos, seat.lastPos));
+    const dir = aimOf(aim) || norm(sub(b.pos, seat.lastPos));
     b.vel = dir;
     b.speed = CONFIG.bludgers.swingSpeed || 2600;
     b.cur = CONFIG.bludgers.speedMin;
@@ -2341,12 +2347,12 @@ Events.onClient("quidditch:throw", (player, raw) => {
     const seat = seatOf(player);
     if (!seat || !S || S.ball.carrier !== player.id) return;
     const aim = payload(raw);
-    if (!aim || typeof aim.x !== "number") return;
+    const dir = aimOf(aim);
+    if (!dir) return;
 
     // The client supplies aim only; the server re-derives the launch from its own positions and
     // clamps the speed, so a forged payload cannot produce an impossible throw.
     const from = add(seat.lastPos, v(0, 0, 60));
-    const dir = norm(v(aim.x, aim.y, aim.z));
     const speed = clamp(Number(aim.speed) || CONFIG.ball.throwSpeed, 0, CONFIG.ball.throwSpeedMax);
     S.ball.carrier = null;
     S.ball.loose = true;

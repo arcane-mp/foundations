@@ -37,6 +37,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-quidditch` takes a client's aim only when it is three finite numbers that point somewhere. The
+  throw, keeper block and Beater swing handlers checked `aim.x` alone, so an aim with `y` or `z` missing
+  made the launch NaN: a batted Bludger was put back at the centre of the pitch every tick for the rest
+  of the match, and the quaffle was given a NaN velocity. A partial aim is now ignored: a throw does not
+  happen, and a block or swing uses its usual direction away from the player.
 - `hmp-inventory` uses the item a player picks in the inventory screen. The host hands `onClient` handlers
   the payload already parsed, and the use handler parsed it again as JSON text, which failed on the object
   and left an empty target: every pick from the screen fell through to custom slot `NaN` and answered
