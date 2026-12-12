@@ -360,6 +360,10 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         try { object = dependencies.entities?.resolve("worldObject", Number(definition.entity?.id))?.handle; }
         catch (_) { object = undefined; }
         if (!seat || !object || typeof player.attachTo !== "function") return false;
+        if (heldElsewhere(player)) {
+            ui.notify(player, { description: messages.unavailable, tone: "warning" });
+            return false;
+        }
         let attached = false;
         try {
             attached = player.attachTo(object, {
@@ -374,6 +378,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (emit(player, "hmp-interact:seat", { id: definition.id, ridden: true })) return true;
         unride(player, definition);
         return false;
+    }
+
+    /** Whether the host has the player on any object already: attaching again would move another resource's ride. */
+    function heldElsewhere(player: P): boolean {
+        try { return typeof player.attachment !== "function" || player.attachment() !== null; }
+        catch (_) { return true; }
     }
 
     /** Whether the player holds a seat on a world object that the host has not yet reported them off. */
@@ -491,6 +501,10 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (!definition || activePlayers.has(owner) || inRange(player, definition) === null) return false;
         // A rider stands up before taking another seat; the host reports when they are off.
         if (definition.seat && riding(owner)) return false;
+        if (ridden(definition) && heldElsewhere(player)) {
+            ui.notify(player, { description: messages.unavailable, tone: "warning" });
+            return false;
+        }
         activePlayers.add(owner);
         try {
             const initial = contextFor(player, definition, null);

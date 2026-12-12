@@ -601,10 +601,11 @@ function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = 
     let cleared = false;
     let resolves = 0;
     const warnings: unknown[] = [];
+    const notices: unknown[] = [];
     const service = createInteractService<TestPlayer>({
         core: { characters: { active: () => null }, groups: { has: async () => true } } as never,
         inventory: { inventory: { has: async () => true } } as never,
-        ui: { notify: () => true, context: async () => null, progress: async () => true } as never,
+        ui: { notify: (_player: TestPlayer, value: unknown) => { notices.push(value); return true; }, context: async () => null, progress: async () => true } as never,
         players: () => [first, second],
         events: { emit() {} },
         entities: options.resolver === false ? undefined : { resolve: (kind, id) => { resolves++; return live.get(`${kind}:${id}`) || null; } },
@@ -618,7 +619,7 @@ function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = 
         .map((message) => JSON.parse(String(message.payload)) as { near: Array<{ id: string; distance: number }> });
     const snapshot = (player: TestPlayer) => JSON.parse(String(player.messages.filter((message) => message.event === "hmp-interact:snapshot").at(-1)?.payload)) as { interactions: Array<Record<string, unknown>> };
     return {
-        service, first, second, live, near, snapshot, warnings,
+        service, first, second, live, near, snapshot, warnings, notices,
         uses: () => uses, ticks: () => ticks, cleared: () => cleared, resolves: () => resolves,
         handler: () => { uses++; },
         advance(milliseconds: number) { clock += milliseconds; },
@@ -922,6 +923,42 @@ test("a rider takes no other seat until the host reports them off, and only thei
     state.service.unregister("boat.seat");
     assert.deepStrictEqual(detaches, [], "unregistering never ends a ride it did not start");
     assert.strictEqual(rides.get(8), broom);
+});
+
+test("never seats a rider whom another resource already carries on its own object", async () => {
+    const state = movingSetup();
+    const broom = { id: 9 };
+    state.live.set("worldObject:5", { position: { x: 100, y: 0, z: 0 }, handle: { id: 5 } });
+    const rides = new Map<number, { id: number }>();
+    const attaches: number[] = [];
+    for (const player of [state.first, state.second]) {
+        Object.assign(player, {
+            attachTo(object: { id: number }) { attaches.push(player.id); rides.set(player.id, object); return true; },
+            detach() { return rides.delete(player.id); },
+            attachment: () => rides.has(player.id) ? { object: rides.get(player.id) } : null,
+        });
+    }
+    let handled = 0;
+    state.service.register({
+        id: "boat.seat", resource: "test", label: "Sit", entity: { kind: "worldObject", id: 5 }, radius: 300,
+        seat: { position: { x: 0, y: 0, z: 0 } },
+        handler: ({ player }) => { handled++; if (player.id === 8) rides.set(8, broom); },
+    });
+    rides.set(7, broom);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), false);
+    assert.deepStrictEqual(attaches, [], "their ride is not moved");
+    assert.strictEqual(rides.get(7), broom);
+    assert.strictEqual(handled, 0, "refused before the handler runs");
+    assert.deepStrictEqual(state.notices, [{ description: DEFAULT_MESSAGES.unavailable, tone: "warning" }]);
+    // Another resource takes the player while the handler runs: the seat is still refused, and handed back.
+    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), false);
+    assert.deepStrictEqual(attaches, []);
+    assert.strictEqual(rides.get(8), broom);
+    assert.strictEqual(state.notices.length, 2);
+    rides.delete(7);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true, "the seat was never taken");
+    assert.deepStrictEqual(attaches, [7]);
 });
 
 test("a seat on a world object stays inert, with one warning, on a host before ArcaneMP 1.17", async () => {
