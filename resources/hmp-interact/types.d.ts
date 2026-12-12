@@ -16,6 +16,8 @@ export interface HmpInteractPlayer {
     attachTo?(object: unknown, options?: { offset?: HmpInteractVector3; yaw?: number; pose?: string }): boolean;
     /** Takes the player off the object they ride; false when they rode nothing (ArcaneMP 1.17 or newer). */
     detach?(): boolean;
+    /** The world object the player rides now, or null (ArcaneMP 1.17 or newer). */
+    attachment?(): { object: { id: number } } | null;
 }
 
 export interface HmpInteractionGroupRequirement {

@@ -291,9 +291,14 @@ Interact.register({
   `player.detach()` and frees the seat when the host reports `playerDetached`. The host also ends the
   ride when the object is destroyed, or the player dies, travels or disconnects, and the seat is free
   again. Unregistering the interaction and stopping `hmp-interact` take the rider off.
+- The server only ever detaches a player while `player.attachment()` says they ride this seat's object.
+  When another resource has moved them onto its own object, a stand-up drops the seat and leaves that
+  ride alone.
+- A rider takes no other seat until the host reports them off this one.
 - A player on a broom or a beast cannot ride; the seat is handed back.
 
-Riding needs ArcaneMP `1.17` or newer for `player.attachTo`, `player.detach` and `playerDetached`. On an
+Riding needs ArcaneMP `1.17` or newer for `player.attachTo`, `player.detach`, `player.attachment` and
+`playerDetached`. On an
 older host the seat registers but stays inert, with one warning: no prompt, no trigger. Other moving
 interactions on the same object work as before. Every other kind of entity still refuses a seat.
 

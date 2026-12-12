@@ -837,6 +837,7 @@ test("rides a world object's seat through the host and frees it only when the ho
         Object.assign(player, {
             attachTo(object: unknown, options: unknown) { calls.push(["attach", player.id, object, options]); if (refuse) return false; riding.add(player.id); return true; },
             detach() { calls.push(["detach", player.id]); return riding.delete(player.id); },
+            attachment: () => riding.has(player.id) ? { object: boat } : null,
         });
     }
     const seated = (player: TestPlayer) => player.messages.filter((message) => message.event === "hmp-interact:seat").map((message) => JSON.parse(String(message.payload)));
@@ -878,6 +879,49 @@ test("rides a world object's seat through the host and frees it only when the ho
     state.service.unregister("boat.seat");
     assert.deepStrictEqual(calls.at(-1), ["detach", 7], "unregistering takes the rider off");
     assert.strictEqual(state.service.detached(state.first, 5), false);
+});
+
+test("a rider takes no other seat until the host reports them off, and only their own ride is ended", async () => {
+    const state = movingSetup();
+    const boat = { id: 5 };
+    const broom = { id: 9 };
+    state.live.set("worldObject:5", { position: { x: 100, y: 0, z: 0 }, handle: boat });
+    state.live.set("worldObject:6", { position: { x: 150, y: 0, z: 0 }, handle: { id: 6 } });
+    const rides = new Map<number, { id: number }>();
+    const detaches: number[] = [];
+    for (const player of [state.first, state.second]) {
+        Object.assign(player, {
+            attachTo(object: { id: number }) { rides.set(player.id, object); return true; },
+            detach() { detaches.push(player.id); return rides.delete(player.id); },
+            attachment: () => rides.has(player.id) ? { object: rides.get(player.id) } : null,
+        });
+    }
+    const unseats = (player: TestPlayer) => player.messages.filter((message) => message.event === "hmp-interact:unseat").length;
+    const seat = { position: { x: 0, y: 0, z: 0 } };
+    state.service.register({ id: "boat.seat", resource: "test", label: "Sit", entity: { kind: "worldObject", id: 5 }, radius: 300, seat });
+    state.service.register({ id: "cart.seat", resource: "test", label: "Sit", entity: { kind: "worldObject", id: 6 }, radius: 300, seat });
+    state.service.register({ id: "bench", resource: "test", label: "Sit", position: { x: 0, y: 0, z: 0 }, seat });
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "cart.seat"), false, "a rider stands up first");
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "bench"), false);
+    assert.strictEqual(rides.get(7), boat);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), false, "the boat seat is still theirs");
+
+    // Another resource carries the rider off on its own object: the seat is dropped, their ride left alone.
+    rides.set(7, broom);
+    assert.strictEqual(state.service.stand(state.first, "boat.seat"), false);
+    assert.deepStrictEqual(detaches, []);
+    assert.strictEqual(rides.get(7), broom);
+    assert.strictEqual(unseats(state.first), 1);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), true, "the dropped seat is free");
+    rides.set(8, broom);
+    state.service.unregister("boat.seat");
+    assert.deepStrictEqual(detaches, [], "unregistering never ends a ride it did not start");
+    assert.strictEqual(rides.get(8), broom);
 });
 
 test("a seat on a world object stays inert, with one warning, on a host before ArcaneMP 1.17", async () => {

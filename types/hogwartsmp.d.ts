@@ -436,6 +436,8 @@ declare global {
         attachTo?(object: HogwartsMpEntity, options?: { offset?: HogwartsMpVector3; yaw?: number; pose?: string }): boolean;
         /** Takes this player off the object they ride (playerDetached reports "script"); false when they rode nothing. ArcaneMP 1.17 or newer. */
         detach?(exit?: { x: number; y: number; z: number; yaw?: number }): boolean;
+        /** The world object this player rides and the offset, or null. ArcaneMP 1.17 or newer. */
+        attachment?(): { object: HogwartsMpEntity; offset: HogwartsMpVector3 } | null;
         location?(): HogwartsMpPlayerLocation | null;
         /** Whether `viewer` sees this player: their setVisibleFor override, else setVisible. True for the player themselves. */
         isVisibleFor?(viewer: HogwartsMpPlayer): boolean;
