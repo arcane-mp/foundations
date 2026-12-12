@@ -21,10 +21,13 @@ interface CastingClientDependencies {
     log?(message: string): void;
     setTimer?(handler: () => void, ms: number): unknown;
     clearTimer?(timer: unknown): void;
+    now?(): number;
 }
 
 // How long a lock waits for Nox to put Lumos out before it holds casting anyway.
 const NOX_HOLD_DELAY_MS = 300;
+// How long after its own Nox a Lumos or Nox cast is taken for that Nox: not lit, and not reported to the server.
+const NOX_WINDOW_MS = 1500;
 
 function parse(raw: unknown): Record<string, unknown> {
     if (typeof raw === "string") {
@@ -43,6 +46,7 @@ function createCastingClient(dependencies: CastingClientDependencies) {
     let blocked: string[] = [];
     // Lumos is a toggle the host reports on and off; nothing else says whether it is lit.
     let lumosLit = false;
+    let noxAt = -Infinity;
     let stopped = false;
 
     function hold(name: "setCastingEnabled" | "setAimEnabled", locked: boolean): boolean {
@@ -55,9 +59,13 @@ function createCastingClient(dependencies: CastingClientDependencies) {
         }
     }
 
+    const now = () => (dependencies.now ?? Date.now)();
+
     function castGameSpell(spell: string): boolean {
         const host = dependencies.spells;
         if (!host || typeof host.castRecord !== "function") return false;
+        // Nox may report as a cast of its own or of Lumos; either is taken for it a moment from now.
+        if (spell.toLowerCase() === "nox") noxAt = now();
         try { return host.castRecord(spell, 0)?.accepted === true; }
         catch (error) {
             dependencies.log?.(`[hmp-spells] castRecord ${spell} failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -66,7 +74,13 @@ function createCastingClient(dependencies: CastingClientDependencies) {
     }
 
     const isLumos = (path: unknown) => /\/Spells\/Lumos\//i.test(String(path ?? ""));
-    const noteCast = (path: unknown): void => { if (isLumos(path)) lumosLit = true; };
+    const isNox = (path: unknown) => /^nox$|\/Spells\/Nox\//i.test(String(path ?? ""));
+    // A cast lights Lumos, unless it is this client's own Nox reporting; false when it is, so it isn't relayed.
+    function noteCast(path: unknown): boolean {
+        if ((isLumos(path) || isNox(path)) && now() - noxAt < NOX_WINDOW_MS) return false;
+        if (isLumos(path)) lumosLit = true;
+        return true;
+    }
 
     function cancelDeferred(): void {
         if (deferred === null) return;

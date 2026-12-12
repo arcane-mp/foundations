@@ -297,10 +297,22 @@ async function assignmentSaveContract() {
     assert.strictEqual(serverEmits.at(-1).payload.reason, "casting-locked");
     assert.deepStrictEqual(JSON.parse(serverReplies.at(-1).payload), { spell: "Firestorm", reason: "casting-locked" });
     assert.strictEqual(serverReplies.at(-1).name, "hmp-spells:fizzle");
+    // A Nox under a lock: refused on a client that can't cast Nox, as before. On ArcaneMP 1.18 the Nox the server sent
+    // reports as Nox or as Lumos and is never refused, but a client's name for a cast changes nothing.
+    const refusals = () => serverEmits.filter((event) => event.name === "hmp:spells:cast-refused").map((event) => event.payload.spell);
     serverEmits.length = 0;
     serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Nox/DA_NoxSpellRecord", name: "Nox" }));
+    assert.deepStrictEqual(refusals(), ["/Game/Spells/Nox/DA_NoxSpellRecord"], "an older client's Nox is refused");
+    player.setSpellCooldown = () => undefined;
+    assert.strictEqual(serverExports.get("castRecord")(player, "Nox"), true);
+    serverEmits.length = 0;
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Lumos/DA_LumosSpellRecord", name: "Lumos" }));
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "Nox", name: "" }));
+    serverHandlers.get("client:hmp-spells:cast")(player, JSON.stringify({ spell: "/Game/Spells/Accio/DA_AccioSpellRecord", name: "Nox" }));
     await new Promise(setImmediate);
-    assert.deepStrictEqual(serverEmits.map((event) => [event.name, event.payload.name]), [["hmp:spells:cast", "Nox"]], "a Nox under a lock is never refused");
+    assert.deepStrictEqual(refusals(), ["/Game/Spells/Accio/DA_AccioSpellRecord"], "only the reported spell is taken for Nox");
+    assert.deepStrictEqual(serverEmits.filter((event) => event.name === "hmp:spells:cast").map((event) => event.payload.spell), ["/Game/Spells/Lumos/DA_LumosSpellRecord", "Nox"]);
+    delete player.setSpellCooldown;
     serverReplies.length = 0;
     serverHandlers.get("client:hmp-spells:ready")(player);
     assert.deepStrictEqual(serverReplies[0] && JSON.parse(serverReplies[0].payload), { casting: true, aim: true }, "a restarted client gets the standing lock back");

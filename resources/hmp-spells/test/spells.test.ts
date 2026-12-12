@@ -820,7 +820,8 @@ async function run(): Promise<void> {
     noxService.casting.unlock(lit, "hmp-arena");
     kneeling = true;
     noxService.casting.lock(lit, { resource: "hmp-arena" });
-    assert.deepStrictEqual(noxSent, [true, true, undefined]);
+    assert.deepStrictEqual(noxSent, [true, undefined, undefined], "only a lock that begins asks for Nox");
+    assert.strictEqual(noxService.noxPending(lit), false, "a client that can't cast Nox opens no window");
     noxService.stop();
     // The server's own cast of a game spell: never past a lock or a block, but Nox.
     const recorder = timedService();
@@ -835,6 +836,14 @@ async function run(): Promise<void> {
     recorder.casting.block(caster, { resource: "hmp-arena", spells: ["/Game/Spells/Accio/DA_AccioSpellRecord"] });
     assert.strictEqual(recorder.castRecord(caster, "/Game/Spells/Accio/DA_AccioSpellRecord"), false);
     assert.deepStrictEqual(recorded, ["Lumos", "Nox"]);
+    // Nox sent to a client that can cast it (ArcaneMP 1.18) opens a short window, for the server's cast checks.
+    const newer = { ...caster, id: 13, setSpellCooldown: () => undefined };
+    assert.strictEqual(recorder.noxPending(caster), false, "an older client's Nox opens none");
+    assert.strictEqual(recorder.noxPending(newer), false);
+    recorder.castRecord(newer, "Nox");
+    assert.strictEqual(recorder.noxPending(newer), true);
+    clock += 1500;
+    assert.strictEqual(recorder.noxPending(newer), false, "and it closes");
     recorder.stop();
     assert.throws(() => recorder.cooldown(cooler, "Glacius", 1, arena), /stopped/);
 

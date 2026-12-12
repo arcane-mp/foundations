@@ -321,8 +321,14 @@ whole lock off: `lock` returns false and nothing is held.
 A lock keeps new casts from starting but leaves a lit Lumos lit. With `putOutLumos` (off by default) a lock that
 begins, any owner's, first puts it out with the game's own Nox (`Spells.castRecord("Nox")`, ArcaneMP `1.18` or
 newer); the client knows Lumos is lit from its own cast and stop reports. It holds casting once Lumos has gone out,
-or after 300 ms, so the hold can't cut Nox short; a cast reported meanwhile is still refused by the server, though a
-reported Nox never is. No Nox is cast for a player kneeling near death. An older client leaves Lumos lit.
+or after 300 ms, so the hold can't cut Nox short; a cast reported meanwhile is still refused by the server. No Nox
+is cast for a player kneeling near death. An older client leaves Lumos lit.
+
+Nox may report as a cast of its own or as one of Lumos. For 1.5 s after the server sends Nox (a lock that begins
+with `putOutLumos`, or `castRecord(player, "Nox")`) to a client that can cast it, a reported Lumos or Nox cast is
+taken for that Nox: its client neither counts Lumos as lit nor relays it, and the server refuses it for no lock,
+block or cooldown. The server knows the cast by the spell reported (its path, record or id), never by the name the
+client gives it. On a host before ArcaneMP `1.18` no window opens, and a cast under a lock is refused as before.
 
 A cast reported while the caster is locked is refused (see below). The holds need ArcaneMP `1.16` or newer.
 An older client has neither and casts as before; the server still keeps the locks and refuses those casts.

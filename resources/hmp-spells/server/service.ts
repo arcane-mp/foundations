@@ -18,6 +18,8 @@ const { evaluateRules, ALL_LOCKS } = policyModule;
 const METADATA_KEY = "hmp-spells:entitlements";
 const ASSIGNMENTS_METADATA_KEY = "hmp-spells:loadout-assignments";
 const COOLDOWNS_METADATA_KEY = "hmp-spells:cooldowns";
+// How long after the server sends Nox a reported Lumos or Nox cast is taken for it.
+const NOX_WINDOW_MS = 1500;
 
 function sanitizeEntitlements(raw: unknown): HmpSpellEntitlements {
     const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -82,9 +84,23 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         },
         warn: dependencies.warn,
     });
+    // When the server last sent each player Nox, which may report as a cast of Nox or of Lumos. Only a client that can
+    // cast Nox (ArcaneMP 1.18, which also brought player.setSpellCooldown) opens one; an older one's casts stay refused.
+    const noxSent = new Map<number, number>();
+    function sendingNox(player: P): void {
+        if (typeof player.setSpellCooldown === "function") noxSent.set(Number(player.id), now());
+    }
+    function noxPending(player: P): boolean {
+        const at = noxSent.get(Number(player?.id));
+        return at !== undefined && now() - at < NOX_WINDOW_MS;
+    }
     const casting = createCastingLocks<P>({
         enabled: config.castingLock.enabled,
-        send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(config.castingLock.putOutLumos && !dependencies.downed?.(player) ? { ...state, nox: true } : state)),
+        send: (player, state) => {
+            const nox = config.castingLock.putOutLumos && state.casting && !dependencies.downed?.(player);
+            if (nox) sendingNox(player);
+            player.emit("hmp-spells:casting", JSON.stringify(nox ? { ...state, nox: true } : state));
+        },
         sendBlocks: (player, spells) => player.emit("hmp-spells:blocks", JSON.stringify({ spells, fizzle: config.fizzleRefusedCasts })),
         now,
     });
@@ -446,6 +462,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         const spell = String(rawSpell ?? "").trim();
         if (!/^(?:[A-Za-z][A-Za-z0-9_]{1,63}|\/[A-Za-z0-9_/.-]{1,299})$/.test(spell)) throw new TypeError("spell must be a short name or a record path");
         if (spell.toLowerCase() !== "nox" && (casting.isLocked(player) || casting.isBlocked(player, spell))) return false;
+        if (spell.toLowerCase() === "nox") sendingNox(player);
         player.emit("hmp-spells:cast-record", JSON.stringify({ spell }));
         return true;
     }
@@ -503,7 +520,8 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         }),
         acceptLessonResult,
         // A character's cooldowns outlive a rejoin; a player's without one do not.
-        forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
+        forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); noxSent.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
+        noxPending,
         syncCasting: casting.sync,
         cooldown: cooldowns.set, clearCooldowns, coolingDown: cooldowns.coolingDown, loadCooldowns: cooldowns.load, syncCooldowns: cooldowns.sync, releaseCooldowns: cooldowns.release, castRecord,
         casting: Object.freeze({

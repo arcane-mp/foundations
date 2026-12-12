@@ -75,7 +75,8 @@ Events.on("hmp-spells:speech-cast", speech.cast);
 Events.on("hmp-spells:assignments-saved", client.acknowledgeAssignments);
 Events.on("hmp-spells:diagnostic", client.diagnostic);
 Events.on("spellAssignment", client.importNativeAssignments);
-Events.on("spellCast", (path: unknown) => { casting.noteCast(path); client.reportCast(path); });
+// The client's own Nox is no cast of the player's, whatever name it reports under.
+Events.on("spellCast", (path: unknown) => { if (casting.noteCast(path)) client.reportCast(path); });
 Events.on("spellStopped", (path: unknown) => { casting.noteStop(path); client.reportStop(path); });
 Events.on("hmp-spells:lesson", client.startLesson);
 Events.on("hmp-spells:lesson-cancel", client.cancelLesson);

@@ -223,9 +223,15 @@ function refuseCast(player: HmpSpellPlayer, spell: string, name: string, reason:
     logger.debug(`Refused ${name || spell} from #${player.id}: ${reason}`);
 }
 
+// The spell a Nox reports under, by what the client reported it as: Nox itself, or Lumos going out. Never its name.
+function putsLumosOut(spell: string): boolean {
+    const value = spell.trim().toLowerCase();
+    return value === "nox" || /\/spells\/(?:lumos|nox)\//.test(value) || /(?:^|[/.])da_(?:lumos|nox)spellrecord(?:\.|$)/.test(value);
+}
+
 function castRefusal(player: HmpSpellPlayer, spell: string, name: string, cast?: HogwartsMpSpellCastInfo): HmpSpellCastRefusal | null {
-    // Nox, which putOutLumos and castRecord send through a lock, puts a light out and is never refused.
-    if (name.toLowerCase() === "nox") return null;
+    // A Nox the server sent a moment ago, through a lock (putOutLumos, castRecord), puts a light out: never refused.
+    if (putsLumosOut(spell) && spells.noxPending(player)) return null;
     if (spells.casting.isLocked(player)) return "casting-locked";
     if (spells.casting.isBlocked(player, spell)) return "spell-blocked";
     if (spells.coolingDown(player, spell, name)) return "cooling-down";

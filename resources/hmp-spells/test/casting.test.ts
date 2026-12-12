@@ -192,11 +192,13 @@ assert.deepStrictEqual(older.applyBlocks({ spells: ["Firestorm"] }), ["Firestorm
 // moment has passed, so the hold can't cut Nox short.
 const steps: string[] = [];
 const noxTimers: Array<() => void> = [];
+let noxClock = 0;
 const noxer = createCastingClient({
     player: { setCastingEnabled: (enabled: boolean) => steps.push(`casting ${enabled}`), setAimEnabled: () => undefined },
     spells: { castRecord: (spell: string) => { steps.push(`cast ${spell}`); return { accepted: true }; } },
     setTimer: (handler) => { noxTimers.push(handler); return noxTimers.length; },
     clearTimer: () => { noxTimers.length = 0; },
+    now: () => noxClock,
 });
 noxer.apply({ casting: true, nox: true });
 assert.deepStrictEqual(steps.splice(0), ["casting false"], "no Lumos lit, nothing to put out");
@@ -211,8 +213,13 @@ assert.deepStrictEqual(noxer.state(), { casting: true, aim: false }, "the server
 noxer.noteStop("/Game/Spells/Lumos/DA_LumosSpellRecord");
 assert.deepStrictEqual(steps.splice(0), ["casting false"], "Lumos going out holds casting at once");
 assert.strictEqual(noxTimers.length, 0);
+// Its own Nox, reported as Lumos or as Nox, lights nothing and is not relayed; a moment later a Lumos cast is the player's.
+assert.strictEqual(noxer.noteCast("/Game/Spells/Lumos/DA_LumosSpellRecord"), false);
+assert.strictEqual(noxer.noteCast("Nox"), false);
 noxer.apply({ casting: false });
-noxer.noteCast("/Game/Spells/Lumos/DA_LumosSpellRecord");
+noxClock += 1500;
+assert.strictEqual(noxer.noteCast("/Game/Spells/Lumos/DA_LumosSpellRecord"), true);
+assert.strictEqual(noxer.noteCast("/Game/Spells/Accio/DA_AccioSpellRecord"), true);
 noxer.apply({ casting: true, nox: true });
 assert.strictEqual(noxTimers.length, 1);
 noxTimers.shift()!();
