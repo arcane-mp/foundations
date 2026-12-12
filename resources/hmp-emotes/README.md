@@ -87,8 +87,10 @@ the game's Controls page (group **Emotes**), `K` by default, which players can r
 Only favourites the player may play go on the wheel, as the menu offers them: rows with a server alias,
 or any row under `allowAll` or for a member of an `editorGroups` group. Each slot shows the alias, or the
 name an allowed row would get. The slots carry no animation, so the game plays nothing itself when one is
-picked: the client sends the slot's number, and the server plays what it put in that slot, after checking
-again that emotes and the wheel are on and that the player may still play it. Starring or unstarring an
+picked: the client sends the slot's number and the name its wheel showed there, and the server plays what
+it put in that slot, after checking again that emotes and the wheel are on, that the slot still holds that
+emote and that the player may still play it. A wheel that opened before the server filled it again plays
+nothing for a changed slot, and its client gets the current slots. Starring or unstarring an
 emote, an alias change and `hmp:groups:changed` fill the wheel again. A pick goes through the menu's rate
 limit.
 

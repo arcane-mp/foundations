@@ -198,6 +198,7 @@ async function emoteWheel(): Promise<void> {
     });
     await service.ready();
     const wheelOf = (who: ReturnType<typeof make>) => who.emitted.filter((entry) => entry.name === "hmp-emotes:wheel").at(-1)?.payload.slots;
+    const wheelCount = (who: ReturnType<typeof make>) => who.emitted.filter((entry) => entry.name === "hmp-emotes:wheel").length;
     // Menu rows: a clip's object path is /Game/<row>.<Base>; an ability's ends _C and sits under Abilities.
     const unaliased = Array.from({ length: 9 }, (_, index) => `Animation/Human/Idle/HU_Idle_${index}_anm`);
     favorites.set(1, ["Animation/Human/Stations/HU_Sit_anm", ...unaliased.slice(0, 2), "Pawn/Student/Abilities/PartialBody/Waving/ABL_Waving", "Animation/Human/Stations/HU_Sit_anm"]);
@@ -208,20 +209,27 @@ async function emoteWheel(): Promise<void> {
     assert.deepStrictEqual(player.emitted.find((entry) => entry.name === "hmp-emotes:keys")?.payload, { menu: "", wheel: "k" });
     assert.deepStrictEqual(wheelOf(player), [{ name: "sit" }, { name: "wave" }], "a player gets only the aliased favourites, once each, with no animation");
     // A pick names a slot; the server plays what it put there.
-    assert.strictEqual(await service.wheelPlay(player, 1), true);
+    assert.strictEqual(await service.wheelPlay(player, 1, "wave"), true);
     assert.deepStrictEqual(player.emitted.at(-1), { name: "hmp-emotes:play", payload: { name: "wave", path: "/Game/Pawn/Student/Abilities/PartialBody/Waving/ABL_Waving.ABL_Waving_C", kind: "ability", channel: "PartialBody" } });
-    assert.strictEqual(await service.wheelPlay(player, 2), false, "an empty slot");
-    assert.strictEqual(await service.wheelPlay(player, -1), false);
+    assert.strictEqual(await service.wheelPlay(player, 2, "wave"), false, "an empty slot");
+    assert.strictEqual(await service.wheelPlay(player, -1, "wave"), false);
+    // A wheel still showing what the slot held before the server filled it again plays nothing, and gets the new slots.
+    const refills = wheelCount(player);
+    assert.strictEqual(await service.wheelPlay(player, 1, "sit"), false);
+    assert.strictEqual(await service.wheelPlay(player, 1), false, "a pick that names nothing plays nothing");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(wheelCount(player), refills + 2);
+    assert.notStrictEqual(player.emitted.at(-1)?.name, "hmp-emotes:play");
 
     // An editor may play any row, so the first eight favourites fill the wheel, named as the menu would allow them.
     await service.onClientReady(editor, { wheel: true });
     assert.deepStrictEqual(wheelOf(editor), unaliased.slice(0, 8).map((_, index) => ({ name: `hu_idle_${index}` })));
-    assert.strictEqual(await service.wheelPlay(editor, 7), true);
+    assert.strictEqual(await service.wheelPlay(editor, 7, "hu_idle_7"), true);
     assert.deepStrictEqual(editor.emitted.at(-1)?.payload, { name: "hu_idle_7", path: "/Game/Animation/Human/Idle/HU_Idle_7_anm.HU_Idle_7_anm", kind: "pose", channel: "FullBody" });
     // Losing the group is checked again at the pick, before any hmp:groups:changed refill.
     editors.delete(2);
     const before = editor.emitted.length;
-    assert.strictEqual(await service.wheelPlay(editor, 0), false);
+    assert.strictEqual(await service.wheelPlay(editor, 0, "hu_idle_0"), false);
     assert.ok(!editor.emitted.slice(before).some((entry) => entry.name === "hmp-emotes:play"));
     await service.wheelRequest(editor);
     assert.deepStrictEqual(wheelOf(editor), []);
@@ -239,7 +247,7 @@ async function emoteWheel(): Promise<void> {
     await service.onClientReady(older);
     assert.deepStrictEqual(older.emitted.find((entry) => entry.name === "hmp-emotes:keys")?.payload, { menu: "", wheel: "k" });
     assert.strictEqual(wheelOf(older), undefined);
-    assert.strictEqual(await service.wheelPlay(older, 0), false);
+    assert.strictEqual(await service.wheelPlay(older, 0, "sit"), false);
     service.stop();
 }
 

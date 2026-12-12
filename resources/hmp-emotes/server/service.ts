@@ -199,10 +199,15 @@ function createEmoteService<P extends HmpEmotePlayer>(dependencies: EmoteDepende
         if (wheelClients.has(player.id)) void pushWheel(player).catch((error: unknown) => dependencies.warn?.(`Could not fill #${player.id}'s emote wheel: ${error instanceof Error ? error.message : String(error)}`));
     }
 
-    /** A pick from the wheel, checked again now: the slot is the server's, and so is whether the player may play it. */
-    async function wheelPlay(player: P, rawSlot: number): Promise<boolean> {
+    /**
+     * A pick from the wheel, checked again now: the slot is the server's, and so is whether the player may play it. The
+     * client names what its wheel showed there; when the server has filled the slot again since, nothing plays and the
+     * client gets the current slots.
+     */
+    async function wheelPlay(player: P, rawSlot: number, shown?: unknown): Promise<boolean> {
         const slot = wheels.get(player.id)?.[Number.isSafeInteger(rawSlot) ? rawSlot : -1];
         if (!slot || !wheelOn()) return false;
+        if (typeof shown !== "string" || shown !== slot.name.slice(0, 64)) { refreshWheel(player); return false; }
         await started();
         const aliased = [...effectiveMap().values()].some((entry) => entry.path === slot.path);
         if (!aliased && !await playsUnaliased(player)) { refreshWheel(player); return false; }

@@ -81,11 +81,12 @@ Events.onClient("hmp-emotes:alias-set", (player, raw) => {
     });
 });
 Events.onClient("hmp-emotes:menu-closed", (player) => service.ui.close(player));
-// A pick from the game's emote wheel names only a slot; the server plays what it put there, if still allowed.
+// A pick from the game's emote wheel names a slot and what the wheel showed there; the server plays what it put there,
+// if it is still that emote and still allowed.
 Events.onClient("hmp-emotes:wheel-play", (player, raw) => {
     if (!actions.allow(player.id)) return;
-    const slot = Number(parse(raw).slot);
-    run(player, () => service.wheelPlay(player, slot));
+    const value = parse(raw);
+    run(player, () => service.wheelPlay(player, Number(value.slot), value.name));
 });
 // The menu key from the game's Controls page opens the menu as /emote menu does.
 Events.onClient("hmp-emotes:menu-request", (player) => {

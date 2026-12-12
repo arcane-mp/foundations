@@ -367,12 +367,13 @@ Events.on("hmp-emotes:keys", (raw: unknown) => {
     setWheelKey(typeof value.wheel === "string" ? value.wheel.trim().toLowerCase() : "");
 });
 Events.on("hmp-emotes:wheel", defineWheel);
-// Only a slot this resource holds is sent, and only its number: the server plays what it put there.
+// Only a slot this resource holds is sent, with the name the wheel showed: the server plays what it put there, if that
+// is still the emote it holds there.
 Events.on("emoteWheelSlotSelected", (selection: { slot: number; name: string }) => {
     const slot = Number(selection?.slot);
     if (!wheelSlots.has(slot) || wheelSlots.get(slot) !== selection.name) return;
     try { if (wheel && !wheel.list().some((entry) => entry.slot === slot && entry.resource === "hmp-emotes")) return; } catch (_) { return; }
-    server("hmp-emotes:wheel-play", { slot });
+    server("hmp-emotes:wheel-play", { slot, name: selection.name });
 });
 Events.on("hmp-emotes:open", showMenu);
 Events.on("hmp-emotes:close", hideMenu);

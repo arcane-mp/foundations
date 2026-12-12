@@ -60,8 +60,11 @@ export interface EmoteService<P extends HmpEmotePlayer> extends HmpEmotesServer<
     onClientReady(player: P, client?: { wheel?: boolean }): Promise<boolean>;
     /** Fills the player's wheel again from their favourites and what they may play now. */
     wheelRequest(player: P): Promise<boolean>;
-    /** Plays the player's wheel slot through the server's own checks; false when it is empty or no longer allowed. */
-    wheelPlay(player: P, slot: number): Promise<boolean>;
+    /**
+     * Plays the player's wheel slot through the server's own checks; false when it is empty, no longer allowed, or no
+     * longer holds `name`, the emote the client's wheel showed there.
+     */
+    wheelPlay(player: P, slot: number, name?: unknown): Promise<boolean>;
     aliasRequest(player: P): Promise<boolean>;
     favoriteRequest(player: P): Promise<boolean>;
     removeForResource(resource: string): number;

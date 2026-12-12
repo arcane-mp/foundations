@@ -166,7 +166,7 @@ wheelKey.handler("k", "down");
 wheelKey.handler("k", "up");
 assert.deepStrictEqual(wheelCalls.splice(0), [["open"], ["close", undefined]]);
 clientHandlers.get("emoteWheelSlotSelected")({ slot: 1, name: "wave", played: false });
-assert.deepStrictEqual(clientEmits.at(-1), { name: "hmp-emotes:wheel-play", payload: JSON.stringify({ slot: 1 }) });
+assert.deepStrictEqual(clientEmits.at(-1), { name: "hmp-emotes:wheel-play", payload: JSON.stringify({ slot: 1, name: "wave" }) });
 clientEmits.length = 0;
 wheelDefined.set(1, { slot: 1, name: "wave", resource: "someone-else" });
 clientHandlers.get("emoteWheelSlotSelected")({ slot: 1, name: "wave", played: true });
