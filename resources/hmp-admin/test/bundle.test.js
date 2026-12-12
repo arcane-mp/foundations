@@ -136,6 +136,13 @@ assert.deepStrictEqual(visibility, [false, true, false, true]);
 assert.deepStrictEqual(input, ["stop", "restore", "stop", "restore"], "stopping the resource restores a frozen client's input");
 assert.deepStrictEqual(fallResets, [{ collision: false }, { collision: false }, { collision: false }], "every way out of no-clip resets the fall before collision returns");
 assert.strictEqual(collision, true);
+const shown = [];
+global.LocalPlayer.setVisible = (visible) => { shown.push(visible); return true; };
+flyOneTick([], { hideLocal: true });
+clientHandlers.get("hmp-admin:noclip")(JSON.stringify({ enabled: false }));
+assert.deepStrictEqual(shown, [false, true], "an ArcaneMP 1.16 host hides the admin with setVisible");
+assert.strictEqual(visibility.length, 4, "the deprecated setVisibility is left alone when setVisible exists");
+delete global.LocalPlayer.setVisible;
 
 let stopAlls = 0;
 global.Audio = { stopAll: () => { stopAlls++; return true; } };

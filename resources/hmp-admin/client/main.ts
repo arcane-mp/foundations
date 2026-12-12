@@ -69,8 +69,10 @@ function setProtected(protectedFromDamage: boolean): void {
 // The platform keeps this choice through respawns and travel, so every way out of no-clip restores it.
 function setLocallyHidden(hidden: boolean): void {
     if (hiddenLocally === hidden) return;
-    try { LocalPlayer.setVisibility(!hidden); }
-    catch (_) { /* hosts before HogwartsMP 1.9 have no self-visibility */ }
+    try {
+        if (typeof LocalPlayer.setVisible === "function") LocalPlayer.setVisible(!hidden);
+        else LocalPlayer.setVisibility(!hidden);
+    } catch (_) { /* hosts before HogwartsMP 1.9 have no self-visibility */ }
     hiddenLocally = hidden;
 }
 

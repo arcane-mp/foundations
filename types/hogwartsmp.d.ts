@@ -1063,6 +1063,8 @@ declare global {
         setCollision(enabled: boolean): boolean;
         /** Shows or hides the local body, wand and held prop on this screen only. Holds through respawns and travel. */
         setVisibility(visible: boolean): boolean;
+        /** The name `setVisibility` has from ArcaneMP `1.16`, which deprecates the old one. */
+        setVisible?(visible: boolean): boolean;
         clearVelocity(): boolean;
         /** Skips the next landing's fall damage and measures a fall from here, as the game does after a teleport past 1 m. */
         resetFall(): boolean;

@@ -166,7 +166,8 @@ No-clip tuning and movement keys can be overridden in the `noclip` object in `da
 visible to other players while flying; a server without `player.setVisible` always does. Set
 `"hideLocal": true` to also hide the admin's body, wand, and held prop on their own screen while
 flying, which keeps the falling animation out of view. It needs HogwartsMP `1.9` or newer
-(`LocalPlayer.setVisibility`) and is restored when no-clip ends.
+(`LocalPlayer.setVisible`, or its older name `setVisibility` before ArcaneMP `1.16`) and is restored when
+no-clip ends.
 
 The protected landing needs HogwartsMP `1.10` or newer for `LocalPlayer.resetFall`. No-clip moves the
 admin in short teleports, and the game skips a landing's fall damage only after a teleport of more
