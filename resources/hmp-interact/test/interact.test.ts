@@ -856,8 +856,7 @@ test("rides a world object's seat through the host and frees it only when the ho
 
     assert.strictEqual(state.service.stand(state.first, "boat.seat"), true);
     assert.deepStrictEqual(calls.at(-1), ["detach", 7]);
-    state.advance(1001);
-    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), false, "the stand-up only asks: the seat waits for the host");
+    assert.deepStrictEqual(unseats(state.first), [], "the stand-up only asks: the seat waits for the host");
     assert.strictEqual(state.service.detached(state.first, 6), false, "another object's ride");
     assert.strictEqual(state.service.detached(state.first, 5), true);
     assert.deepStrictEqual(unseats(state.first), ["boat.seat"]);
@@ -1003,6 +1002,42 @@ test("refuses a dead or mounted rider before the handler and tells a rider the h
     refuse = false;
     state.advance(1001);
     assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true, "the seat was handed back");
+});
+
+test("frees a seat whose ride the host ended or moved without a report this resource could match", async () => {
+    const state = movingSetup();
+    const boat = { id: 5 };
+    const broom = { id: 9 };
+    state.live.set("worldObject:5", { position: { x: 100, y: 0, z: 0 }, handle: boat });
+    const rides = new Map<number, { id: number }>();
+    for (const player of [state.first, state.second]) {
+        Object.assign(player, {
+            attachTo(object: { id: number }) { rides.set(player.id, object); return true; },
+            detach: () => rides.delete(player.id),
+            attachment: () => rides.has(player.id) ? { object: rides.get(player.id) } : null,
+        });
+    }
+    const unseats = (player: TestPlayer) => player.messages.filter((message) => message.event === "hmp-interact:unseat").map((message) => JSON.parse(String(message.payload)).id);
+    state.service.register({ id: "boat.seat", resource: "test", label: "Sit", entity: { kind: "worldObject", id: 5 }, radius: 300, seat: { position: { x: 0, y: 0, z: 0 } } });
+
+    // The object is destroyed and the report names no object: the seat waits until the host says they ride nothing.
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true);
+    assert.strictEqual(state.service.detached(state.first, Number.NaN), false, "still riding: nothing is freed");
+    rides.delete(7);
+    assert.strictEqual(state.service.detached(state.first, Number.NaN), true);
+    assert.deepStrictEqual(unseats(state.first), ["boat.seat"]);
+
+    // Another resource moves the rider onto its own object without a report: the next sitter finds the seat free.
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), false, "taken while they ride it");
+    rides.set(7, broom);
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.second, "boat.seat"), true);
+    assert.deepStrictEqual(unseats(state.first), ["boat.seat", "boat.seat"], "the earlier rider's client lets go");
+    assert.strictEqual(rides.get(7), broom, "their other ride stays");
+    assert.strictEqual(state.service.detached(state.first, 5), false);
 });
 
 test("a replacement that no longer seats the rider on the same object takes them off", async () => {

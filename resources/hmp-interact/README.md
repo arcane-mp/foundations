@@ -297,6 +297,10 @@ Interact.register({
   When another resource has moved them onto its own object, a stand-up drops the seat and leaves that
   ride alone.
 - A rider takes no other seat until the host reports them off this one.
+- Freeing the seat when the object is destroyed relies on the host's `playerDetached` naming it. A report
+  that names no object frees the player's seat once `player.attachment()` is null. A seat whose rider
+  the host no longer has on its object, such as one another resource moved onto its own, is freed when
+  the next player asks for it.
 - A dead player and one on a beast (`player.beastSeat()`) are refused before the handler runs. The
   handler runs before the attach, so a refusal only the host sees, such as a player on a broom, comes
   after it: the player is told the seat is unavailable and the seat is handed back, but whatever the

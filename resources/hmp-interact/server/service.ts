@@ -339,8 +339,23 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     function seatTaken(player: P, definition: HmpInteractionDefinition<P>): boolean {
         const occupant = seats.get(definition.id);
         if (occupant === undefined || occupant === playerId(player)) return false;
+        if (ridden(definition) && !stillRides(occupant, definition)) {
+            // The host ended or moved the ride without a playerDetached this resource could match.
+            seats.delete(definition.id);
+            const rider = dependencies.players().find((candidate) => Number(candidate?.id) === occupant);
+            if (rider) emit(rider, "hmp-interact:unseat", { id: definition.id });
+            return false;
+        }
         ui.notify(player, { description: messages.seatTaken, tone: "warning" });
         return true;
+    }
+
+    /** Whether the seat's occupant is connected and the host still has them on the seat's object. */
+    function stillRides(occupant: number, definition: HmpInteractionDefinition<P>): boolean {
+        const rider = dependencies.players().find((candidate) => Number(candidate?.id) === occupant);
+        if (!rider) return false;
+        try { return typeof rider.attachment !== "function" || Number(rider.attachment()?.object?.id) === definition.entity?.id; }
+        catch (_) { return true; }
     }
 
     function sit(player: P, definition: HmpInteractionDefinition<P>): boolean {
@@ -398,6 +413,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         catch (_) { return false; }
     }
 
+    /** Whether the host says the player rides no object at all; false when it cannot tell. */
+    function ridesNothing(player: P): boolean {
+        try { return typeof player.attachment === "function" && player.attachment() === null; }
+        catch (_) { return false; }
+    }
+
     /** Whether the player holds a seat on a world object that the host has not yet reported them off. */
     function riding(owner: number): boolean {
         for (const [id, occupant] of seats) {
@@ -452,9 +473,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     /** The host ended a ride: a stand-up, the object destroyed, a death, a teleport or a disconnect. */
     function detached(player: P, objectId: number): boolean {
         const owner = Number(player?.id);
+        // A destroyed object may report no id; then the seat goes only once the host says the player rides nothing.
+        const unknown = !Number.isFinite(objectId);
+        if (unknown && !ridesNothing(player)) return false;
         for (const [id, occupant] of seats) {
             const definition = interactions.get(id);
-            if (occupant !== owner || !definition || !ridden(definition) || definition.entity?.id !== objectId) continue;
+            if (occupant !== owner || !definition || !ridden(definition) || (!unknown && definition.entity?.id !== objectId)) continue;
             seats.delete(id);
             emit(player, "hmp-interact:unseat", { id });
             return true;
