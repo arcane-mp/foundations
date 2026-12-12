@@ -179,9 +179,26 @@ async function olderHostAndDisabled(): Promise<void> {
     assert.ok(on.warnings.some((message) => message.includes("Could not give back 1")), "a refused restore is logged, not thrown");
 }
 
+async function restoresFirst(): Promise<void> {
+    const { service, rowsOf, active } = harness({ enabled: true });
+    const player = makePlayer(7);
+    rowsOf(42).set("Player\nCabinetActivated_A", { owner: "Player", name: "CabinetActivated_A", value: "1" });
+    active.set(player, 42);
+    const loading = service.characterLoaded(player);
+    service.saveDataWritten(player, "Player", "CabinetActivated_A", "0");
+    service.saveDataWritten(player, "Player", "Early", "1");
+    await loading;
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), ["Player/CabinetActivated_A=1"], "what the game reports before its kept rows are back is dropped");
+    service.saveDataWritten(player, "Player", "Early", "1");
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), ["Player/CabinetActivated_A=1", "Player/Early=1"], "and a dropped report holds nothing back");
+}
+
 async function run(): Promise<void> {
     await keepsAndRestores();
     await bounded();
+    await restoresFirst();
     await olderHostAndDisabled();
     console.log("hmp-progression game save tests passed");
 }

@@ -100,7 +100,8 @@ and the like). A join loads without the player's save, so without it these come 
   (`playerBeaconCompleted`); the server keeps them for the selected character
   (`hmp_progression_save_rows`, `hmp_progression_beacons`). When that character loads, it writes them
   back into the player's game with `player.setSaveData` and `player.setBeaconComplete`, held for the
-  rest of the connection.
+  rest of the connection. What the game reports for a character while its kept rows and beacons are
+  still being read and given back is dropped: the game may report stale values before it has them.
 - Choosing another character in the same connection stops holding the earlier one's rows and beacons.
   What the game itself already did for the earlier character stays in that game until reconnect, so a
   row or beacon another character (or no character) had in this connection is never kept for the next.

@@ -25,6 +25,8 @@ interface Connection {
     tokens: number;
     refilledAt: number;
     limited: boolean;
+    /** The character whose kept rows and beacons are being read and given back; its game's reports wait for none of it and are dropped. */
+    restoring: number | null;
 }
 
 function createGameSave(dependencies: GameSaveDependencies): GameSave {
@@ -39,7 +41,7 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
     function connectionFor(player: Player): Connection {
         const id = Number(player.id);
         let connection = connections.get(id);
-        if (!connection) connections.set(id, connection = { rows: new Map(), beacons: new Map(), tokens: BURST, refilledAt: now(), limited: false });
+        if (!connection) connections.set(id, connection = { rows: new Map(), beacons: new Map(), tokens: BURST, refilledAt: now(), limited: false, restoring: null });
         return connection;
     }
 
@@ -72,6 +74,8 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
     /** Whether a report belongs to the selected character: never one another character, or no character, had in this connection's game. */
     function claim(player: Player, entries: Map<string, Entry>, key: string, value: string): number | null {
         const character = core.characters.active(player);
+        // Until its kept rows are given back, the game still reads unsolved puzzles and may report stale values.
+        if (character && connectionFor(player).restoring === character.id) return null;
         const known = entries.get(key);
         if (known && (!character || known.characterId !== character.id || known.value === value)) return null;
         // What one connection's game reports is bounded too, whoever it is for.
@@ -114,6 +118,8 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         if (!support.rows && !support.beacons) return;
         const character = core.characters.active(player);
         if (!character) return;
+        const tracked = connectionFor(player);
+        tracked.restoring = character.id;
         try {
             await ready();
             const [rows, beacons] = await Promise.all([
@@ -152,6 +158,8 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
             if (failed) logger.warn(`Could not give back ${failed} of #${player.id}'s game save rows and beacons`);
         } catch (error) {
             logger.warn(`Could not restore #${player.id}'s game save data: ${messageOf(error)}`);
+        } finally {
+            if (tracked.restoring === character.id) tracked.restoring = null;
         }
     }
 
