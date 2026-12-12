@@ -488,9 +488,10 @@ async function run(): Promise<void> {
     const legacyHost = fakeHost();
     const legacyWarnings: string[] = [];
     const legacyDefine = (input: HogwartsMpSpellDefinitionInput) => {
-        const unknown = input.category !== undefined || input.needsTarget !== undefined || input.stats?.outOfCombatCooldownRate !== undefined
-            || Object.values(input.parts ?? {}).some((part) => part === "none" || String(part).startsWith("/"));
-        if (unknown) throw new TypeError("Spells.define: unknown field");
+        if (input.category !== undefined) throw new TypeError("Spells.define: unknown key 'category'");
+        if (input.stats?.outOfCombatCooldownRate !== undefined) throw new TypeError("Spells.define: unknown stat 'outOfCombatCooldownRate'");
+        const part = Object.entries(input.parts ?? {}).find(([, value]) => value === "none" || String(value).startsWith("/"));
+        if (part) throw new TypeError(`Spells.define: ${part[0]} '${part[1]}' is not a player spell`);
         return legacyHost.define(input);
     };
     const legacy = createSpellService({
@@ -511,6 +512,30 @@ async function run(): Promise<void> {
     assert.throws(() => legacy.definitions.register({ id: "Icebolt", resource: "x", base: "Typo", category: "force" }), /not a player spell/, "a definition the stripped retry can't save still throws");
     assert.throws(() => legacy.definitions.register({ id: "Icebolt", resource: "x", base: "Typo" }), /not a player spell/, "nothing to strip, the host's error stands");
     legacy.stop();
+    // A refusal about something else is never retried: not on a host that takes the fields, nor one that names no
+    // field the retry would drop.
+    for (const takesNewer of [true, false]) {
+        const currentHost = fakeHost();
+        const currentWarnings: string[] = [];
+        const current = createSpellService({
+            core: core as never,
+            config: { command: "spells", enableCommands: true, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
+            warn: (message) => currentWarnings.push(message),
+            newerDefinitionFields: () => takesNewer,
+            definitions: {
+                ...currentHost,
+                define: (input: HogwartsMpSpellDefinitionInput) => {
+                    if (input.parts?.projectile === "FiendFyre") throw new TypeError(`Spells.define: projectile 'FiendFyre' is not a player spell (or "none", or an asset path)`);
+                    return currentHost.define(input);
+                },
+            },
+            players: () => [player],
+        });
+        assert.throws(() => current.definitions.register({ id: "Hellfire", resource: "x", base: "Confringo", category: "darkArts", parts: { projectile: "FiendFyre", muzzle: "none" } }), /'FiendFyre' is not a player spell/);
+        assert.strictEqual(currentHost.get("Hellfire"), null, "it does not go live without its newer fields");
+        assert.deepStrictEqual(currentWarnings, []);
+        current.stop();
+    }
 
     // A lesson gates a grant: only the pending offer's own completed result grants its spell, and
     // only to the character it was offered to.

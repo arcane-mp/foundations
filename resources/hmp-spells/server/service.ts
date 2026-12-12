@@ -31,8 +31,9 @@ function sanitizeEntitlements(raw: unknown): HmpSpellEntitlements {
 }
 
 // What a host before ArcaneMP 1.18 doesn't know: its define throws on them, and the spell stands there without them.
-function withoutNewerFields(definition: Omit<HmpDefinedSpell, "resource">): { definition: Omit<HmpDefinedSpell, "resource">; dropped: string[] } {
+function withoutNewerFields(definition: Omit<HmpDefinedSpell, "resource">): { definition: Omit<HmpDefinedSpell, "resource">; dropped: string[]; values: string[] } {
     const dropped: string[] = [];
+    const values: string[] = [];
     const older = { ...definition };
     for (const key of ["category", "needsTarget"] as const) if (older[key] !== undefined) { delete older[key]; dropped.push(key); }
     if (older.stats?.outOfCombatCooldownRate !== undefined) {
@@ -43,11 +44,18 @@ function withoutNewerFields(definition: Omit<HmpDefinedSpell, "resource">): { de
     if (older.parts) {
         const parts = { ...older.parts };
         for (const [key, value] of Object.entries(parts) as Array<[keyof typeof parts, string]>) {
-            if (value.toLowerCase() === "none" || value.startsWith("/")) { delete parts[key]; dropped.push(`parts.${key}`); }
+            if (value.toLowerCase() === "none" || value.startsWith("/")) { delete parts[key]; dropped.push(`parts.${key}`); values.push(value); }
         }
         older.parts = parts;
     }
-    return { definition: older, dropped };
+    return { definition: older, dropped, values };
+}
+
+// Whether the host's refusal is about one of those fields: it names the field, or quotes the part's value.
+function refusesNewerField(error: unknown, older: { dropped: string[]; values: string[] }): boolean {
+    const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+    return older.dropped.some((field) => message.includes(field.slice(field.lastIndexOf(".") + 1).toLowerCase()))
+        || older.values.some((value) => message.includes(`'${value.toLowerCase()}'`));
 }
 
 function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDependencies<P>): SpellService<P> {
@@ -356,8 +364,9 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         let stored: HogwartsMpSpellDefinitionInfo;
         try { stored = host.define(definition); }
         catch (error) {
+            // A host that takes these fields refused something else, which the stripped retry would only hide.
             const older = withoutNewerFields(definition);
-            if (!older.dropped.length) throw error;
+            if (!older.dropped.length || dependencies.newerDefinitionFields?.() || !refusesNewerField(error, older)) throw error;
             stored = host.define(older.definition);
             dependencies.warn?.(`Defined spell '${definition.id}' without ${older.dropped.join(", ")}, which this host refused: ${error instanceof Error ? error.message : String(error)}`);
         }

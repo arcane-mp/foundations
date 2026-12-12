@@ -47,6 +47,8 @@ export interface SpellDependencies<P extends HmpSpellPlayer> {
     players(): P[];
     emit?(eventName: string, ...args: unknown[]): unknown;
     warn?(message: string): void;
+    /** True when the host is known to take the ArcaneMP 1.18 definition fields; a refusal then is never retried without them. */
+    newerDefinitionFields?(): boolean;
     now?: () => number;
 }
 
