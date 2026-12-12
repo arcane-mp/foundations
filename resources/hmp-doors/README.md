@@ -203,12 +203,18 @@ restart: `hmp-doors` has no server-wide storage to keep a solve in.
 The solve is reported by the solver's own game, so a modified client can claim one, and the server never sees
 the gate. A claim is therefore taken only for a path name whose actor is named after the game's
 `BP_Arithmancy_Door` class (the reported actor name is ignored, and a path with control characters refused),
-at most one per account every 10 seconds, 16 per account and 64 in all. It is refused for a gate any `deny` or
+at most one per account every 10 seconds and 16 per account. It is refused for a gate any `deny` or
 `lock` rule covers, for any player: one naming its actor or path name, or a `"gates": "*"` rule whose `kind`
 takes in `arithmancyDoor` or that has none. It is refused too for a gate already held locked, open or closed
 under its path or actor name, so a staff lock or close always wins. A `gateset` on a shared door hands it to
 staff, and a stop lets go only of the open holds still exactly as they were shared. Names and paths are compared
 in any case for all of this. Each shared door is logged with its solver and account.
+
+The server has no list of the world's gates to check a path against, so a made-up path that matches the name
+is held like a real one. At most 64 shares are held at once. When the table is full, a new share takes the
+place of the oldest one that only one account reported, so a few accounts claiming made-up paths cannot keep a
+real door from being shared. A share that a second account also reported (a later claim of the same path) is
+never pushed out. A table holding nothing else refuses new shares until `hmp-doors` restarts.
 
 Sharing needs ArcaneMP `1.17` or newer for the `gateSolved` event. An older host never reports a solve; asked
 to share without the server `Gates` builtin, `hmp-doors` logs a warning at startup.

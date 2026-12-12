@@ -6,7 +6,7 @@ const { evaluateRules, lockLevels, pickableLocks, mayPick } = policyModule;
 const METADATA_KEY = "hmp-doors:grants";
 /** A player shares at most one solved Arithmancy door this often; solving one takes longer. */
 const SHARE_INTERVAL_MS = 10000;
-/** The most solved gates held open at once; the game has far fewer Arithmancy doors. */
+/** The most solved gates held open at once; past it a new share takes the place of the oldest unconfirmed one. */
 const SHARE_LIMIT = 64;
 /** The most solved gates one account shares while the resource runs. */
 const ACCOUNT_SHARE_LIMIT = 16;
@@ -47,8 +47,9 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     let heldGates = holdGates();
     const picks = pickableLocks(config.rules);
     let heldPicks = holdPickableLocks();
-    // Solved gates held open by lower-cased path, and each account's shares and last claim, until the resource stops.
-    const sharedGates = new Map<string, string>();
+    // Solved gates held open by lower-cased path, oldest first, with the accounts that reported each; and each
+    // account's shares and last claim, until the resource stops.
+    const sharedGates = new Map<string, { path: string; reporters: Set<number> }>();
     const sharesBy = new Map<number, number>();
     const lastShare = new Map<number, number>();
 
@@ -160,18 +161,21 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         if (at - (lastShare.get(accountId) ?? Number.NEGATIVE_INFINITY) < SHARE_INTERVAL_MS) return false;
         lastShare.set(accountId, at);
         const key = path.toLowerCase();
-        if (sharedGates.has(key) || sharedGates.size >= SHARE_LIMIT || (sharesBy.get(accountId) || 0) >= ACCOUNT_SHARE_LIMIT) return false;
+        const existing = sharedGates.get(key);
+        if (existing) { existing.reporters.add(accountId); return false; }
+        if ((sharesBy.get(accountId) || 0) >= ACCOUNT_SHARE_LIMIT) return false;
         const name = actorName(key);
         if (keptShut(name, key)) return false;
         const covers = (selector: string) => selector.toLowerCase() === key || selector.toLowerCase() === name;
         if (native.list().some((held) => covers(held.selector) && (held.locked === true || held.open !== null))) return false;
+        if (sharedGates.size >= SHARE_LIMIT && !evictUnconfirmed()) return false;
         try {
             if (!native.set(path, { open: true }) || native.get(path)?.open !== true) return false;
         } catch (error) {
             logger?.warn(`Could not share the solved gate '${path}': ${messageOf(error)}`);
             return false;
         }
-        sharedGates.set(key, path);
+        sharedGates.set(key, { path, reporters: new Set([accountId]) });
         sharesBy.set(accountId, (sharesBy.get(accountId) || 0) + 1);
         logger?.info?.(`${printable(player.nickname) || `#${player.id}`} (account ${accountId}) solved '${path}'; it is held open for everyone`);
         return true;
@@ -191,15 +195,30 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         for (const key of [...sharedGates.keys()]) if (key === wanted || actorName(key) === wanted) sharedGates.delete(key);
     }
 
-    // Only the open hold a share put there is let go; anything since changed on the gate stays.
-    function releaseSharedGates(): void {
-        const native = dependencies.gates;
-        for (const path of sharedGates.values()) {
-            try {
-                const held = native?.get(path);
-                if (held && held.open === true && held.locked === null) native?.set(path, { open: null });
-            } catch (error) { logger?.warn(`Could not release the solved gate '${path}': ${messageOf(error)}`); }
+    // The server cannot tell a real door's path from a made-up one, so a full table drops its oldest share only one
+    // account reported; a path two accounts reported stays. False when every share is confirmed that way.
+    function evictUnconfirmed(): boolean {
+        for (const [key, share] of sharedGates) {
+            if (share.reporters.size > 1) continue;
+            releaseShare(share.path);
+            sharedGates.delete(key);
+            logger?.info?.(`Let go of the solved gate '${share.path}' to make room for a newer one`);
+            return true;
         }
+        return false;
+    }
+
+    // Only the open hold a share put there is let go; anything since changed on the gate stays.
+    function releaseShare(path: string): void {
+        const native = dependencies.gates;
+        try {
+            const held = native?.get(path);
+            if (held && held.open === true && held.locked === null) native?.set(path, { open: null });
+        } catch (error) { logger?.warn(`Could not release the solved gate '${path}': ${messageOf(error)}`); }
+    }
+
+    function releaseSharedGates(): void {
+        for (const share of sharedGates.values()) releaseShare(share.path);
         sharedGates.clear();
         sharesBy.clear();
         lastShare.clear();
