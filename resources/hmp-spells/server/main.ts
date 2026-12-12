@@ -42,6 +42,7 @@ Exports.register("loadouts", spells.loadouts);
 Exports.register("casting", spells.casting);
 Exports.register("cooldown", spells.cooldown);
 Exports.register("clearCooldowns", spells.clearCooldowns);
+Exports.register("castRecord", spells.castRecord);
 Exports.register("status", spells.status);
 
 function playerFromCharacterPayload(payload: unknown): HmpSpellPlayer | null {

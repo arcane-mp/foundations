@@ -19,6 +19,8 @@ export interface SpellConfig {
         whileDowned: boolean;
         /** Hold owners (player.hold) whose hold also locks casting, such as "hmp-admin". */
         whileHeldBy: string[];
+        /** A lock that begins also puts out the player's lit Lumos with the game's Nox (ArcaneMP 1.18 or newer). */
+        putOutLumos: boolean;
     };
     castTargets: {
         /** Refuse a defined spell's cast whose reported target the server can't reach. Off by default. */

@@ -75,14 +75,15 @@ Events.on("hmp-spells:speech-cast", speech.cast);
 Events.on("hmp-spells:assignments-saved", client.acknowledgeAssignments);
 Events.on("hmp-spells:diagnostic", client.diagnostic);
 Events.on("spellAssignment", client.importNativeAssignments);
-Events.on("spellCast", client.reportCast);
-Events.on("spellStopped", client.reportStop);
+Events.on("spellCast", (path: unknown) => { casting.noteCast(path); client.reportCast(path); });
+Events.on("spellStopped", (path: unknown) => { casting.noteStop(path); client.reportStop(path); });
 Events.on("hmp-spells:lesson", client.startLesson);
 Events.on("hmp-spells:lesson-cancel", client.cancelLesson);
 Events.on("spellLearningFinished", client.lessonFinished);
 Events.on("hmp-spells:casting", casting.apply);
 Events.on("hmp-spells:fizzle", casting.fizzle);
 Events.on("hmp-spells:blocks", casting.applyBlocks);
+Events.on("hmp-spells:cast-record", casting.castRecord);
 // Raised for any resource's block; only ours is the server's to hear of.
 Events.on("localSpellCastBlocked", (path: unknown) => { if (casting.blocked().length) client.reportBlocked(path); });
 Events.on("resourceStop", (name?: string) => {

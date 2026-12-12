@@ -447,5 +447,12 @@ export interface HmpSpellsServer<P = HmpSpellPlayer> {
      * on their saved loadouts. How many spells the host was told to clear: 0 before ArcaneMP 1.18.
      */
     clearCooldowns(player: P): Promise<number>;
+    /**
+     * Tells the player's client to cast one of the game's spells through `Spells.castRecord`: a record path, a short name
+     * ("Lumos", "Accio") or "Nox" to put out a lit Lumos (short names and Nox: ArcaneMP 1.18 or newer). The server's word,
+     * so the spell policy is not consulted. False, and nothing sent, while a casting lock or a block holds the player,
+     * except for "Nox".
+     */
+    castRecord(player: P, spell: string): boolean;
     status(): HmpSpellsStatus;
 }

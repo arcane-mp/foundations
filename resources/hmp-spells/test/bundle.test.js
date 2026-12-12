@@ -74,7 +74,7 @@ assert.deepStrictEqual([...definedSpells.keys()], ["firestorm"], "configured def
 assert.ok(warnings.some((message) => message.includes("Could not define spell 'Icebolt'")), "a definition the host refuses leaves the others");
 assert.strictEqual(serverExports.get("catalog").resolve("firestorm"), "Spell_Firestorm");
 assert.strictEqual(serverExports.get("definitions").list("hmp-spells")[0].resource, "hmp-spells");
-assert.deepStrictEqual([...serverExports.keys()], ["catalog", "policy", "rules", "providers", "definitions", "grants", "lessons", "loadouts", "casting", "cooldown", "clearCooldowns", "status"]);
+assert.deepStrictEqual([...serverExports.keys()], ["catalog", "policy", "rules", "providers", "definitions", "grants", "lessons", "loadouts", "casting", "cooldown", "clearCooldowns", "castRecord", "status"]);
 assert.ok(serverHandlers.has("client:hmp-spells:ready"));
 assert.ok(serverHandlers.has("client:hmp-spells:assignments"));
 assert.ok(serverHandlers.has("client:hmp-spells:cast"));
@@ -174,6 +174,7 @@ delete require.cache[path.resolve(__dirname, "..", "dist", "client.js")];
 require(path.resolve(__dirname, "..", "dist", "client.js"));
 clientHandlers.get("localSpellCastBlocked")("/Game/Spells/Lumos/DA_LumosSpellRecord");
 assert.deepStrictEqual(clientEmits.map((event) => event.name), ["hmp-spells:ready"], "another resource's block is not ours to report");
+assert.strictEqual(clientHandlers.get("hmp-spells:cast-record")(JSON.stringify({ spell: "Nox" })), true, "the server's own cast goes to Spells.castRecord");
 clientHandlers.get("hmp-spells:blocks")(JSON.stringify({ spells: ["DA_LumosSpellRecord"], fizzle: true }));
 assert.deepStrictEqual(hostBlocks.splice(0), [[["DA_LumosSpellRecord"], { fizzle: true }]]);
 clientHandlers.get("localSpellCastBlocked")("/Game/Spells/Lumos/DA_LumosSpellRecord");

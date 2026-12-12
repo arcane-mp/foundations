@@ -124,7 +124,7 @@ function loadConfig(Hmp: HmpLibServer<HmpSpellPlayer>, options: { env?: NodeJS.P
         lessons: [],
         maxCastReportsPerSecond: 12,
         fizzleRefusedCasts: true,
-        castingLock: { enabled: true, aim: true, whileDowned: false, whileHeldBy: [] },
+        castingLock: { enabled: true, aim: true, whileDowned: false, whileHeldBy: [], putOutLumos: false },
         castTargets: { enabled: false, maxDistance: 8000, rangeSlack: 500 },
         speech: { enabled: false, cast: true, maxPerSecond: 2 },
     };
@@ -155,6 +155,7 @@ function loadConfig(Hmp: HmpLibServer<HmpSpellPlayer>, options: { env?: NodeJS.P
         aim: lock.aim !== false,
         whileDowned: lock.whileDowned === true,
         whileHeldBy: [...new Set(lock.whileHeldBy.map((owner, index) => cleanId(owner, `castingLock.whileHeldBy[${index}]`)))],
+        putOutLumos: lock.putOutLumos === true,
     };
     const targets = loaded.castTargets && typeof loaded.castTargets === "object" ? loaded.castTargets : defaults.castTargets;
     const distance = (value: unknown, fallback: number) => Number.isFinite(Number(value)) && Number(value) >= 0 ? Math.min(100000, Number(value)) : fallback;

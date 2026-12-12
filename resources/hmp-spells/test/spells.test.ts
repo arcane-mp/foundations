@@ -22,7 +22,7 @@ const { normalizeProvider, resolveProvidedSpell } = providersModule;
 // The casting lock and target check as a fresh config has them.
 const CAST_DEFAULTS = {
     fizzleRefusedCasts: true,
-    castingLock: { enabled: true, aim: true, whileDowned: false, whileHeldBy: [] as string[] },
+    castingLock: { enabled: true, aim: true, whileDowned: false, whileHeldBy: [] as string[], putOutLumos: false },
     castTargets: { enabled: false, maxDistance: 8000, rangeSlack: 500 },
 };
 const SPEECH_OFF = { enabled: false, cast: true, maxPerSecond: 2 };
@@ -730,6 +730,18 @@ async function run(): Promise<void> {
     assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), true);
     assert.strictEqual(await timed.clearCooldowns(olderCooler), 0);
     assert.strictEqual(timed.coolingDown(olderCooler, "", "Glacius"), false);
+    // The server's own cast of a game spell: never past a lock or a block, but Nox.
+    const recorded: string[] = [];
+    const caster = { id: 11, nickname: "Caster", emit: (name: string, payload?: unknown) => { if (name === "hmp-spells:cast-record") recorded.push(JSON.parse(String(payload)).spell); } };
+    assert.strictEqual(timed.castRecord(caster, "Lumos"), true);
+    assert.throws(() => timed.castRecord(caster, "bad spell"), /short name or a record path/);
+    timed.casting.lock(caster, { resource: "hmp-arena" });
+    assert.strictEqual(timed.castRecord(caster, "Accio"), false);
+    assert.strictEqual(timed.castRecord(caster, "Nox"), true, "putting a light out is no cast the lock keeps");
+    timed.casting.unlock(caster, "hmp-arena");
+    timed.casting.block(caster, { resource: "hmp-arena", spells: ["/Game/Spells/Accio/DA_AccioSpellRecord"] });
+    assert.strictEqual(timed.castRecord(caster, "/Game/Spells/Accio/DA_AccioSpellRecord"), false);
+    assert.deepStrictEqual(recorded, ["Lumos", "Nox"]);
     timed.stop();
     assert.throws(() => timed.cooldown(cooler, "Glacius", 1), /stopped/);
 }

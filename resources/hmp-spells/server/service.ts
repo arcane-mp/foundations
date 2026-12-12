@@ -48,7 +48,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
     // The client applies the server's word through the host's own casting and aim holds.
     const casting = createCastingLocks<P>({
         enabled: config.castingLock.enabled,
-        send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(state)),
+        send: (player, state) => player.emit("hmp-spells:casting", JSON.stringify(config.castingLock.putOutLumos ? { ...state, nox: true } : state)),
         sendBlocks: (player, spells) => player.emit("hmp-spells:blocks", JSON.stringify({ spells, fizzle: config.fizzleRefusedCasts })),
         now,
     });
@@ -395,6 +395,17 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         return granted;
     }
 
+    // The server's word, not the player's: the game's own spell by record path or short name, or "Nox" to put out
+    // Lumos. Nothing but Nox is sent to a locked player, nor a spell a block names.
+    function castRecord(player: P, rawSpell: string): boolean {
+        if (stopped) throw new Error("hmp-spells is stopped");
+        const spell = String(rawSpell ?? "").trim();
+        if (!/^(?:[A-Za-z][A-Za-z0-9_]{1,63}|\/[A-Za-z0-9_/.-]{1,299})$/.test(spell)) throw new TypeError("spell must be a short name or a record path");
+        if (spell.toLowerCase() !== "nox" && (casting.isLocked(player) || casting.isBlocked(player, spell))) return false;
+        player.emit("hmp-spells:cast-record", JSON.stringify({ spell }));
+        return true;
+    }
+
     function cooldownOwner(player: P): string {
         const character = activeCharacter(player);
         return character ? `character:${character.id}` : `player:${Number(player.id)}`;
@@ -508,7 +519,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         // A character's cooldowns outlive a rejoin; a player's without one do not.
         forgetPlayer: (player: P) => { pendingLessons.delete(Number(player.id)); casting.forget(player); cooldownTable.delete(`player:${Number(player.id)}`); },
         syncCasting: casting.sync,
-        cooldown, clearCooldowns, coolingDown, syncCooldowns,
+        cooldown, clearCooldowns, coolingDown, syncCooldowns, castRecord,
         casting: Object.freeze({
             enabled: casting.enabled, lock: casting.lock, unlock: casting.unlock, clear: casting.clear,
             list: casting.list, isLocked: casting.isLocked, state: casting.state,

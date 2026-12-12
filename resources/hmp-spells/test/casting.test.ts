@@ -24,7 +24,7 @@ function configWith(name: string, value: Record<string, unknown>) {
 
 // Defaults keep today's behaviour: nothing locks on its own, and no cast target is checked until castTargets.enabled.
 const defaults = configWith("defaults", {});
-assert.deepStrictEqual(defaults.castingLock, { enabled: true, aim: true, whileDowned: false, whileHeldBy: [] });
+assert.deepStrictEqual(defaults.castingLock, { enabled: true, aim: true, whileDowned: false, whileHeldBy: [], putOutLumos: false });
 assert.deepStrictEqual(defaults.castTargets, { enabled: false, maxDistance: 8000, rangeSlack: 500 });
 assert.strictEqual(defaults.fizzleRefusedCasts, true);
 const tuned = configWith("tuned", {
@@ -32,7 +32,7 @@ const tuned = configWith("tuned", {
     castingLock: { whileDowned: true, whileHeldBy: ["hmp-admin", "hmp-admin"] },
     castTargets: { enabled: true, maxDistance: -1, rangeSlack: 250 },
 });
-assert.deepStrictEqual(tuned.castingLock, { enabled: true, aim: true, whileDowned: true, whileHeldBy: ["hmp-admin"] }, "a partial block keeps the other defaults");
+assert.deepStrictEqual(tuned.castingLock, { enabled: true, aim: true, whileDowned: true, whileHeldBy: ["hmp-admin"], putOutLumos: false }, "a partial block keeps the other defaults");
 assert.deepStrictEqual(tuned.castTargets, { enabled: true, maxDistance: 8000, rangeSlack: 250 }, "a bad distance falls back");
 assert.strictEqual(tuned.fizzleRefusedCasts, false);
 assert.strictEqual(configWith("partial-targets", { castTargets: { maxDistance: 4000 } }).castTargets.enabled, false, "only an explicit true turns the target check on");
@@ -187,5 +187,30 @@ blocker.stop();
 assert.deepStrictEqual(hostBlocks.splice(0), ["unblock"], "stopping ends the block");
 assert.deepStrictEqual(blocker.blocked(), []);
 assert.deepStrictEqual(older.applyBlocks({ spells: ["Firestorm"] }), ["Firestorm"], "a 1.16 client keeps the list; the server refuses the casts");
+
+// Nox: a lock that begins puts out a lit Lumos only when the server asks, and before the hold.
+const steps: string[] = [];
+const noxer = createCastingClient({
+    player: { setCastingEnabled: (enabled: boolean) => steps.push(`casting ${enabled}`), setAimEnabled: () => undefined },
+    spells: { castRecord: (spell: string) => { steps.push(`cast ${spell}`); return { accepted: true }; } },
+});
+noxer.apply({ casting: true, nox: true });
+assert.deepStrictEqual(steps.splice(0), ["casting false"], "no Lumos lit, nothing to put out");
+noxer.apply({ casting: false });
+noxer.noteCast("/Game/Spells/Lumos/DA_LumosSpellRecord");
+noxer.apply({ casting: true });
+assert.deepStrictEqual(steps.splice(0), ["casting true", "casting false"], "off unless the server turns it on");
+noxer.apply({ casting: false });
+noxer.apply({ casting: true, nox: true });
+assert.deepStrictEqual(steps.splice(0), ["casting true", "cast Nox", "casting false"]);
+noxer.noteStop("/Game/Spells/Lumos/DA_LumosSpellRecord");
+// The server's own casts: refused under a lock but Nox, and nothing on a host without castRecord.
+assert.strictEqual(noxer.castRecord(JSON.stringify({ spell: "Accio" })), false);
+assert.strictEqual(noxer.castRecord(JSON.stringify({ spell: "Nox" })), true);
+noxer.apply({ casting: false });
+steps.length = 0;
+assert.strictEqual(noxer.castRecord({ spell: "Accio" }), true);
+assert.deepStrictEqual(steps, ["cast Accio"]);
+assert.strictEqual(older.castRecord({ spell: "Nox" }), false);
 
 console.log("hmp-spells casting tests passed");

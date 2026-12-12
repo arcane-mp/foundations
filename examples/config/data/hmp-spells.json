@@ -13,7 +13,8 @@
     "enabled": true,
     "aim": true,
     "whileDowned": false,
-    "whileHeldBy": []
+    "whileHeldBy": [],
+    "putOutLumos": false
   },
   "castTargets": {
     "enabled": false,

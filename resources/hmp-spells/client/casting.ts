@@ -11,6 +11,8 @@ interface Fizzle {
     fizzle?(): boolean;
     blockCasts?(spells?: string[] | null, options?: { fizzle?: boolean }): void;
     unblockCasts?(): boolean;
+    /** The game's own spells by record path; short names and "Nox" from ArcaneMP 1.18. */
+    castRecord?(recordPath: string, aimMode?: number): { accepted: boolean };
 }
 
 interface CastingClientDependencies {
@@ -31,6 +33,8 @@ function parse(raw: unknown): Record<string, unknown> {
 function createCastingClient(dependencies: CastingClientDependencies) {
     let state: HmpSpellCastingState = { casting: false, aim: false };
     let blocked: string[] = [];
+    // Lumos is a toggle the host reports on and off; nothing else says whether it is lit.
+    let lumosLit = false;
     let stopped = false;
 
     function hold(name: "setCastingEnabled" | "setAimEnabled", locked: boolean): boolean {
@@ -43,10 +47,26 @@ function createCastingClient(dependencies: CastingClientDependencies) {
         }
     }
 
+    function castGameSpell(spell: string): boolean {
+        const host = dependencies.spells;
+        if (!host || typeof host.castRecord !== "function") return false;
+        try { return host.castRecord(spell, 0)?.accepted === true; }
+        catch (error) {
+            dependencies.log?.(`[hmp-spells] castRecord ${spell} failed: ${error instanceof Error ? error.message : String(error)}`);
+            return false;
+        }
+    }
+
+    const isLumos = (path: unknown) => /\/Spells\/Lumos\//i.test(String(path ?? ""));
+    const noteCast = (path: unknown): void => { if (isLumos(path)) lumosLit = true; };
+    const noteStop = (path: unknown): void => { if (isLumos(path)) lumosLit = false; };
+
     function apply(raw: unknown): HmpSpellCastingState {
         if (stopped) return { ...state };
         const value = parse(raw);
         const next = { casting: value.casting === true, aim: value.casting === true && value.aim === true };
+        // Put out first: a lock leaves a lit toggle on, and the cast must start before the hold does.
+        if (next.casting && !state.casting && value.nox === true && lumosLit) castGameSpell("Nox");
         if (next.casting !== state.casting) hold("setCastingEnabled", next.casting);
         if (next.aim !== state.aim) hold("setAimEnabled", next.aim);
         state = next;
@@ -72,6 +92,14 @@ function createCastingClient(dependencies: CastingClientDependencies) {
         return [...blocked];
     }
 
+    // The server's own cast of a game spell; a cast crossing a new lock on its way is refused here too, but Nox.
+    function castRecord(raw: unknown): boolean {
+        if (stopped) return false;
+        const spell = String(parse(raw).spell || "");
+        if (!spell || spell.length > 300 || (state.casting && spell.toLowerCase() !== "nox")) return false;
+        return castGameSpell(spell);
+    }
+
     function fizzle(): boolean {
         if (stopped || typeof dependencies.spells?.fizzle !== "function") return false;
         try { return dependencies.spells.fizzle() === true; }
@@ -93,7 +121,7 @@ function createCastingClient(dependencies: CastingClientDependencies) {
     }
 
     return Object.freeze({
-        apply, applyBlocks, fizzle, stop,
+        apply, applyBlocks, castRecord, noteCast, noteStop, fizzle, stop,
         state: () => ({ ...state }),
         blocked: () => [...blocked],
         supported: () => typeof dependencies.player?.setCastingEnabled === "function",

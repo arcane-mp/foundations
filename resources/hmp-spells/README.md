@@ -257,6 +257,7 @@ fails at once as `unsupported`, the player is told so, and nothing is granted.
 - `casting.lock/unlock/clear/list/isLocked/state/enabled` hold a player's casting off, and
   `casting.block/unblock/blocks/isBlocked` only some spells (see below).
 - `cooldown(player, spell, seconds)` and `clearCooldowns(player)` set and end spell cooldowns (see below).
+- `castRecord(player, spell)` casts one of the game's own spells on the player's client (see below).
 - `status()` reports catalog, rule, synchronization, and lifecycle state.
 
 The client resource exposes `loadout`, `setLoadoutSlot`, and explicit `cast` against Foundations state;
@@ -301,7 +302,8 @@ gets its standing lock back; the host drops the holds of a disconnected player a
   "enabled": true,
   "aim": true,
   "whileDowned": false,
-  "whileHeldBy": []
+  "whileHeldBy": [],
+  "putOutLumos": false
 }
 ```
 
@@ -310,6 +312,10 @@ are back up. `whileHeldBy` names `player.hold` owners whose hold also locks cast
 an admin freeze; the host reports a hold ending but not one starting, so holds are read twice a second while
 an owner is listed. `aim` decides whether these built-in locks hold aim off too. `"enabled": false` turns the
 whole lock off: `lock` returns false and nothing is held.
+
+A lock keeps new casts from starting but leaves a lit Lumos lit. With `putOutLumos` (off by default) a lock that
+begins, any owner's, first puts it out with the game's own Nox (`Spells.castRecord("Nox")`, ArcaneMP `1.18` or
+newer); the client knows Lumos is lit from its own cast and stop reports. An older client leaves it lit.
 
 A cast reported while the caster is locked is refused (see below). The holds need ArcaneMP `1.16` or newer.
 An older client has neither and casts as before; the server still keeps the locks and refuses those casts.
@@ -335,6 +341,24 @@ may not cover Protego. The client relays each cast the host refused for its bloc
 `hmp:spells:cast-refused` (`spell-blocked`) for one it blocks. The block is the client's to keep, so the server
 also refuses a reported cast of a blocked spell, as it does on an older host, where the spell goes off and only
 the report is refused.
+
+### The game's own spells
+
+`castRecord(player, spell)` tells the player's client to cast one of the game's spells through
+`Spells.castRecord`, whatever its spell diamond holds: a spell record's path, a short name (`"Lumos"`,
+`"Accio"`, `"Apparition"`) or `"Nox"`, which puts out a lit Lumos.
+
+```ts
+Spells.castRecord(player, "Nox"); // the room went dark
+```
+
+It is the server's word, not the player's, so the spell policy is not consulted. It returns false and sends
+nothing while a casting lock holds the player, or a block names that spell; `"Nox"` goes through both, since
+putting a light out casts nothing at anyone. The client refuses it too if a lock reached it first. Short names
+and Nox need ArcaneMP `1.18` or newer; an older client casts only a record path, or nothing without
+`Spells.castRecord`. Spell providers still take only plugin-rooted record paths: the host does not say whether
+`castRecord` honours the policy's spell locks, so a slot naming a game spell by short name could cast one the
+policy keeps from the player.
 
 ## Cooldowns
 
