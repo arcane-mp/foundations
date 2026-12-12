@@ -360,7 +360,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         try { object = dependencies.entities?.resolve("worldObject", Number(definition.entity?.id))?.handle; }
         catch (_) { object = undefined; }
         if (!seat || !object || typeof player.attachTo !== "function") return false;
-        if (heldElsewhere(player)) {
+        if (heldElsewhere(player) || cannotRide(player)) {
             ui.notify(player, { description: messages.unavailable, tone: "warning" });
             return false;
         }
@@ -374,7 +374,11 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         } catch (error) {
             logger.warn(`[hmp-interact] '${definition.id}' could not seat a rider`, error);
         }
-        if (!attached) return false;
+        if (!attached) {
+            // The host refuses a player on a broom, among others, which the server cannot see beforehand.
+            ui.notify(player, { description: messages.unavailable, tone: "warning" });
+            return false;
+        }
         if (emit(player, "hmp-interact:seat", { id: definition.id, ridden: true })) return true;
         unride(player, definition);
         return false;
@@ -384,6 +388,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     function heldElsewhere(player: P): boolean {
         try { return typeof player.attachment !== "function" || player.attachment() !== null; }
         catch (_) { return true; }
+    }
+
+    /** Whether the host says the player cannot ride now, so the seat is refused before its handler runs: dead, or on a beast. */
+    function cannotRide(player: P): boolean {
+        try { return player.isDead?.() === true || (typeof player.beastSeat === "function" && player.beastSeat() !== null); }
+        catch (_) { return false; }
     }
 
     /** Whether the player holds a seat on a world object that the host has not yet reported them off. */
@@ -501,7 +511,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (!definition || activePlayers.has(owner) || inRange(player, definition) === null) return false;
         // A rider stands up before taking another seat; the host reports when they are off.
         if (definition.seat && riding(owner)) return false;
-        if (ridden(definition) && heldElsewhere(player)) {
+        if (ridden(definition) && (heldElsewhere(player) || cannotRide(player))) {
             ui.notify(player, { description: messages.unavailable, tone: "warning" });
             return false;
         }

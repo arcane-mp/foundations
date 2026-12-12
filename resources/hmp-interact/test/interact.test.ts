@@ -961,6 +961,50 @@ test("never seats a rider whom another resource already carries on its own objec
     assert.deepStrictEqual(attaches, [7]);
 });
 
+test("refuses a dead or mounted rider before the handler and tells a rider the host refused", async () => {
+    const state = movingSetup();
+    state.live.set("worldObject:5", { position: { x: 100, y: 0, z: 0 }, handle: { id: 5 } });
+    let dead = false;
+    let mounted: unknown = null;
+    let refuse = false;
+    const attaches: number[] = [];
+    Object.assign(state.first, {
+        attachTo() { attaches.push(7); return !refuse; },
+        detach: () => true,
+        attachment: () => null,
+        isDead: () => dead,
+        beastSeat: () => mounted,
+    });
+    let handled = 0;
+    state.service.register({
+        id: "boat.seat", resource: "test", label: "Sit", entity: { kind: "worldObject", id: 5 }, radius: 300,
+        seat: { position: { x: 0, y: 0, z: 0 } },
+        handler: () => { handled++; },
+    });
+    const unavailable = { description: DEFAULT_MESSAGES.unavailable, tone: "warning" };
+    dead = true;
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), false);
+    dead = false;
+    mounted = { seat: "rider" };
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), false);
+    assert.strictEqual(handled, 0, "refused before the handler runs");
+    assert.deepStrictEqual(attaches, []);
+    assert.deepStrictEqual(state.notices, [unavailable, unavailable]);
+
+    // A broom only shows when the host refuses the attach, after the handler.
+    mounted = null;
+    refuse = true;
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), false);
+    assert.strictEqual(handled, 1);
+    assert.deepStrictEqual(attaches, [7]);
+    assert.deepStrictEqual(state.notices, [unavailable, unavailable, unavailable]);
+    refuse = false;
+    state.advance(1001);
+    assert.strictEqual(await state.service.trigger(state.first, "boat.seat"), true, "the seat was handed back");
+});
+
 test("a seat on a world object stays inert, with one warning, on a host before ArcaneMP 1.17", async () => {
     const state = movingSetup();
     state.live.set("worldObject:5", { position: { x: 0, y: 0, z: 0 }, handle: {} });

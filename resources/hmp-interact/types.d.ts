@@ -18,6 +18,10 @@ export interface HmpInteractPlayer {
     detach?(): boolean;
     /** The world object the player rides now, or null (ArcaneMP 1.17 or newer). */
     attachment?(): { object: { id: number } } | null;
+    /** Whether the player is dead, from playerDied until they are back up; a dead player cannot ride. */
+    isDead?(): boolean;
+    /** The beast the player rides or sits on behind its rider, or null; a player on a beast cannot ride. */
+    beastSeat?(): unknown | null;
 }
 
 export interface HmpInteractionGroupRequirement {

@@ -295,7 +295,10 @@ Interact.register({
   When another resource has moved them onto its own object, a stand-up drops the seat and leaves that
   ride alone.
 - A rider takes no other seat until the host reports them off this one.
-- A player on a broom or a beast cannot ride; the seat is handed back.
+- A dead player and one on a beast (`player.beastSeat()`) are refused before the handler runs. The
+  handler runs before the attach, so a refusal only the host sees, such as a player on a broom, comes
+  after it: the player is told the seat is unavailable and the seat is handed back, but whatever the
+  handler did stays done.
 
 Riding needs ArcaneMP `1.17` or newer for `player.attachTo`, `player.detach`, `player.attachment` and
 `playerDetached`. On an
