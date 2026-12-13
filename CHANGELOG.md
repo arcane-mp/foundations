@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-business` keeps a counter form while the console refreshes. The server sends an open console a new
+  model after every purchase, sale and duty change on the server, and the page drew the form again from
+  it, so a manager lost what they had typed and the cursor with it. Values changed but not yet saved now
+  stay, the rest follows the server, and a refused save keeps them too.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
