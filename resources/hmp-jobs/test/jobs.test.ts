@@ -448,3 +448,12 @@ test("reads the last payday as the stored instant, whatever the session time zon
     assert.match(queries[0]!, /UNIX_TIMESTAMP\(employment\.last_paid_at\) AS last_paid_epoch/);
     assert.strictEqual(new Date(employment!.lastPaidAt!).getTime(), paidAt);
 });
+
+test("leaves a deleted character out of a job's current employees, and so out of payroll", async () => {
+    const queries: string[] = [];
+    const repository = createRepository({ transaction() { throw new Error("not used"); }, async query(sql: string) { queries.push(sql); return []; } } as unknown as Database);
+    await repository.employees("professor");
+    await repository.employees("professor", true);
+    assert.match(queries[0]!, /employment\.status = 'employed' AND character_row\.status = 'active'/);
+    assert.doesNotMatch(queries[1]!, /character_row\.status/, "the full history still names them");
+});

@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` no longer pays a deleted character. `hmp-core` keeps the row of a deleted character and its
+  employment stayed, so a job with `requireDuty: false` went on paying it, from the employer's account.
+  `employment.employees` now lists the employees whose character still exists, for payroll and the staff
+  menu alike; with `includeTerminated` it lists everyone, as before.
 - `hmp-jobs` audits and announces the duty a job switch ends. `employment.setActive` dropped the duty of
   the old job without an audit row, and neither it nor going on duty for another job raised
   `hmp:jobs:duty` for the one that ended, so a shop did not bring its stand-in vendor back and job
