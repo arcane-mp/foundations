@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-interact` keeps a player to one interaction until its handler is done, as its README says. The
+  player was released as soon as the progress bar or the handler began, so pressing F again ran the same
+  handler beside itself, before the cooldown that only starts after a handler has finished. A second
+  press is now ignored while the first is running. A handler that is still running after 10 seconds no
+  longer holds the player back, so one that never settles cannot lock them out.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
