@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-spells` and `hmp-doors` keep every grant made at the same time. A character's grants are one value
+  that each call read, changed and wrote whole, so of two calls sent together one was lost although both
+  answered `true`. The changes of one character now run one after another, the bonus loadouts of
+  `hmp-spells` included.
 - `hmp-blips` keeps a marker that is placed while markers are being replayed. A replay works out who may
   see each marker, which takes a moment, and the client then drops every marker the replay does not name,
   so one placed or updated in that moment vanished from the map until the next replay. The replay now
