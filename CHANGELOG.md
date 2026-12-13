@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-shops` charges only the price the player confirmed. The menu showed the total of the offer as it
+  was opened and then bought at the price the offer had by then, so a price raised while the dialog was
+  open was charged without being shown, and a lowered one was paid out on a sale. A changed price is now
+  refused with `HMP_SHOP_PRICE` and nothing moves. `transactions.buy` and `sell` take the agreed
+  `unitPrice` for the same check.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
