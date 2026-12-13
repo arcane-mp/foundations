@@ -168,7 +168,7 @@ function setup() {
         clearInterval: (() => undefined) as never,
     });
 
-    return { service, player, employments, audit, groups, interactions, organizations, emitted, accounts, transactions, uiRequests, uiAnswers,
+    return { service, player, activeCharacters, employments, audit, groups, interactions, organizations, emitted, accounts, transactions, uiRequests, uiAnswers,
         advance(milliseconds: number) { clock += milliseconds; },
         ledgerReads: () => ledgerReads,
         failTransfers(value: boolean) { transfersFail = value; },
@@ -235,6 +235,43 @@ test("tracks one duty job, audits transitions and clocks out only when a switch 
     assert.strictEqual(state.service.duty.get(state.player), null);
     assert.ok(state.audit.some((entry) => entry.action === "duty_on"));
     assert.ok(state.audit.some((entry) => entry.action === "duty_off"));
+});
+
+test("a job switch audits and announces the duty it ends, once", async () => {
+    const state = setup();
+    await state.service.start();
+    state.service.jobs.register(definition());
+    state.service.jobs.register({ ...definition(), id: "auror", label: "Aurors", group: "job:auror", banking: { organizationId: "ministry", currency: "galleons" } });
+    await state.service.employment.hire(state.player, "professor", 5, { resource: "test" });
+    await state.service.employment.hire(state.player, "auror", 5, { resource: "test" });
+    const duties = () => state.emitted.filter((entry) => entry.name === "hmp:jobs:duty").map((entry) => entry.payload as { player: unknown; job: { id: string }; onDuty: boolean }).map((entry) => [entry.job.id, entry.onDuty, entry.player === state.player]);
+    const ended = () => state.audit.filter((entry) => entry.action === "duty_off").map((entry) => [entry.jobId, entry.metadata.switchedTo]);
+
+    await state.service.duty.set(state.player, "professor", true);
+    await state.service.employment.setActive(state.player, "auror", { resource: "test" });
+    assert.strictEqual(state.service.duty.get(state.player), null);
+    assert.deepStrictEqual(duties(), [["professor", true, true], ["professor", false, true]]);
+    assert.deepStrictEqual(ended(), [["professor", "auror"]]);
+
+    await state.service.duty.set(state.player, "auror", true);
+    await state.service.duty.set(state.player, "professor", true);
+    assert.deepStrictEqual(duties().slice(2), [["auror", true, true], ["auror", false, true], ["professor", true, true]]);
+    assert.deepStrictEqual(ended().slice(1), [["auror", "professor"]], "going on duty for another job ended the old duty twice");
+});
+
+test("nobody goes on duty after they left or changed character", async () => {
+    const state = setup();
+    await state.service.start();
+    let during = () => {};
+    state.service.jobs.register({ ...definition(), canDuty: async () => { await Promise.resolve(); during(); return true; } });
+    await state.service.employment.hire(state.player, "professor", 5, { resource: "test" });
+    for (const now of [null, { id: 13, name: "Pomona Sprout" }]) {
+        state.activeCharacters.set(7, { id: 12, name: "Minerva McGonagall" });
+        during = () => { if (now) state.activeCharacters.set(7, now); else state.activeCharacters.delete(7); state.service.disconnect(state.player); };
+        assert.strictEqual(await state.service.duty.set(state.player, "professor", true), null);
+        assert.deepStrictEqual(state.service.duty.list(), [], now ? "the old character went on duty" : "an offline character went on duty");
+    }
+    assert.ok(!state.audit.some((entry) => entry.action === "duty_on"));
 });
 
 test("pays funded salaries only when due and on duty", async () => {

@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` audits and announces the duty a job switch ends. `employment.setActive` dropped the duty of
+  the old job without an audit row, and neither it nor going on duty for another job raised
+  `hmp:jobs:duty` for the one that ended, so a shop did not bring its stand-in vendor back and job
+  markers stayed until something else refreshed them. A player who leaves or changes character while
+  `duty.set` is checking them no longer ends up on duty with nothing to clock them out.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught

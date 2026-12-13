@@ -285,7 +285,10 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         const job = jobValue(rawJobId);
         const targetCharacterId = characterId(target);
         const employment = await repository.setActive(mutationValue(targetCharacterId, job, undefined, options));
-        for (const [owner, duty] of dutyByPlayer) if (duty.characterId === targetCharacterId && duty.jobId !== job.id) dutyByPlayer.delete(owner);
+        for (const [owner, duty] of dutyByPlayer) if (duty.characterId === targetCharacterId && duty.jobId !== job.id) {
+            const player = [target, options?.actor].find((entry): entry is Player => !!entry && typeof entry === "object" && Number(entry.id) === owner);
+            await leaveDuty(owner, duty, player ?? null, job.id);
+        }
         emit("hmp:jobs:active", { employment, job, actor: options?.actor ?? null });
         return employment;
     }
@@ -327,6 +330,13 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         return dutyByPlayer.get(playerId(player)) || null;
     }
 
+    /** Ends a duty because the character took up another job. */
+    async function leaveDuty(owner: number, duty: HmpDutyState, player: Player | null, switchedTo: string): Promise<void> {
+        dutyByPlayer.delete(owner);
+        await repository.audit({ characterId: duty.characterId, jobId: duty.jobId, action: "duty_off", resource: "hmp-jobs", metadata: { playerId: owner, switchedTo } });
+        emit("hmp:jobs:duty", { player, job: jobs.get(duty.jobId)?.definition || null, onDuty: false, duty: null });
+    }
+
     async function setDuty(player: Player, rawJobId: string, onDuty: boolean): Promise<HmpDutyState | null> {
         await start();
         const owner = playerId(player);
@@ -348,8 +358,11 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
             const allowed = await job.canDuty({ player, character, job, employment, onDuty: true });
             if (allowed !== true) throw jobsError("HMP_JOBS_DUTY", typeof allowed === "string" ? allowed : `You cannot go on duty for ${job.label}.`);
         }
-        if (current?.jobId === job.id) return current;
-        if (current) await repository.audit({ characterId: current.characterId, jobId: current.jobId, action: "duty_off", resource: "hmp-jobs", metadata: { playerId: owner, switchedTo: job.id } });
+        const previous = dutyByPlayer.get(owner);
+        if (previous?.jobId === job.id) return previous;
+        if (previous) await leaveDuty(owner, previous, player, job.id);
+        // The player may have left or changed character during the checks, and nothing would clock them out again.
+        if (core.characters.active(player)?.id !== character.id) return null;
         const duty: HmpDutyState = Object.freeze({ playerId: owner, characterId: character.id, jobId: job.id, since: new Date(now()) });
         dutyByPlayer.set(owner, duty);
         await repository.audit({ characterId: character.id, jobId: job.id, action: "duty_on", resource: "hmp-jobs", metadata: { playerId: owner } });
