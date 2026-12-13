@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-blips` keeps a marker that is placed while markers are being replayed. A replay works out who may
+  see each marker, which takes a moment, and the client then drops every marker the replay does not name,
+  so one placed or updated in that moment vanished from the map until the next replay. The replay now
+  names it too.
 - `hmp-houses` keeps every common-room grant and bar made at the same time. `commonRooms.grant`,
   `revoke`, `clear`, `bar` and `unbar` each read the character's list, changed it and wrote it whole, so
   of two calls sent together the last write won: barring all four houses at once left one of them barred.
