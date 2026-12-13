@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-inventory` closes on Escape and keeps the selected item when its screen refreshes. Escape did
+  nothing, and every refresh cleared the selection, so a player drinking several potions had to pick the
+  potion again after each one. The selection now stays while that item is still there, and a long item
+  name wraps instead of running over the next card.
 - `hmp-spawn` sends one pick per spawn screen. The page sent a pick for every click until the screen
   closed, and since the server takes one per opening, the second click of a double-click came back as a
   failure: the player read "No spawn selection is open" and the selector opened again over the teleport
