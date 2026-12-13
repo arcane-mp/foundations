@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-shops` charges only the price the player confirmed. The menu showed the total of the offer as it
+  was opened and then bought at the price the offer had by then, so a price raised while the dialog was
+  open was charged without being shown, and a lowered one was paid out on a sale. A changed price is now
+  refused with `HMP_SHOP_PRICE` and nothing moves. `transactions.buy` and `sell` take the agreed
+  `unitPrice` for the same check.
 - A refund for a shop purchase now reaches the character who paid. When the item could not be handed over
   because the buyer had left or changed character, the `hmp-banking` provider for `hmp-shops` and the
   till of `hmp-business` credited the player's active character: after a disconnect that threw and the
