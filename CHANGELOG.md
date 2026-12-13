@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-quidditch` lets a Seeker finish a catch while another is close to the Snitch. The session kept one
+  holder and one timer, and each Seeker inside the catch radius took both over on every tick, so with two
+  of them there nobody could catch the Snitch and both were told they were closing on it many times a
+  second. Every Seeker now has a hold of their own, with their own catch bar, and the first one to
+  complete it makes the catch.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
