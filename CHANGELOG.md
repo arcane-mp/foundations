@@ -89,6 +89,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-duels` limits how fast a player sends duel challenges: three in 30 seconds, as a wand clash offer
+  already was. Nothing limited `/duel <player>` followed by `/duel cancel`, and every round opened
+  another prompt on the target's screen, with the cursor and locked controls that come with it.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
