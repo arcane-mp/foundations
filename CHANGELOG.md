@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-business` refuses a listed offer past the 24 a counter can show. `hmp-shops` takes 24 offers per
+  shop and drops the rest, so the 25th could be priced and stocked but no customer ever saw it. Adding or
+  restoring it now fails with `HMP_BUSINESS_OFFER_LIMIT`, and a counter declared in the config with more
+  keeps its first 24 and logs the others.
 - `hmp-business` keeps a counter form while the console refreshes. The server sends an open console a new
   model after every purchase, sale and duty change on the server, and the page drew the form again from
   it, so a manager lost what they had typed and the cursor with it. Values changed but not yet saved now

@@ -523,6 +523,30 @@ test("drives the management menu to set prices and restock", async () => {
     assert.ok(state.notifications.some((entry) => entry.description === "You do not manage any business."));
 });
 
+test("a counter refuses an offer past the 24 its menu shows", async () => {
+    const state = setup();
+    await pippins(state);
+    const add = (index: number, options: object = { actor: state.josh }) => state.service.offers.set("pippins", "hogsmeade", { id: `offer-${index}`, item: "native:wiggenweld_potion", buyPrice: 20 + index, stock: 0 }, options);
+    for (let index = state.service.offers.list("pippins", "hogsmeade").length; index < 24; index++) await add(index);
+    assert.strictEqual(state.registrations.get(key)!.offers.length, 24);
+    await assert.rejects(add(24), { code: "HMP_BUSINESS_OFFER_LIMIT" });
+    await assert.rejects(add(24, { actor: state.josh, admin: true }), { code: "HMP_BUSINESS_OFFER_LIMIT" });
+    assert.strictEqual(state.service.offers.get("pippins", "hogsmeade", "offer-24"), null);
+    assert.strictEqual((await add(5)).buyPrice, 25, "an offer already listed can still be changed");
+
+    await state.service.offers.retire("pippins", "hogsmeade", "offer-5", { actor: state.josh });
+    await add(24);
+    await assert.rejects(state.service.offers.restore("pippins", "hogsmeade", "offer-5", { actor: state.josh }), { code: "HMP_BUSINESS_OFFER_LIMIT" });
+});
+
+test("a configured counter with more offers keeps its first 24 and its neighbours", async () => {
+    const state = setup();
+    const offers = Array.from({ length: 26 }, (_, index) => ({ id: `offer-${index}`, item: "native:wiggenweld_potion", buyPrice: 25, stock: 1 }));
+    assert.strictEqual(await state.service.seed([{ id: "pippins", jobId: "pippins", label: "J. Pippin's Potions", shops: [{ id: "hogsmeade", position: COUNTER, offers }, { id: "stall", position: COUNTER, offers: offers.slice(0, 1) }] }]), 1);
+    assert.strictEqual(state.service.offers.list("pippins", "hogsmeade").length, 24);
+    assert.strictEqual(state.service.offers.list("pippins", "stall").length, 1);
+});
+
 test("seeds configured businesses once and tears everything down on stop", async () => {
     const state = setup();
     const seed = [{ id: "pippins", jobId: "pippins", label: "J. Pippin's Potions", shops: [{ id: "hogsmeade", position: COUNTER, offers: [{ id: "wiggenweld", item: "native:wiggenweld_potion", buyPrice: 25, stock: 12 }] }] }];
