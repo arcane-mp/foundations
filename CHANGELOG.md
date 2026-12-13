@@ -89,6 +89,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-loot` takes a lootable `model` of up to 256 characters. It was held to the 64 characters of an
+  item id, so a Blueprint path of ordinary length, such as a chest's, stopped the resource from starting.
 - `hmp-mysql` lets `HMP_MYSQL_URL` override `data/hmp-mysql.json`, as DATABASE.md says the environment
   does. The URL only filled in what the file left out, so a server that copied the example file and set
   the URL still logged in with `CHANGE_ME` from the file. What the URL names now wins over the file, a
