@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-ui` opens an input dialog in its first field and submits it with Enter. The dialog focused its
+  submit button, so whatever a player typed first went nowhere and Enter sent the defaults, and Enter in
+  a dialog with two or more text fields did nothing. The first field now has the focus, with the text of
+  a one-line field selected, and Enter in any one-line field submits; in a text area it still starts a
+  new line.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
