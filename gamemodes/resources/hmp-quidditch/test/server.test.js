@@ -225,6 +225,24 @@ const chat = (player, ...args) => handlers.get("chatCommand")(player, `/quidditc
     await flush();
     admin.position = guest.position = { x: 0, y: 0, z: 0 };
 
+    start(admin, "snitchHunt", true);
+    await flush();
+    const prey = [...objects.values()].find((o) => o.model === SNITCH).position;
+    const holdTicks = Math.ceil(CONFIG.snitch.catchHoldMs / tickMs);
+    admin.events = [];
+    guest.events = [];
+    admin.position = { ...prey };
+    for (let i = 0; i < 5; i++) tick();
+    guest.position = { ...prey };
+    for (let i = 0; i < holdTicks - 5; i++) tick();
+    assert.deepStrictEqual(emitted(guest, "quidditch:snitchCaught"), [], "the Snitch was caught before anyone held it long enough");
+    tick();
+    assert.deepStrictEqual(emitted(guest, "quidditch:snitchCaught"), [{ by: admin.id }], "a second seeker reset the first one's hold");
+    assert.deepStrictEqual([admin, guest].map((p) => emitted(p, "quidditch:catching").length), [1, 1], "a held catch was announced again");
+    stop("test");
+    await flush();
+    admin.position = guest.position = { x: 0, y: 0, z: 0 };
+
     handlers.get("resourceStop")("hmp-quidditch");
     global.setInterval = realSetInterval;
     global.setTimeout = realSetTimeout;

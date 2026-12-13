@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-quidditch` lets a Seeker finish a catch while another is close to the Snitch. The session kept one
+  holder and one timer, and each Seeker inside the catch radius took both over on every tick, so with two
+  of them there nobody could catch the Snitch and both were told they were closing on it many times a
+  second. Every Seeker now has a hold of their own, with their own catch bar, and the first one to
+  complete it makes the catch.
 - `hmp-duels` limits how fast a player sends duel challenges: three in 30 seconds, as a wand clash offer
   already was. Nothing limited `/duel <player>` followed by `/duel cancel`, and every round opened
   another prompt on the target's screen, with the cursor and locked controls that come with it.
