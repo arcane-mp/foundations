@@ -291,12 +291,10 @@ if (loaded.enableCommands !== false && clashSettings.enabled) Events.on("chatCom
 Events.onClient("hmp-duels:clash:push", (player: HmpDuelPlayer) => { clashes.push(player); });
 // After a rebind on the game's Controls page the client names its key, or says it has none, for its own strip only.
 Events.onClient("hmp-duels:clash:key", (player: HmpDuelPlayer, raw: unknown) => {
-    let key: unknown = null;
-    try {
-        const value = JSON.parse(String(raw)) as Record<string, unknown>;
-        key = value?.bound === false ? "" : value?.key;
-    } catch (_) { /* not JSON */ }
-    clashes.reportKey(player, key);
+    let payload: unknown = raw;
+    if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch (_) { payload = null; } }
+    const value = payload && typeof payload === "object" ? payload as { bound?: unknown; key?: unknown } : {};
+    clashes.reportKey(player, value.bound === false ? "" : value.key);
 });
 // A client with the game's Controls page (ArcaneMP 1.18) offers the push key there, with pushKey as its default, only
 // while clashes are on.
