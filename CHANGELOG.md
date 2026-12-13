@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-business` keeps a counter form while the console refreshes. The server sends an open console a new
+  model after every purchase, sale and duty change on the server, and the page drew the form again from
+  it, so a manager lost what they had typed and the cursor with it. Values changed but not yet saved now
+  stay, the rest follows the server, and a refused save keeps them too.
 - `hmp-shops` charges only the price the player confirmed. The menu showed the total of the offer as it
   was opened and then bought at the price the offer had by then, so a price raised while the dialog was
   open was charged without being shown, and a lowered one was paid out on a sale. A changed price is now
