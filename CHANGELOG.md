@@ -89,6 +89,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-duels` limits how fast a player sends duel challenges: three in 30 seconds, as a wand clash offer
+  already was. Nothing limited `/duel <player>` followed by `/duel cancel`, and every round opened
+  another prompt on the target's screen, with the cursor and locked controls that come with it.
 - `hmp-duels` counts a duel or wand clash cancelled by one of its players as a forfeit. The challenger
   leads the `hmp-activities` session, so `/activities cancel` ended a running duel without a winner: a
   duelist about to lose kept their rating, and a clash cost no health. The other player now wins, as with

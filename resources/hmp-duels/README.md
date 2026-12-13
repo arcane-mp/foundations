@@ -59,6 +59,8 @@ Commands (a player id takes a `#`, as in `/duel #5`):
 /duel history [#playerId|nickname]
 ```
 
+A player may send three challenges in 30 seconds, since each one puts a prompt on the target's screen.
+
 `rank`, `top` and `history` share one bucket of five queries per player in five seconds, so a player
 cannot spam database reads from chat.
 

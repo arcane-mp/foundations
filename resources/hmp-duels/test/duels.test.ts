@@ -183,6 +183,7 @@ async function dodgeRule(): Promise<void> {
 }
 
 async function twoChallengers(): Promise<void> {
+    const offers: number[] = [];
     const players = [makePlayer(1), makePlayer(2), makePlayer(3)];
     const core = { characters: { active: (player: Player | number) => { const id = typeof player === "number" ? player : player.id; return { id: id * 10, accountId: id, slot: 1, name: `Character ${id}`, status: "active", createdAt: "", updatedAt: "", deletedAt: null }; } } };
     let sequence = 0;
@@ -192,9 +193,18 @@ async function twoChallengers(): Promise<void> {
         activities, pvp, player: (id) => players.find((entry) => entry.id === id) || null,
         pair: () => true, setRecovery() {}, emit() {}, notify() {},
         countdownSeconds: 3, invitationTtlSeconds: 30, koHp: 1,
+        allowOffer: (id) => { offers.push(id); return offers.filter((entry) => entry === id).length <= 3; },
         setTimer: (() => ({}) as NodeJS.Timeout), clearTimer() {},
     });
     const [first, target, second] = players;
+    // Each challenge puts a prompt on the target's screen, so one that repeats too fast is refused before it makes one.
+    for (let i = 0; i < 3; i++) { await duels.challenge(first, target); assert.strictEqual(await duels.cancel(first), true); }
+    await assert.rejects(duels.challenge(first, target), /sending challenges too fast/);
+    assert.strictEqual(activities.sessions.forPlayer(first).length, 0);
+    assert.strictEqual(activities.invitations.list().length, 0);
+    await assert.rejects(duels.challenge(second, second), /cannot challenge yourself/);
+    assert.deepStrictEqual(offers, [1, 1, 1, 1], "a challenge that could never be sent uses up none");
+    offers.length = 0;
     const fromFirst = await duels.challenge(first, target);
     const fromSecond = await duels.challenge(second, target);
     assert.strictEqual(activities.invitations.list({ playerId: target.id, direction: "incoming" }).length, 2);

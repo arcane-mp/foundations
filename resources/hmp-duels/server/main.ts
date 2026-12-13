@@ -78,8 +78,12 @@ function announceRating(recorded: RecordedDuel, draft: MatchDraft): void {
     }
 }
 
+// Three challenges or clash offers per player in 30 s each: enough to retry, too few to flood anyone with prompts.
+const duelOffers = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 30_000 });
+const clashOffers = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 30_000 });
 const duels = createDuelService({
     activities, pvp, countdownSeconds, invitationTtlSeconds, koHp,
+    allowOffer: (id) => duelOffers.allow(id),
     player: (id) => PlayerManager.getById(id),
     pair: (a, b, options) => Pvp.setPair(a, b, options),
     setRecovery: (id, on) => { try { PlayerManager.getById(id)?.setHealthRecovery?.(on); } catch (_) { /* left mid-duel */ } },
@@ -123,8 +127,6 @@ const duels = createDuelService({
 const hostLink = typeof WandLink !== "undefined" && typeof WandLink?.start === "function" ? WandLink : null;
 if (clashSettings.enabled && !hostLink) logger.warn("Wand clashes need HogwartsMP 1.9 or newer for WandLink; the clash mode is off");
 const CLASH_HOLD = "hmp-duels:clash";
-// Three offers per challenger in 30 s: enough to retry, too few to flood anyone with prompts.
-const clashOffers = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 30_000 });
 const host = (player: HmpDuelPlayer) => player as unknown as HogwartsMpPlayer;
 const clashes = createClashService<HmpDuelPlayer>({
     activities, config: clashSettings, invitationTtlSeconds,
