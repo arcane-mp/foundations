@@ -89,6 +89,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-emotes` keeps a player's place in the emote menu when they star an emote or an alias changes. The
+  menu filtered its list again and went back to the top of some 11,000 rows each time. A menu closed by
+  the server, through the `ui.close` export, now takes its preview figure with it.
 - `hmp-inventory` closes on Escape and keeps the selected item when its screen refreshes. Escape did
   nothing, and every refresh cleared the selection, so a player drinking several potions had to pick the
   potion again after each one. The selection now stays while that item is still there, and a long item
