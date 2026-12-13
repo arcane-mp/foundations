@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-emotes` refreshes only the players a group change is about. It answered every `hmp:groups:changed`
+  by reading the edit permission and the wheel favourites of each online player again and sending each
+  the whole alias list, so one promotion or house change cost queries for everyone online. The change
+  names the account or character it belongs to, and only its players are refreshed now, as `hmp-doors`
+  and `hmp-spells` already do. A change that names nobody still refreshes everyone.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught

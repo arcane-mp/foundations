@@ -55,6 +55,21 @@ assert.ok(serverHandlers.has("client:hmp-emotes:allow-toggle"));
 assert.ok(serverHandlers.has("client:hmp-emotes:menu-request"));
 assert.ok(serverHandlers.has("client:hmp-emotes:wheel-play"));
 assert.ok(commands.has("emote"));
+assert.ok(serverHandlers.has("hmp:groups:changed"));
+
+async function groupChanges() {
+    const groupsChanged = serverHandlers.get("hmp:groups:changed");
+    const synced = [];
+    const listener = (id) => ({ id, nickname: `Player ${id}`, emit: (name) => { if (name === "hmp-emotes:aliases") synced.push(id); }, sendChat() {} });
+    const owner = listener(2), other = listener(3);
+    core.sessions = { all: () => [{ player: owner, playerId: 2, account: { id: 20 }, character: { id: 200 } }, { player: other, playerId: 3, account: { id: 30 }, character: { id: 300 } }] };
+    global.PlayerManager = { getAll: () => [owner, other] };
+    const changed = async (change) => { synced.length = 0; groupsChanged(change); for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); return [...synced].sort(); };
+    assert.deepStrictEqual(await changed({ action: "set", ownerId: 200, group: { scope: "character", key: "auror", grade: 1 } }), [2], "a character group change refreshes its character");
+    assert.deepStrictEqual(await changed({ action: "remove", scope: "account", ownerId: 30, key: "admin" }), [3], "an account group removal refreshes its account");
+    assert.deepStrictEqual(await changed({ action: "set", ownerId: 999, group: { scope: "character", key: "auror", grade: 1 } }), [], "a change for nobody online refreshes nobody");
+    assert.deepStrictEqual(await changed(undefined), [2, 3], "a change that names nobody refreshes everyone");
+}
 
 const clientExports = new Map();
 const clientHandlers = new Map();
@@ -179,6 +194,7 @@ delete global.EmoteWheel;
 
 // /e <activity> [variant] starts it on the server's player; an older host's player is told what it needs.
 void (async () => {
+    await groupChanges();
     const started = [], replies = [];
     const reply = (text) => replies.push(text);
     const flier = { ...player, startActivity: (id, variant) => started.push([id, variant]) };
