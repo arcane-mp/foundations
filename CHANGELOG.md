@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-duels` counts a duel or wand clash cancelled by one of its players as a forfeit. The challenger
+  leads the `hmp-activities` session, so `/activities cancel` ended a running duel without a winner: a
+  duelist about to lose kept their rating, and a clash cost no health. The other player now wins, as with
+  `/duel forfeit`. A challenge nobody accepted yet, and a cancel by a resource, end without a winner as
+  before.
 - `hmp-duels` shows a rebound push key on the wand clash strip. The host hands `Events.onClient` handlers
   the payload already parsed, and the `hmp-duels:clash:key` handler parsed it again as JSON text, so
   every report was dropped: a player who moved the key on the Controls page kept seeing the server's

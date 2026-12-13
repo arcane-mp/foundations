@@ -110,6 +110,17 @@ async function run(): Promise<void> {
     await duel();
     await duels.forfeit(players[1]);
     assert.strictEqual(timers.length, 0);
+    // A duelist who cancels the running duel through hmp-activities forfeits it; a cancel from outside has no winner.
+    const ends = () => emitted.filter((entry) => entry.event === "hmp-duels:end").slice(-2).map((entry) => [entry.player, entry.payload.result, entry.payload.reason]);
+    await duel();
+    await activities.sessions.cancel(activities.sessions.forPlayer(players[0])[0].id, { actor: players[0], reason: "cancelled by leader" });
+    assert.deepStrictEqual(ends(), [[1, "lose", "forfeit"], [2, "win", "forfeit"]]);
+    await duel();
+    await activities.sessions.cancel(activities.sessions.forPlayer(players[0])[0].id, { resource: "hmp-duels", reason: "event over" });
+    assert.deepStrictEqual(ends(), [[1, "cancelled", "event over"], [2, "cancelled", "event over"]]);
+    const withdrawn = await duels.challenge(players[0], players[1]);
+    await activities.sessions.cancel(withdrawn.sessionId, { actor: players[0], reason: "cancelled by leader" });
+    assert.deepStrictEqual(emitted.at(-1)?.payload.result, "cancelled", "a challenge nobody accepted is no duel to give up");
     // Stopping the resource stands a loser still held down up at once, and gives a running duel's gear back.
     await duel();
     await duels.defeated(players[1], players[0]);
