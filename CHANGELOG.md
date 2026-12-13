@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-gauntlet` ends the run when the last fighter still up leaves. It looked for a fallen party only as
+  a fighter went down, so with one fighter down and the other gone the run went on with nobody up, and
+  since the server has one run at a time, nobody else could start one. The run now ends as it does when
+  the whole party has fallen, with its score kept.
 - `hmp-quidditch` sends the scoreboard the time left instead of the server's clock time, so the match
   clock no longer runs early or late by however much a player's PC clock is off. The results panel
   shrinks to fit the screen: at 1280x720 it showed 8 of 14 players and cannot be scrolled. A player who
