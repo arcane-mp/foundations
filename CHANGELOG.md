@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-mysql` lets `HMP_MYSQL_URL` override `data/hmp-mysql.json`, as DATABASE.md says the environment
+  does. The URL only filled in what the file left out, so a server that copied the example file and set
+  the URL still logged in with `CHANGE_ME` from the file. What the URL names now wins over the file, a
+  URL without a port means 3306, and the single `HMP_MYSQL_*` variables still win over the URL. A server
+  that has both should check that they name the same database. A `url` inside the file works as before.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
