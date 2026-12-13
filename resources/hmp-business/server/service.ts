@@ -262,7 +262,7 @@ function createBusinessService(dependencies: BusinessDependencies): BusinessServ
             balance: async (player) => (await banking.accounts.personal(player, business.currency)).balance,
             debit: async (player, amount, context) => {
                 try {
-                    await banking.transactions.transfer(await banking.accounts.personal(player, business.currency), await organization(), amount, {
+                    await banking.transactions.transfer(await banking.accounts.personal(context.characterId, business.currency), await organization(), amount, {
                         resource: RESOURCE,
                         actor: player,
                         reference: compactReference("bizd", context.reference),
@@ -275,11 +275,12 @@ function createBusinessService(dependencies: BusinessDependencies): BusinessServ
                     throw error;
                 }
             },
-            credit: async (player, amount, context) => {
+            // Paid by character, not by player: a refund may come after the buyer left or changed character.
+            credit: async (_player, amount, context) => {
                 try {
-                    await banking.transactions.transfer(await organization(), await banking.accounts.personal(player, business.currency), amount, {
+                    await banking.transactions.transfer(await organization(), await banking.accounts.personal(context.characterId, business.currency), amount, {
                         resource: RESOURCE,
-                        actor: player,
+                        actor: context.characterId,
                         reference: compactReference("bizc", context.reference),
                         memo: `${business.label} payout`,
                         metadata: { businessId: business.id, shopId: context.shop.id, shopReference: context.reference },

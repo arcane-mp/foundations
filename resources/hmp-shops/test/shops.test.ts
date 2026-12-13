@@ -204,6 +204,12 @@ test("rolls stock back on insufficient funds and compensates failed grants", asy
     assert.strictEqual(state.counts.get("native:galleons"), 100);
     assert.strictEqual(await state.service.stock.get("potions", "potion"), 5);
     assert.strictEqual(state.transactions.get("grant-fails")?.status, "compensated");
+
+    state.failAdd("potion");
+    state.failAdd("native:galleons");
+    await assert.rejects(state.service.transactions.buy(state.player, "potions", "potion", 1, { reference: "refund-fails" }), /failed to add potion/);
+    assert.strictEqual(await state.service.stock.get("potions", "potion"), 5, "a failed refund kept the stock out of the shop");
+    assert.strictEqual(state.transactions.get("refund-fails")?.status, "failed");
 });
 
 test("sells items, raises limited stock and compensates refused payment", async () => {
