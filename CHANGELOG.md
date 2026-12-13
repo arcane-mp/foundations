@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-spawn` sends one pick per spawn screen. The page sent a pick for every click until the screen
+  closed, and since the server takes one per opening, the second click of a double-click came back as a
+  failure: the player read "No spawn selection is open" and the selector opened again over the teleport
+  that was already running. A pick that fails, or a screen that opens again, lets the player choose once
+  more.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
