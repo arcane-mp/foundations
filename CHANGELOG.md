@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-spawn` sends one pick per spawn screen. The page sent a pick for every click until the screen
+  closed, and since the server takes one per opening, the second click of a double-click came back as a
+  failure: the player read "No spawn selection is open" and the selector opened again over the teleport
+  that was already running. A pick that fails, or a screen that opens again, lets the player choose once
+  more.
 - `hmp-ui` opens an input dialog in its first field and submits it with Enter. The dialog focused its
   submit button, so whatever a player typed first went nowhere and Enter sent the defaults, and Enter in
   a dialog with two or more text fields did nothing. The first field now has the focus, with the text of
