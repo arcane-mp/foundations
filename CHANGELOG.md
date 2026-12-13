@@ -89,6 +89,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-jobs` shows a staff list of more than 31 employees in pages. The management menu holds 32 options
+  and dropped the rest, which were the lowest grades: the very employees a manager may promote or
+  dismiss.
 - `hmp-jobs` no longer pays a deleted character. `hmp-core` keeps the row of a deleted character and its
   employment stayed, so a job with `requireDuty: false` went on paying it, from the employer's account.
   `employment.employees` now lists the employees whose character still exists, for payroll and the staff

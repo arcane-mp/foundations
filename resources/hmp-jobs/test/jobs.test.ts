@@ -429,6 +429,28 @@ test("management menu hides grades and greys out employees at or above the manag
     assert.strictEqual((await employment.get(10, "professor"))?.status, "employed");
 });
 
+test("the management menu reaches every employee of a job too big for one menu", async () => {
+    const state = setup();
+    await state.service.start();
+    state.service.jobs.register(managed());
+    await state.service.employment.hire(12, "professor", 5, { resource: "test" });
+    for (let id = 100; id < 130; id++) await state.service.employment.hire(id, "professor", 0, { resource: "test" });
+    const ids = (index: number) => (state.uiRequests[index] as { options: Array<{ id: string }> }).options.map((entry) => entry.id);
+    await state.service.ui.manage(state.player, "professor");
+    assert.strictEqual(ids(0).length, 32, "31 employees and Hire still fit one menu");
+    assert.ok(!ids(0).some((id) => id.startsWith("page:")));
+
+    for (let id = 130; id < 170; id++) await state.service.employment.hire(id, "professor", 0, { resource: "test" });
+    state.uiRequests.length = 0;
+    state.uiAnswers.push("page:1", "page:2", "page:1", "page:2", "employee:169", "fire", "confirm");
+    await state.service.ui.manage(state.player, "professor");
+    const seen = [0, 1, 2].flatMap(ids);
+    assert.ok([0, 1, 2].every((index) => ids(index).length <= 32));
+    assert.strictEqual(new Set(seen.filter((id) => id.startsWith("employee:"))).size, 71, "some employees were on no page");
+    assert.deepStrictEqual([0, 1, 2].map((index) => ids(index).filter((id) => id.startsWith("page:"))), [["page:1"], ["page:2", "page:0"], ["page:1"]]);
+    assert.strictEqual((await state.service.employment.get(169, "professor"))?.status, "terminated");
+});
+
 test("reads the last payday as the stored instant, whatever the session time zone", async () => {
     const paidAt = Date.UTC(2026, 11, 12, 10, 0, 0);
     const queries: string[] = [];
