@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-houses` keeps every common-room grant and bar made at the same time. `commonRooms.grant`,
+  `revoke`, `clear`, `bar` and `unbar` each read the character's list, changed it and wrote it whole, so
+  of two calls sent together the last write won: barring all four houses at once left one of them barred.
+  The changes of one character now run one after another.
 - `hmp-inventory` takes a used item from the character who used it. The item was removed from the
   player's active character once its `use` handler had finished, so a player who changed character during
   a slow handler kept the first character's item and lost the same one from the second, or the use failed
