@@ -89,6 +89,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-houses` keeps every common-room grant and bar made at the same time. `commonRooms.grant`,
+  `revoke`, `clear`, `bar` and `unbar` each read the character's list, changed it and wrote it whole, so
+  of two calls sent together the last write won: barring all four houses at once left one of them barred.
+  The changes of one character now run one after another.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
