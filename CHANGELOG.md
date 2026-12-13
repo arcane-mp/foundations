@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-emotes` refreshes only the players a group change is about. It answered every `hmp:groups:changed`
+  by reading the edit permission and the wheel favourites of each online player again and sending each
+  the whole alias list, so one promotion or house change cost queries for everyone online. The change
+  names the account or character it belongs to, and only its players are refreshed now, as `hmp-doors`
+  and `hmp-spells` already do. A change that names nobody still refreshes everyone.
 - `hmp-emotes` keeps a player's place in the emote menu when they star an emote or an alias changes. The
   menu filtered its list again and went back to the top of some 11,000 rows each time. A menu closed by
   the server, through the `ui.close` export, now takes its preview figure with it.
