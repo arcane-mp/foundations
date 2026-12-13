@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-inventory` takes a used item from the character who used it. The item was removed from the
+  player's active character once its `use` handler had finished, so a player who changed character during
+  a slow handler kept the first character's item and lost the same one from the second, or the use failed
+  after its effect had already run. A player who left during the handler kept the item too. It now always
+  comes off the character the use began with.
 - `hmp-interact` keeps a player to one interaction until its handler is done, as its README says. The
   player was released as soon as the progress bar or the handler began, so pressing F again ran the same
   handler beside itself, before the cooldown that only starts after a handler has finished. A second
