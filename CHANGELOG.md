@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-duels` counts a duel or wand clash cancelled by one of its players as a forfeit. The challenger
+  leads the `hmp-activities` session, so `/activities cancel` ended a running duel without a winner: a
+  duelist about to lose kept their rating, and a clash cost no health. The other player now wins, as with
+  `/duel forfeit`. A challenge nobody accepted yet, and a cancel by a resource, end without a winner as
+  before.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught

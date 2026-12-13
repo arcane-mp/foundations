@@ -150,7 +150,13 @@ function createDuelService<P extends HmpDuelPlayer>(dependencies: Dependencies<P
         requireReady: false, requiresCharacter: true, exclusive: true, disconnectPolicy: "remove",
         defaultVisibility: "private", scope: "areaAndVirtualWorld", lobbyTtlSeconds: Math.max(30, dependencies.invitationTtlSeconds + 10),
         onCompleted: ({ session, result, reason }) => teardown(session, result, reason),
-        onCancelled: ({ session, reason }) => teardown(session, undefined, reason),
+        // A duelist who cancels a duel that began (its leader may, through hmp-activities) gives it up.
+        onCancelled: ({ session, player, reason }) => {
+            const loserId = Number(player?.id) || 0;
+            const match = active.get(loserId);
+            const forfeited = match?.sessionId === session.id ? { winnerId: match.opponentId, loserId, reason: "forfeit" } : undefined;
+            teardown(session, forfeited, reason);
+        },
     });
 
     async function finish(winnerId: number, loserId: number, reason: string): Promise<void> {
