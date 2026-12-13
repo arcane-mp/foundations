@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-inventory` takes a used item from the character who used it. The item was removed from the
+  player's active character once its `use` handler had finished, so a player who changed character during
+  a slow handler kept the first character's item and lost the same one from the second, or the use failed
+  after its effect had already run. A player who left during the handler kept the item too. It now always
+  comes off the character the use began with.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
