@@ -89,6 +89,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- A refund for a shop purchase now reaches the character who paid. When the item could not be handed over
+  because the buyer had left or changed character, the `hmp-banking` provider for `hmp-shops` and the
+  till of `hmp-business` credited the player's active character: after a disconnect that threw and the
+  money was gone, after a switch it went to the other character. Both now use the character the purchase
+  was made with. `hmp-shops` also returns the reserved stock when the refund itself fails; before, the
+  stock was lost with it.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught

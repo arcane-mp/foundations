@@ -132,7 +132,7 @@ function setup(overrides: { houseCutPercent?: number; jobRegistered?: boolean; b
     const accountFor = (key: string, currency = "galleons") => ({ id: [...balances.keys()].indexOf(key) + 1, number: key, type: key.startsWith("org:") ? "organization" : "personal", characterId: null, organizationId: null, label: key, currency, balance: balances.get(key) ?? 0, status: "active", createdAt: new Date(0), updatedAt: new Date(0), key });
     const banking = {
         accounts: {
-            async personal(target: Player | number, currency = "galleons") { return accountFor(`personal:${characterOf(target)}`, currency); },
+            async personal(target: Player | number, currency = "galleons") { return accountFor(`personal:${typeof target === "number" ? target : characterOf(target)}`, currency); },
             async organization(id: string) { return organizations.has(id) ? accountFor(`org:${id}`, organizations.get(id)!.currency) : null; },
         },
         organizations: { get: (id: string) => organizations.get(id) || null, register(definition: { id: string; currency?: string }) { organizations.set(definition.id, { id: definition.id, currency: definition.currency || "galleons" }); return () => organizations.delete(definition.id); } },
@@ -464,6 +464,11 @@ test("the till moves money between the buyer and the organization account", asyn
     state.balances.set("org:pippins", 0);
     assert.strictEqual(await till.credit(state.customer, 8, { ...context, direction: "sell", reference: "shop:9:jkl:wiggenweld:sell" }), false, "an empty till cannot pay staff");
     assert.strictEqual([...state.transfers.keys()].every((reference) => reference.length <= 96), true);
+
+    state.balances.set("org:pippins", 10);
+    const gone = { ...state.customer, id: 99 } as typeof state.customer;
+    assert.strictEqual(await till.credit(gone, 10, { ...context, player: gone, reference: "shop:9:mno:wiggenweld:buy" }), true);
+    assert.strictEqual(state.balances.get("personal:14"), 38, "the refund did not reach the character who paid");
 });
 
 test("takes the house cut once per purchase reference and keeps the books", async () => {
