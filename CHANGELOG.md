@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-mysql` lets `HMP_MYSQL_URL` override `data/hmp-mysql.json`, as DATABASE.md says the environment
+  does. The URL only filled in what the file left out, so a server that copied the example file and set
+  the URL still logged in with `CHANGE_ME` from the file. What the URL names now wins over the file, a
+  URL without a port means 3306, and the single `HMP_MYSQL_*` variables still win over the URL. A server
+  that has both should check that they name the same database. A `url` inside the file works as before.
 - `hmp-jobs` shows a staff list of more than 31 employees in pages. The management menu holds 32 options
   and dropped the rest, which were the lowest grades: the very employees a manager may promote or
   dismiss.
