@@ -112,6 +112,96 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `hmp:jobs:duty` for the one that ended, so a shop did not bring its stand-in vendor back and job
   markers stayed until something else refreshed them. A player who leaves or changes character while
   `duty.set` is checking them no longer ends up on duty with nothing to clock them out.
+- `hmp-emotes` refreshes only the players a group change is about. It answered every `hmp:groups:changed`
+  by reading the edit permission and the wheel favourites of each online player again and sending each
+  the whole alias list, so one promotion or house change cost queries for everyone online. The change
+  names the account or character it belongs to, and only its players are refreshed now, as `hmp-doors`
+  and `hmp-spells` already do. A change that names nobody still refreshes everyone.
+- `hmp-emotes` keeps a player's place in the emote menu when they star an emote or an alias changes. The
+  menu filtered its list again and went back to the top of some 11,000 rows each time. A menu closed by
+  the server, through the `ui.close` export, now takes its preview figure with it.
+- `hmp-inventory` closes on Escape and keeps the selected item when its screen refreshes. Escape did
+  nothing, and every refresh cleared the selection, so a player drinking several potions had to pick the
+  potion again after each one. The selection now stays while that item is still there, and a long item
+  name wraps instead of running over the next card.
+- `hmp-spawn` sends one pick per spawn screen. The page sent a pick for every click until the screen
+  closed, and since the server takes one per opening, the second click of a double-click came back as a
+  failure: the player read "No spawn selection is open" and the selector opened again over the teleport
+  that was already running. A pick that fails, or a screen that opens again, lets the player choose once
+  more.
+- `hmp-ui` opens an input dialog in its first field and submits it with Enter. The dialog focused its
+  submit button, so whatever a player typed first went nowhere and Enter sent the defaults, and Enter in
+  a dialog with two or more text fields did nothing. The first field now has the focus, with the text of
+  a one-line field selected, and Enter in any one-line field submits; in a text area it still starts a
+  new line.
+- `hmp-spells` and `hmp-doors` keep every grant made at the same time. A character's grants are one value
+  that each call read, changed and wrote whole, so of two calls sent together one was lost although both
+  answered `true`. The changes of one character now run one after another, the bonus loadouts of
+  `hmp-spells` included.
+- `hmp-blips` keeps a marker that is placed while markers are being replayed. A replay works out who may
+  see each marker, which takes a moment, and the client then drops every marker the replay does not name,
+  so one placed or updated in that moment vanished from the map until the next replay. The replay now
+  names it too.
+- `hmp-houses` keeps every common-room grant and bar made at the same time. `commonRooms.grant`,
+  `revoke`, `clear`, `bar` and `unbar` each read the character's list, changed it and wrote it whole, so
+  of two calls sent together the last write won: barring all four houses at once left one of them barred.
+  The changes of one character now run one after another.
+- `hmp-inventory` takes a used item from the character who used it. The item was removed from the
+  player's active character once its `use` handler had finished, so a player who changed character during
+  a slow handler kept the first character's item and lost the same one from the second, or the use failed
+  after its effect had already run. A player who left during the handler kept the item too. It now always
+  comes off the character the use began with.
+- `hmp-interact` keeps a player to one interaction until its handler is done, as its README says. The
+  player was released as soon as the progress bar or the handler began, so pressing F again ran the same
+  handler beside itself, before the cooldown that only starts after a handler has finished. A second
+  press is now ignored while the first is running. A handler that is still running after 10 seconds no
+  longer holds the player back, so one that never settles cannot lock them out.
+- `hmp-gauntlet` ends the run when the last fighter still up leaves. It looked for a fallen party only as
+  a fighter went down, so with one fighter down and the other gone the run went on with nobody up, and
+  since the server has one run at a time, nobody else could start one. The run now ends as it does when
+  the whole party has fallen, with its score kept.
+- `hmp-quidditch` sends the scoreboard the time left instead of the server's clock time, so the match
+  clock no longer runs early or late by however much a player's PC clock is off. The results panel
+  shrinks to fit the screen: at 1280x720 it showed 8 of 14 players and cannot be scrolled. A player who
+  connects no longer causes a "House sync failed" warning; `hmp-houses` sets the house itself once a
+  character loads.
+- `hmp-quidditch` lets a Seeker finish a catch while another is close to the Snitch. The session kept one
+  holder and one timer, and each Seeker inside the catch radius took both over on every tick, so with two
+  of them there nobody could catch the Snitch and both were told they were closing on it many times a
+  second. Every Seeker now has a hold of their own, with their own catch bar, and the first one to
+  complete it makes the catch.
+- `hmp-duels` limits how fast a player sends duel challenges: three in 30 seconds, as a wand clash offer
+  already was. Nothing limited `/duel <player>` followed by `/duel cancel`, and every round opened
+  another prompt on the target's screen, with the cursor and locked controls that come with it.
+- `hmp-duels` counts a duel or wand clash cancelled by one of its players as a forfeit. The challenger
+  leads the `hmp-activities` session, so `/activities cancel` ended a running duel without a winner: a
+  duelist about to lose kept their rating, and a clash cost no health. The other player now wins, as with
+  `/duel forfeit`. A challenge nobody accepted yet, and a cancel by a resource, end without a winner as
+  before.
+- `hmp-duels` shows a rebound push key on the wand clash strip. The host hands `Events.onClient` handlers
+  the payload already parsed, and the `hmp-duels:clash:key` handler parsed it again as JSON text, so
+  every report was dropped: a player who moved the key on the Controls page kept seeing the server's
+  `pushKey`, and one who left it on no key was not told. An object is now read as it is and a string is
+  still parsed.
+- `hmp-business` refuses a listed offer past the 24 a counter can show. `hmp-shops` takes 24 offers per
+  shop and drops the rest, so the 25th could be priced and stocked but no customer ever saw it. Adding or
+  restoring it now fails with `HMP_BUSINESS_OFFER_LIMIT`, and a counter declared in the config with more
+  keeps its first 24 and logs the others.
+- `hmp-business` keeps a counter form while the console refreshes. The server sends an open console a new
+  model after every purchase, sale and duty change on the server, and the page drew the form again from
+  it, so a manager lost what they had typed and the cursor with it. Values changed but not yet saved now
+  stay, the rest follows the server, and a refused save keeps them too.
+- `hmp-shops` charges only the price the player confirmed. The menu showed the total of the offer as it
+  was opened and then bought at the price the offer had by then, so a price raised while the dialog was
+  open was charged without being shown, and a lowered one was paid out on a sale. A changed price is now
+  refused with `HMP_SHOP_PRICE` and nothing moves. `transactions.buy` and `sell` take the agreed
+  `unitPrice` for the same check.
+- A refund for a shop purchase now reaches the character who paid. When the item could not be handed over
+  because the buyer had left or changed character, the `hmp-banking` provider for `hmp-shops` and the
+  till of `hmp-business` credited the player's active character: after a disconnect that threw and the
+  money was gone, after a switch it went to the other character. Both now use the character the purchase
+  was made with. `hmp-shops` also returns the reserved stock when the refund itself fails; before, the
+  stock was lost with it.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
