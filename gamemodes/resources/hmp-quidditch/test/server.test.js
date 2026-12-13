@@ -114,6 +114,12 @@ const chat = (player, ...args) => handlers.get("chatCommand")(player, `/quidditc
     const drawsWrong = () => [...objects.values()].filter((o) => o.opts.drawDistance !== CONFIG.pitch.propDrawDistance).map((o) => o.key);
     assert.deepStrictEqual(drawsWrong(), [], "a practice object missed pitch.propDrawDistance");
 
+    // The scoreboard counts down from the time left, which holds whatever the player's own clock says.
+    const board = emitted(admin, "quidditch:scoreboard").at(-1);
+    assert.ok(board.remainingMs > 0 && board.remainingMs <= (CONFIG.scoring.matchSeconds || 900) * 1000);
+    assert.ok(!("endsAt" in board), "the scoreboard was sent the server's clock time");
+    assert.ok(!handlers.has("playerConnect"), "a connecting player has no character to take a house from");
+
     stop("test");
     await flush();
     assert.strictEqual(objects.size, 0, `stopping left ${[...objects.keys()].join(", ")}`);

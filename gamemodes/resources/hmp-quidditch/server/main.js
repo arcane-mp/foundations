@@ -559,7 +559,8 @@ function scoreTree() {
         left: side(order[0]),
         right: side(order[1]),
         mode: (CONFIG.modes[S.mode] || {}).label || S.mode,
-        endsAt: S.endsAt,
+        // Time left rather than a deadline: a player's clock need not agree with the server's.
+        remainingMs: Math.max(0, S.endsAt - Date.now()),
     };
 }
 
@@ -3046,10 +3047,6 @@ Exports.register("status", status);
 Exports.register("call", (referee, mode = "match", teamA, teamB, ffa = false) => openLobby(mode, referee, teamA, teamB, ffa));
 Exports.register("start", (starter, mode = "match", solo = false) => startSession(mode, starter, solo));
 Exports.register("stop", (reason = "external") => endSession(reason));
-
-Events.on("playerConnect", (player) => {
-    void Houses.membership.sync(player).catch((error) => logger.warn(`House sync failed for ${player.id}: ${error}`));
-});
 
 // Eligibility is the character's house, and a connecting client is not yet listening, so a call in
 // progress reaches a late joiner once their character has loaded.

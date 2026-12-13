@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-quidditch` sends the scoreboard the time left instead of the server's clock time, so the match
+  clock no longer runs early or late by however much a player's PC clock is off. The results panel
+  shrinks to fit the screen: at 1280x720 it showed 8 of 14 players and cannot be scrolled. A player who
+  connects no longer causes a "House sync failed" warning; `hmp-houses` sets the house itself once a
+  character loads.
 - `hmp-quidditch` lets a Seeker finish a catch while another is close to the Snitch. The session kept one
   holder and one timer, and each Seeker inside the catch radius took both over on every tick, so with two
   of them there nobody could catch the Snitch and both were told they were closing on it many times a
