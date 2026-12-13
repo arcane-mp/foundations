@@ -89,6 +89,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-duels` shows a rebound push key on the wand clash strip. The host hands `Events.onClient` handlers
+  the payload already parsed, and the `hmp-duels:clash:key` handler parsed it again as JSON text, so
+  every report was dropped: a player who moved the key on the Controls page kept seeing the server's
+  `pushKey`, and one who left it on no key was not told. An object is now read as it is and a string is
+  still parsed.
 - `hmp-beasts` keeps every change to a bag that is read from the database. A bag no player holds is read
   for each call, and two calls that read it together each changed their own copy and saved it whole, so
   the last save won: two `bag.give` calls for an offline character kept one beast, and a beast caught
