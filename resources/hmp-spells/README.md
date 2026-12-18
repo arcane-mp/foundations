@@ -423,7 +423,9 @@ as a server entry goes only once the host has taken the clear; end one there wit
 
 Native local casts are forwarded to the server and re-emitted as `hmp:spells:cast`. The payload includes
 the player, active character, native asset path, friendly name, resolved lock ID, current entitlement
-verdict, and `advisory: true`.
+verdict, and `advisory: true`. The verdict comes from the player's policy as last resolved in their session
+for their character, which every change made through Foundations resolves again at once; an edit made straight
+in the database reaches it within 30 seconds.
 
 A server-defined spell's cast is reported by the host's own `playerSpellCast` instead, which fires for
 defined spells only and adds `cast: { aimYaw, wand }`: the aim's world yaw in degrees and the wand tip as
