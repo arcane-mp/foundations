@@ -86,6 +86,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   wave of logins cost queries for every player online at each one. A change that names an account or a
   character now re-resolves the sessions it names, as `hmp-blips` already does, and one that names nobody
   still re-resolves everyone.
+- `hmp-core` reads the groups that are asked for at the same moment with one query per table. `groups.has`
+  and `groups.effective` took one or two queries each, so a shop, door or screen that allows five groups cost
+  up to ten for one player, and the admin player list two for every player online. No answer is kept: a check
+  made after a group was removed reads the database again. So that a lost connection does not fail every check
+  that shares its query, that query is sent again a few times, for a second at most; writes never are.
 
 ### Fixed
 
