@@ -77,6 +77,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Changed
 
+- `hmp-worldstate` no longer sends the account ID of whoever changed an entry to every client with
+  `hmp-worldstate:change`; no client read it. `state.subscribe` handlers and `updatedByAccountId` on the
+  server are as before.
 - `hmp-core` adds `groups.staff(player, rules)`: whether the player holds one of the groups and, with the new
   `requireVerifiedStaff` (on by default, `HMP_CORE_REQUIRE_VERIFIED_STAFF`), the session's identity is the
   host's proven account ID, as `hmp-admin` asks with `requireVerifiedIdentity`. The `adminGroups` of

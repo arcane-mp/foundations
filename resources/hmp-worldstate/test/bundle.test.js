@@ -86,7 +86,7 @@ assert.ok(commands.has("worldstate"));
     assert.deepStrictEqual([...clientExports.keys()], ["status", "state", "breakables"]);
     assert.deepStrictEqual(clientEmits.map((event) => event.name), ["hmp-worldstate:ready"]);
     clientHandlers.get("hmp-worldstate:sync")(JSON.stringify({ systems: { breakables: [["42", "broken"]] } }));
-    clientHandlers.get("hmp-worldstate:change")(JSON.stringify({ system: "breakables", key: "7", value: "repaired", by: 1 }));
+    clientHandlers.get("hmp-worldstate:change")(JSON.stringify({ system: "breakables", key: "7", value: "repaired" }));
     clientHandlers.get("breakableState")(9, "broken", "BP_Statue_C");
     assert.deepStrictEqual(nativeCalls, ["clear", "apply 1", "set 7 repaired"]);
     assert.strictEqual(clientEmits.at(-1).name, "hmp-worldstate:breakable");
