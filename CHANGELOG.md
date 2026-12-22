@@ -112,6 +112,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp-inventory` reports a native give, remove or use as done once the host has committed it. The wait for
   the player's game to confirm the revision no longer turns a committed change into an error; an unconfirmed
   one is logged as a warning.
+- `hmp-webhooks` sends one spell alert per caster and spell in 30 seconds. Every report of a listed spell
+  went to the destination's queue, which holds 40 messages and drops the oldest, so one caster's repeats
+  could push a Gauntlet or activity result out of it.
 - `hmp-progression` keeps at most 512 Floo flames a game reports for one connection and for one character,
   well over the flames the game has. `flooFlames.set` is not held to that.
 - `hmp-gauntlet` takes a run's preset only from the presets its config names. A name such as `constructor`
