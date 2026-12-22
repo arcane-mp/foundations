@@ -77,6 +77,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Changed
 
+- `hmp-core` adds `groups.staff(player, rules)`: whether the player holds one of the groups and, with the new
+  `requireVerifiedStaff` (on by default, `HMP_CORE_REQUIRE_VERIFIED_STAFF`), the session's identity is the
+  host's proven account ID, as `hmp-admin` asks with `requireVerifiedIdentity`. The `adminGroups` of
+  `hmp-business`, `hmp-doors`, `hmp-houses`, `hmp-loot`, `hmp-progression`, `hmp-pvp`, `hmp-spells` and
+  `hmp-worldstate`, the `editorGroups` of `hmp-emotes` and the editor group of `hmp-racing` and
+  `hmp-expeditions` are checked with it. A server whose host supplies no account ID sets
+  `requireVerifiedStaff` to `false` to keep staff commands.
 - `hmp-progression` works out a character's level from its stored XP with the game's level table, and adds
   one talent point for each level from 5 up as the level is reached. A native report now only confirms the
   snapshot; `progression.setLevel` takes the start of a level from the same table instead of asking the

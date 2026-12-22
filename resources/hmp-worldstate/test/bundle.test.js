@@ -15,7 +15,7 @@ const database = {
 };
 const entranceCalls = [];
 global.World = { setCommonRoomEntrance: (house, state) => { entranceCalls.push(`${house} ${state}`); return true; } };
-const core = { accounts: { getByPlayer: () => ({ id: 1 }) }, groups: { has: async () => true } };
+const core = { accounts: { getByPlayer: () => ({ id: 1 }) }, groups: { has: async () => true, staff: async () => true } };
 global.Exports = { register: (name, value) => serverExports.set(name, value) };
 global.Imports = { get: (name) => {
     if (name === "hmp-mysql") return database;
