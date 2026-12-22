@@ -77,6 +77,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Changed
 
+- `hmp-progression` works out a character's level from its stored XP with the game's level table, and adds
+  one talent point for each level from 5 up as the level is reached. A native report now only confirms the
+  snapshot; `progression.setLevel` takes the start of a level from the same table instead of asking the
+  player's game. Stored talent points are kept, and a character whose reported level is already stored is
+  not paid for it again.
 - `hmp-admin` hides the admin's own body with `LocalPlayer.setVisible`, the `1.16` name of
   `setVisibility`, and ends the landing protection on `localLanded` instead of polling the height on a
   host that has it.

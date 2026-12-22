@@ -71,7 +71,8 @@ export interface ProgressionRepository {
     applyReward(reference: string, maximumExperience: number): Promise<{ applied: boolean; transaction: HmpProgressionRewardTransaction }>;
     rewardHistory(characterId: number, limit: number): Promise<HmpProgressionRewardTransaction[]>;
     pendingRewards(limit: number): Promise<HmpProgressionRewardTransaction[]>;
-    acknowledge(characterId: number, revision: number, level: number, talentPoints: number): Promise<HmpProgressionProfile>;
+    acknowledge(characterId: number, revision: number): Promise<HmpProgressionProfile>;
+    payLevels(characterId: number, maximumTalentPoints: number): Promise<void>;
     talents(characterId: number, includeRevoked: boolean): Promise<HmpManagedTalent[]>;
     talent(characterId: number, talentId: string, tx?: HmpMySQLTransaction, lock?: boolean): Promise<HmpManagedTalent | null>;
     mutateTalent(mutation: TalentMutation): Promise<HmpManagedTalent>;
