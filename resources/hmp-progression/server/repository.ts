@@ -197,12 +197,19 @@ function createRepository(database: Database): ProgressionRepository {
         const rows = await database.query<Array<{ destination_id: string }>>("SELECT destination_id FROM hmp_progression_floo_flames WHERE character_id = ? ORDER BY destination_id", [characterId]);
         return rows.map((row) => row.destination_id);
     }
-    async function lightFlooFlames(characterId: number, ids: string[]): Promise<number> {
+    async function lightFlooFlames(characterId: number, ids: string[], limit?: number): Promise<number> {
         if (!ids.length) return 0;
-        return database.update(
+        const light = (tx: HmpMySQLTransaction) => tx.update(
             `INSERT IGNORE INTO hmp_progression_floo_flames (character_id, destination_id) VALUES ${ids.map(() => "(?, ?)").join(", ")}`,
             ids.flatMap((id) => [characterId, id]),
         );
+        if (limit === undefined) return light(database);
+        return database.transaction(async (tx) => {
+            // The profile lock serialises a character's writes, so the cap holds.
+            await profile(characterId, tx, true);
+            const held = await tx.single<{ total: number | string }>("SELECT COUNT(*) AS total FROM hmp_progression_floo_flames WHERE character_id = ?", [characterId]);
+            return integer(held?.total ?? 0, "Floo flame count") + ids.length > limit ? 0 : light(tx);
+        });
     }
     async function dimFlooFlames(characterId: number, ids: string[]): Promise<number> {
         if (!ids.length) return 0;

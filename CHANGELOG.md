@@ -112,6 +112,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp-inventory` reports a native give, remove or use as done once the host has committed it. The wait for
   the player's game to confirm the revision no longer turns a committed change into an error; an unconfirmed
   one is logged as a warning.
+- `hmp-progression` keeps at most 512 Floo flames a game reports for one connection and for one character,
+  well over the flames the game has. `flooFlames.set` is not held to that.
 - `hmp-gauntlet` takes a run's preset only from the presets its config names. A name such as `constructor`
   now falls back to the default preset, like any other unknown one.
 - The example `hmp-admin` config gives grade 1 staff no-clip, as the built-in default and the README do;
