@@ -114,6 +114,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-racing` keeps the HUD closed for a racer who retires with `/race leave`. The next update opened it
+  again, showing **Out** until the race ended. A racer who falls or is disqualified still sees **Out**.
 - `hmp-inventory` reports a native give, remove or use as done once the host has committed it. The wait for
   the player's game to confirm the revision no longer turns a committed change into an error; an unconfirmed
   one is logged as a warning.
