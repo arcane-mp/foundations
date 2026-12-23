@@ -114,6 +114,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-emotes` keeps every favourite a player stars or unstars in quick succession. A change
+  could read the list before the last one was saved, and its save then undid that one.
+- `hmp-emotes` lets an editor rename a server alias when the list already holds `maxAliases`. The rename was
+  refused as a new row, although it frees the old name.
 - `hmp-inventory` reports a native give, remove or use as done once the host has committed it. The wait for
   the player's game to confirm the revision no longer turns a committed change into an error; an unconfirmed
   one is logged as a warning.
