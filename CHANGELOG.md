@@ -111,11 +111,17 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   online character's whole native inventory at once every 30 seconds, changed or not, and the queued
   writes held up every other resource's queries; it now writes only the characters whose rows changed
   since they were loaded or last saved. A write that fails is made again.
+- `hmp-inventory` no longer reads a native inventory whose revision is the one last saved. Every autosave
+  still read all rows of every online character in one go, and on a full server every other resource waited
+  behind it.
 
 ### Fixed
 
 - `hmp-racing` keeps the HUD closed for a racer who retires with `/race leave`. The next update opened it
   again, showing **Out** until the race ended. A racer who falls or is disqualified still sees **Out**.
+- `hmp-mysql` moves `mysql2` from 3.23.4 to 3.25.0, which fixes an SQL injection
+  ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)) on a database server that runs with
+  the `NO_BACKSLASH_ESCAPES` SQL mode. Neither MySQL nor MariaDB sets that mode by default.
 - `hmp-inventory` reports a native give, remove or use as done once the host has committed it. The wait for
   the player's game to confirm the revision no longer turns a committed change into an error; an unconfirmed
   one is logged as a warning.
