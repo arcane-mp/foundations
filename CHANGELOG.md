@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Changed
+
+- `hmp-inventory` writes only the slots a change touches. Every add, remove, move, use and transfer deleted
+  all of a container's rows and inserted them again one at a time, so one more potion in a bag of 30 items
+  took over 30 statements, and a transfer into a large stash hundreds.
+
 ## [0.14.0] - 2026-12-24
 
 ### Added
