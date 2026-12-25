@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-jobs` refuses `payroll.pay` for a deleted character with `HMP_JOBS_EMPLOYMENT`, as the scheduler already
+  skips them. A direct call still moved the salary out of the employer's account.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
