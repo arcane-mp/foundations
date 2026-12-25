@@ -5,6 +5,15 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-spells` no longer saves a character's spells or loadout onto the next one. A grant, revoke, clear,
+  loadout count or slot change read one character and wrote to whichever was active when the read came back,
+  so a switch in between replaced the new character's spells for good. The change is now refused with
+  `HMP_SPELLS_CHARACTER_CHANGED`.
+- `hmp-spells` sends only the newest of a player's policy refreshes, and none for a character they have left. A
+  slow older one unlocked a revoked spell again, or the earlier character's spells.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
