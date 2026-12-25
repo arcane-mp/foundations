@@ -180,6 +180,20 @@ bad({ year: 0 }, /year must be an integer/);
 }
 
 {
+    // Setting the time while frozen does not run a departure, even after the clock resumes.
+    const train = fakeTrain();
+    const { at, clock } = harness({ departures: [{ time: "10:00" }, { time: "10:02" }] }, train);
+    clock.timeScale = 0;
+    at(10, 0);
+    assert.deepStrictEqual(train.calls, [], "no departure on a frozen clock");
+    clock.timeScale = 1;
+    at(10, 1);
+    assert.deepStrictEqual(train.calls, [], "no catch-up for the skipped departure");
+    at(10, 2);
+    assert.strictEqual(train.calls[0], "spawn 0", "the next departure runs normally");
+}
+
+{
     // A clock set forward past an hour skips the departures in between; a fast clock may step further.
     const train = fakeTrain();
     const { at, clock } = harness({}, train);
@@ -215,6 +229,38 @@ bad({ year: 0 }, /year must be an integer/);
     assert.strictEqual(train.calls.at(-1), "despawn", "stopping removes the resource's train");
     assert.strictEqual(service.status().state, "stopped");
     assert.strictEqual(service.train.run(), false);
+}
+
+{
+    // The host reports the previous train's end after the new run has started.
+    const train = fakeTrain();
+    const { service, fire } = harness({ stops: [{ at: "hogsmeade" }] }, train);
+    assert.strictEqual(service.train.spawn(), true);
+    assert.strictEqual(service.train.despawn(), true);
+    assert.strictEqual(service.train.run(), true);
+    train.flush(service);
+    assert.strictEqual(service.status().run?.stop, "hogsmeade", "the new run survives the old trainEnded");
+    train.arrive();
+    train.flush(service);
+    fire();
+    assert.strictEqual(service.train.get()?.departing, true);
+    train.arrive();
+    train.flush(service);
+    assert.strictEqual(service.status().run, null, "the new train's own end still counts");
+}
+
+{
+    // A pending halt also belongs to the previous train, not the first stop on the next run.
+    const train = fakeTrain();
+    const { service, timers } = harness({ stops: [{ at: "hogsmeade" }] }, train);
+    assert.strictEqual(service.train.run(), true);
+    assert.strictEqual(service.train.halt({ decel: Infinity }), true);
+    assert.strictEqual(service.train.despawn(), true);
+    assert.strictEqual(service.train.run(), true);
+    train.flush(service);
+    assert.strictEqual(timers.length, 0, "the new train is still moving");
+    service.stop();
+    assert.strictEqual(service.train.get()?.spawned, false, "the new train belongs to the resource");
 }
 
 {

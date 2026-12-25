@@ -1,5 +1,5 @@
 import type { HmpExpressMoveOptions, HmpExpressPosition, HmpExpressServer, HmpExpressStatus } from "../types";
-import type { ExpressServiceOptions } from "./internal";
+import type { ExpressClock, ExpressServiceOptions } from "./internal";
 
 const WEEK_MINUTES = 7 * 1440;
 // A clock set forward further than this (or three seconds of a fast clock) skips the departures in between instead
@@ -36,7 +36,7 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
     let run: Run | null = null;
     // The train out is one this resource spawned, so stopping the resource removes it.
     let owned = false;
-    // trainEnded events still to come for trains a spawn() replaced; the host sends them before trainSpawned.
+    // Pending trainEnded events for trains we replaced or removed before the next run.
     let staleEnds = 0;
 
     // The route must exist on this host's track and run forward along it.
@@ -59,8 +59,7 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
         }
     }
 
-    function minuteOfWeek(): number | null {
-        const { hour, minute, day, month, year } = clock();
+    function minuteOfWeek({ hour, minute, day, month, year }: ExpressClock): number | null {
         const date = new Date(0);
         date.setUTCFullYear(year || config.year, month - 1, day);
         const minutes = date.getUTCDay() * 1440 + hour * 60 + minute;
@@ -70,6 +69,14 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
     function endRun(): void {
         if (run?.timer) clearTimer(run.timer);
         run = null;
+    }
+
+    function removeTrain(): boolean {
+        // Account for the event before calling the host, even if it delivers it immediately.
+        staleEnds += 1;
+        if (!native!.despawn()) { staleEnds -= 1; return false; }
+        owned = false;
+        return true;
     }
 
     function drive(leg: number): boolean {
@@ -85,7 +92,7 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
         if (drive(0)) return true;
         logger?.warn(`The ${departure || "requested"} run was refused; the train was removed`);
         endRun();
-        native!.despawn();
+        removeTrain();
         return false;
     }
 
@@ -97,17 +104,20 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
         if (drive(run.leg)) return;
         logger?.warn("The Hogwarts Express could not leave its stop; it was removed");
         endRun();
-        native!.despawn();
+        removeTrain();
     }
 
-    let last = minuteOfWeek();
+    let last = minuteOfWeek(clock());
     function tick(): void {
-        const current = minuteOfWeek();
+        const snapshot = clock();
+        const current = minuteOfWeek(snapshot);
         if (current === null) return;
         const previous = last ?? current;
         last = current;
+        // Remember manual time changes while frozen so they don't trigger departures on resume.
+        if (snapshot.timeScale === 0) return;
         const step = (current - previous + WEEK_MINUTES) % WEEK_MINUTES;
-        if (step === 0 || step > Math.max(MAX_STEP_MINUTES, 3 * (Number(clock().timeScale) || 0))) return;
+        if (step === 0 || step > Math.max(MAX_STEP_MINUTES, 3 * (Number(snapshot.timeScale) || 0))) return;
         for (const departure of config.departures) {
             for (const day of departure.days) {
                 const ahead = (day * 1440 + departure.minute - previous + WEEK_MINUTES) % WEEK_MINUTES;
@@ -140,7 +150,7 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
         moveTo: (at: HmpExpressPosition, options?: HmpExpressMoveOptions) => manual(() => native!.moveTo(at, options)),
         depart: (options?: HmpExpressMoveOptions) => manual(() => native!.depart(options)),
         halt: (options?: { decel?: number }) => manual(() => native!.halt(options)),
-        despawn: () => manual(() => native!.despawn()),
+        despawn: () => manual(removeTrain),
     });
 
     return Object.freeze({
@@ -155,7 +165,7 @@ function createExpressService(options: ExpressServiceOptions): ExpressService {
             uptimeMs: now() - startedAt,
         }),
         stopped() {
-            if (!run || run.leavesAt !== null || run.leg >= config.stops.length) return;
+            if (staleEnds > 0 || !run || run.leavesAt !== null || run.leg >= config.stops.length) return;
             const dwellMs = config.stops[run.leg].dwellSeconds * 1000;
             run.leavesAt = now() + dwellMs;
             run.timer = setTimer(leave, dwellMs);
