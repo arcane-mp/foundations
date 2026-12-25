@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp:spells:lesson` names the character the lesson was offered to. When the player had switched by the time it
+  ended, it named the new one.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
