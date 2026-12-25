@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-houses` no longer gives a character the house or common rooms of the one the player just left. A read or
+  a change still waiting on the database at the switch was applied to the new character.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
