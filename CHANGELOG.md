@@ -11,6 +11,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   the run and set a record with nobody to fight. A refused enemy now waits until another falls, and the run
   ends as a loss when none is left standing. It also ends when an enemy is gone without `npcDied`, as after
   an `hmp-npcs` restart, where it used to wait until the host stopped it.
+### Changed
+
+- The pack, every resource and every gamemode are now under the [MafiaHub OSS license v2](LICENSE). Using,
+  changing, translating or sharing them no longer needs written permission, on servers that make money too.
+  Selling Foundations or a changed version of it is not allowed.
 
 ## [0.15.0] - 2026-12-25
 
