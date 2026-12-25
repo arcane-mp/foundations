@@ -242,8 +242,17 @@ function configurationContract() {
         for (const host of ["mysql", "db.example", "10.0.0.5", "127.0.0.1.example", "localhost.example"]) assert.strictEqual(keyRetrieval({ HMP_MYSQL_HOST: host }), false, host);
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_URL: "mysql://user@127.0.0.1/game" }), true);
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_URL: "mysql://user@db.example/game" }), false);
+        // A URL writes an IPv6 address in brackets, which are no part of it.
+        const written: Array<Record<string, string>> = [{ HMP_MYSQL_URL: "mysql://user@[::1]:3307/game" }, ...["[::1]", "::1"].map((host) => ({ HMP_MYSQL_HOST: host, HMP_MYSQL_PORT: "3307", HMP_MYSQL_DATABASE: "game" }))];
+        for (const env of written) {
+            const local = loadConfig({ cwd: temp, env });
+            assert.deepStrictEqual([local.pool.host, local.pool.allowPublicKeyRetrieval, local.target], ["::1", true, "[::1]:3307/game"]);
+        }
+        assert.strictEqual(keyRetrieval({ HMP_MYSQL_URL: "mysql://user@[2001:db8::1]/game" }), false);
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_HOST: "mysql", HMP_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true" }), true);
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_HOST: "127.0.0.1", HMP_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "false" }), false);
+        fs.writeFileSync(path.join(temp, "no-host.json"), JSON.stringify({ host: null, database: "game" }));
+        assert.strictEqual(loadConfig({ cwd: temp, env: { HMP_MYSQL_CONFIG: "no-host.json" } }).target, "127.0.0.1:3306/game");
         fs.writeFileSync(path.join(temp, "key.json"), JSON.stringify({ host: "mysql", allowPublicKeyRetrieval: true }));
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_CONFIG: "key.json" }), true);
         assert.strictEqual(keyRetrieval({ HMP_MYSQL_CONFIG: "key.json", HMP_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "false" }), false, "the environment wins over the file");

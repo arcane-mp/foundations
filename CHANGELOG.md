@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-mysql` reads an IPv6 address in brackets, as in `mysql://user@[::1]/db`, as the address itself. `[::1]`
+  counted as another host, so a local MySQL 8 login without TLS could be refused.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
@@ -22,7 +27,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `allowPublicKeyRetrieval` (`HMP_MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL`) allows it, and defaults to on for a
   database on the same machine and off for any other host. **A server that reaches MySQL 8 on another host
   or container without TLS must turn on TLS or this option before it updates**; see
-  [DATABASE.md](DATABASE.md#mysql-8-on-another-host-without-tls). MariaDB needs no change.
+  [DATABASE.md](DATABASE.md#mysql-8-on-another-host-without-tls). MariaDB needs no change. Among the driver's
+  security fixes in between are [GHSA-cc6q-ch5m-cffx](https://github.com/sidorares/node-mysql2/security/advisories/GHSA-cc6q-ch5m-cffx),
+  the forged key above, and
+  [GHSA-mxg9-wm8p-75g7](https://github.com/sidorares/node-mysql2/security/advisories/GHSA-mxg9-wm8p-75g7),
+  forged results before a TLS handshake completes.
 - `hmp-mysql` says why it could not connect at startup, not only to which host.
 
 ### Fixed
