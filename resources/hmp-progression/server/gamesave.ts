@@ -7,6 +7,11 @@ const PER_SECOND = 8;
 const PRINTABLE = /^[\x20-\x7e]+$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
+/** Writes a lost database kept from landing, waiting for the next one that does. */
+const MAX_UNSAVED = 1000;
+/** Retries a write gets before it is given up, such as one for a character deleted since. */
+const UNSAVED_TRIES = 3;
+
 /** A row owner, row name or beacon name: printable ASCII, no edge spaces, as the game's names are. */
 function name(value: unknown, maximum: number): string | null {
     return typeof value === "string" && value.length <= maximum && PRINTABLE.test(value) && value.trim() === value ? value : null;
@@ -36,6 +41,9 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
     const connections = new Map<number, Connection>();
     const full = new Set<string>();
     let writing: Promise<void> = Promise.resolve();
+    const unsaved = new Map<string, { characterId: number; attempt: () => Promise<void>; tries: number }>();
+    /** Writes each character still has in the queue. */
+    const queued = new Map<number, number>();
     let warned = false;
 
     function connectionFor(player: Player): Connection {
@@ -61,14 +69,40 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         return false;
     }
 
-    function write(characterId: number, kind: "rows" | "beacons", task: () => Promise<boolean>): void {
-        writing = writing.then(async () => {
+    /** A failed write is tried again after the next one that lands, or before its character's next load; a newer value of the same key replaces it. */
+    function write(characterId: number, kind: "rows" | "beacons", key: string, task: () => Promise<boolean>): void {
+        const id = `${kind}:${characterId}\n${key}`;
+        const attempt = async (): Promise<void> => {
             await ready();
             if (await task()) return;
             if (full.has(`${kind}:${characterId}`)) return;
             full.add(`${kind}:${characterId}`);
             logger.warn(`Character ${characterId} keeps ${limit} game save ${kind === "rows" ? "rows" : "beacons"}, the gameSaveLimit; new ones are not kept`);
-        }).catch((error) => { logger.warn(`Could not keep character ${characterId}'s game save ${kind}: ${messageOf(error)}`); });
+        };
+        queued.set(characterId, (queued.get(characterId) ?? 0) + 1);
+        writing = writing.then(async () => {
+            unsaved.delete(id);
+            try { await attempt(); }
+            catch (error) {
+                logger.warn(`Could not keep character ${characterId}'s game save ${kind}: ${messageOf(error)}`);
+                if (unsaved.size < MAX_UNSAVED) unsaved.set(id, { characterId, attempt, tries: 0 });
+                return;
+            } finally {
+                const left = queued.get(characterId)! - 1;
+                if (left) queued.set(characterId, left);
+                else queued.delete(characterId);
+            }
+            await flush();
+        });
+    }
+
+    async function flush(characterId?: number): Promise<void> {
+        for (const [id, entry] of [...unsaved]) {
+            if (characterId !== undefined && entry.characterId !== characterId) continue;
+            try { await entry.attempt(); }
+            catch (_) { if (++entry.tries < UNSAVED_TRIES) continue; }
+            unsaved.delete(id);
+        }
     }
 
     /**
@@ -96,7 +130,7 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         const value = rowValue(rawValue);
         if (owner === null || row === null || value === null) return;
         const characterId = claim(player, connectionFor(player).rows, rowKey(owner, row), value);
-        if (characterId !== null) write(characterId, "rows", () => repository.writeSaveRow(characterId, { owner, name: row, value }, limit));
+        if (characterId !== null) write(characterId, "rows", rowKey(owner, row), () => repository.writeSaveRow(characterId, { owner, name: row, value }, limit));
     }
 
     function beaconCompleted(player: Player, rawName: unknown): void {
@@ -104,7 +138,7 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         const beacon = name(rawName, 128);
         if (beacon === null) return;
         const characterId = claim(player, connectionFor(player).beacons, beacon, "");
-        if (characterId !== null) write(characterId, "beacons", () => repository.completeBeacon(characterId, beacon, limit));
+        if (characterId !== null) write(characterId, "beacons", beacon, () => repository.completeBeacon(characterId, beacon, limit));
     }
 
     function supported(player: Player): { rows: boolean; beacons: boolean } {
@@ -126,6 +160,10 @@ function createGameSave(dependencies: GameSaveDependencies): GameSave {
         tracked.restoring = character.id;
         try {
             await ready();
+            // Reports are dropped until the rows are back, so a load only waits for writes of its own character.
+            if (queued.has(character.id) || [...unsaved.values()].some((entry) => entry.characterId === character.id)) {
+                await (writing = writing.then(() => flush(character.id)));
+            }
             const [rows, beacons] = await Promise.all([
                 support.rows ? repository.saveRows(character.id, limit) : Promise.resolve([]),
                 support.beacons ? repository.beacons(character.id, limit) : Promise.resolve([]),

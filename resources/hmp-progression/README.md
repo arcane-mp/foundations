@@ -103,6 +103,8 @@ and the like). A join loads without the player's save, so without it these come 
   back into the player's game with `player.setSaveData` and `player.setBeaconComplete`, held for the
   rest of the connection. What the game reports for a character while its kept rows and beacons are
   still being read and given back is dropped: the game may report stale values before it has them.
+  A write the database missed is tried again with the next one that lands and before that character's
+  next load, up to three times.
 - Choosing another character in the same connection stops holding the earlier one's rows and beacons.
   What the game itself already did for the earlier character stays in that game until reconnect, so a
   row or beacon another character had in this connection is never kept for the next. One the game

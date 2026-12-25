@@ -22,6 +22,8 @@ function harness(options: { enabled?: boolean; limit?: number } = {}) {
     const warnings: string[] = [];
     let clock = 1000;
     let writes = 0;
+    let failing = false;
+    let gate: Promise<void> | null = null;
     const limit = options.limit ?? 100;
     const rowsOf = (id: number) => { if (!rows.has(id)) rows.set(id, new Map()); return rows.get(id)!; };
     const beaconsOf = (id: number) => { if (!beacons.has(id)) beacons.set(id, new Set()); return beacons.get(id)!; };
@@ -29,6 +31,7 @@ function harness(options: { enabled?: boolean; limit?: number } = {}) {
         saveRows: async (id, most) => [...rowsOf(id).values()].slice(0, most),
         writeSaveRow: async (id, row, most) => {
             writes++;
+            if (failing) throw new Error("connection lost");
             const key = `${row.owner}\n${row.name}`;
             if (!rowsOf(id).has(key) && rowsOf(id).size >= most) return false;
             rowsOf(id).set(key, { ...row });
@@ -37,6 +40,8 @@ function harness(options: { enabled?: boolean; limit?: number } = {}) {
         beacons: async (id, most) => [...beaconsOf(id)].sort().slice(0, most),
         completeBeacon: async (id, name, most) => {
             writes++;
+            if (gate) await gate;
+            if (failing) throw new Error("connection lost");
             if (!beaconsOf(id).has(name) && beaconsOf(id).size >= most) return false;
             beaconsOf(id).add(name);
             return true;
@@ -48,10 +53,58 @@ function harness(options: { enabled?: boolean; limit?: number } = {}) {
         logger: { info() {}, warn(message: string) { warnings.push(message); }, error() {} } as never,
         now: () => clock,
     });
-    return { service, rowsOf, beaconsOf, active, warnings, writes: () => writes, advance(milliseconds: number) { clock += milliseconds; } };
+    return { service, rowsOf, beaconsOf, active, warnings, writes: () => writes, advance(milliseconds: number) { clock += milliseconds; }, fail(value: boolean) { failing = value; }, hold(value: Promise<void> | null) { gate = value; } };
 }
 
 const stored = (map: Map<string, GameSaveRow>) => [...map.values()].map((row) => `${row.owner}/${row.name}=${row.value}`).sort();
+
+async function keepsWhatTheDatabaseMissed(): Promise<void> {
+    const { service, rowsOf, beaconsOf, active, warnings, fail } = harness({ enabled: true });
+    const player = makePlayer(7);
+    active.set(player, 42);
+    await service.characterLoaded(player);
+    fail(true);
+    service.saveDataWritten(player, "Player", "CabinetActivated_A", "1");
+    service.saveDataWritten(player, "Player", "CabinetActivated_A", "2");
+    service.beaconCompleted(player, "MerlinTrial_01");
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), []);
+    assert.equal(warnings.length, 3);
+    fail(false);
+    service.saveDataWritten(player, "Player", "CabinetActivated_B", "1");
+    await service.idle();
+    assert.deepEqual(stored(rowsOf(42)), ["Player/CabinetActivated_A=2", "Player/CabinetActivated_B=1"]);
+    assert.deepEqual([...beaconsOf(42)], ["MerlinTrial_01"]);
+
+    fail(true);
+    service.beaconCompleted(player, "MerlinTrial_02");
+    await service.idle();
+    fail(false);
+    service.disconnect(player);
+    const back = makePlayer(8);
+    active.set(back, 42);
+    await service.characterLoaded(back);
+    assert.ok(back.calls.some((call) => call[0] === "beacon" && call[1] === "MerlinTrial_02" && call[2] === true));
+}
+
+async function waitsOnlyForItsOwnWrites(): Promise<void> {
+    const { service, active, hold } = harness({ enabled: true });
+    const leaving = makePlayer(7);
+    const other = makePlayer(8);
+    active.set(leaving, 42);
+    active.set(other, 43);
+    let release!: () => void;
+    hold(new Promise<void>((resolve) => { release = resolve; }));
+    service.beaconCompleted(leaving, "MerlinTrial_01");
+    service.disconnect(leaving);
+    await service.characterLoaded(other);
+    const back = makePlayer(9);
+    active.set(back, 42);
+    const loading = service.characterLoaded(back);
+    release();
+    await loading;
+    assert.deepEqual(back.calls, [["beacon", "MerlinTrial_01", true]]);
+}
 
 async function keepsAndRestores(): Promise<void> {
     const { service, rowsOf, beaconsOf, active } = harness({ enabled: true });
@@ -210,6 +263,8 @@ async function beforeSelection(): Promise<void> {
 }
 
 async function run(): Promise<void> {
+    await keepsWhatTheDatabaseMissed();
+    await waitsOnlyForItsOwnWrites();
     await keepsAndRestores();
     await bounded();
     await restoresFirst();
