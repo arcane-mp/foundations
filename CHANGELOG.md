@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-business` creates the businesses in `data/hmp-business.json` once a start succeeds, also when the first
+  one failed. They waited for a restart, though everything else recovered.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
