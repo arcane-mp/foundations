@@ -218,6 +218,7 @@ function configurationContract() {
         assert.strictEqual(byUrl.pool.user, "env-user");
         assert.strictEqual(byUrl.pool.password, "env-password");
         assert.strictEqual(byUrl.pool.connectionLimit, 5);
+        assert.strictEqual(byUrl.source, "environment", "the source names the file though the environment's URL won");
 
         const partialUrl = loadConfig({
             cwd: temp,

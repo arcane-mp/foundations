@@ -169,7 +169,7 @@ function loadConfig(options: { env?: NodeJS.ProcessEnv; cwd?: string; configPath
 
     return {
         enabled,
-        source: loaded.exists ? configPath : (connectionUrl || configuredByEnvironment ? "environment" : "none"),
+        source: env.HMP_MYSQL_URL ? "environment" : loaded.exists ? configPath : (connectionUrl || configuredByEnvironment ? "environment" : "none"),
         target: `${host.includes(":") ? `[${host}]` : host}:${port}/${database}`,
         pool,
     };
