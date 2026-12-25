@@ -5,6 +5,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-progression` drops a profile read for a character the player has since left. A slow read finished after
+  the next character's, whose game then took the earlier one's XP, talents and talent points.
+- `/progression add`, `set` and `level` no longer ask staff to check a reference when the value itself was
+  refused and nothing was written.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
