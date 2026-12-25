@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-progression` sends only the newest of a player's syncs. A slow older one finished after a reward's and put the
+  game back on the XP from before it.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
