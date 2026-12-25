@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-beasts` waits for every pending save before it loads a bag. After a relog during a save the database refused,
+  the bag could load with the refused change in it.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
