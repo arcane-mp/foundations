@@ -30,10 +30,10 @@ const npcs = {
         ],
     },
     spawn: (input) => { if (spawnsLeft <= 0) throw new Error("hmp-npcs managed NPC limit reached"); spawnsLeft -= 1; const npc = { id: 1000 + spawned.length, enemyId: input.enemyId }; spawned.push({ ...input, id: npc.id }); return npc; },
-    destroy: (id, resource) => { destroyed.push({ id, resource }); return true; },
+    destroy: (id, resource) => { if (npcsStopped) throw new Error("hmp-npcs is stopped"); destroyed.push({ id, resource }); return true; },
     clear: () => 0,
     // An ArcaneMP 1.18 host: owners move, and a claim is possible for any NPC still standing.
-    get: (id) => { const npc = gone.has(id) ? null : spawned.find((entry) => entry.id === id); return npc ? { id, enemyId: npc.enemyId, ownerId: npc.ownerId, alive: true } : null; },
+    get: (id) => { if (npcsStopped) throw new Error("hmp-npcs is stopped"); const npc = gone.has(id) ? null : spawned.find((entry) => entry.id === id); return npc ? { id, enemyId: npc.enemyId, ownerId: npc.ownerId, alive: true } : null; },
     setOwner: (id, resource, playerId) => { owned.push([id, resource, playerId]); spawned.find((entry) => entry.id === id).ownerId = playerId; return true; },
     verifyClaim: (id) => { const npc = spawned.find((entry) => entry.id === id); return npc && !destroyed.some((entry) => entry.id === id) ? { id, enemyId: npc.enemyId } : null; },
 };
@@ -41,6 +41,7 @@ const owned = [];
 let spawnsLeft = Infinity;
 /** Enemies hmp-npcs no longer knows. */
 const gone = new Set();
+let npcsStopped = false;
 
 const definitions = [];
 const lifecycle = [];
@@ -259,6 +260,22 @@ async function runServer() {
     assert.strictEqual(completions(), ended + 1, "a run whose enemies are gone cannot go on");
     assert.deepStrictEqual([emitted.at(-1).payload.won, emitted.at(-1).payload.score], [false, 1]);
     assert.ok(chat.some((line) => line.includes("vanished")));
+    assert.strictEqual(intervals.size, 0);
+
+    // A stopped hmp-npcs throws at every call. The run still ends whole: score, completion, activity and HUD.
+    from = spawned.length;
+    await solo();
+    ended = completions();
+    serverHandlers.get("npcDied")(spawned[from].id);
+    npcsStopped = true;
+    elapse(10000);
+    await tick();
+    npcsStopped = false;
+    assert.strictEqual(completions(), ended + 1, "the run ended halfway");
+    assert.deepStrictEqual([emitted.at(-1).payload.won, emitted.at(-1).payload.score], [false, 1]);
+    assert.strictEqual(JSON.parse(board.get("normal:solo")).score, 1);
+    assert.deepStrictEqual([lifecycle.at(-1).type, lifecycle.at(-1).result], ["complete", { won: false, score: 1, wave: 1 }]);
+    assert.deepStrictEqual(host.sent.at(-1), { event: "hmp-gauntlet:hud", payload: { active: false } });
     assert.strictEqual(intervals.size, 0);
 }
 

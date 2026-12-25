@@ -396,7 +396,9 @@ function intermission(): void {
 }
 
 function destroyEnemies(state: RunState): void {
-    for (const id of state.all) Npcs.destroy(id, RESOURCE);
+    for (const id of state.all) {
+        try { Npcs.destroy(id, RESOURCE); } catch { /* gone, or hmp-npcs stopped */ }
+    }
 }
 
 function abandonRun(state: RunState): void {
