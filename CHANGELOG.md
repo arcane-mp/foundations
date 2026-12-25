@@ -5,6 +5,14 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-quidditch` starts the called match when a manager picks the panel's start option, or a resource calls
+  `start`, while a lobby is open. A second session started beside the lobby, and the match players had
+  picked positions for never began once its clock ran out.
+- `hmp-quidditch` tells whoever starts a called match when nobody has picked a side yet. The message went to
+  seated players only, and nobody is seated at that point.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
