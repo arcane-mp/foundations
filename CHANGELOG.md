@@ -5,6 +5,14 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-beasts` puts a bag change into the player's game when it is made while their bag still loads, as from
+  another resource's `hmp:character:loaded` handler. A beast given then stayed out of the game until the
+  next login, and one taken stayed in it and could still be set free.
+- `hmp-beasts` undoes a bag change the database refuses to save. The call rejected but the beast stayed, so
+  a caller that tried again gave two.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed
