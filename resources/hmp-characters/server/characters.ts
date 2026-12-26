@@ -84,7 +84,8 @@ function createCharacterFlow(options: CharacterFlowOptions) {
     const legacyBlobWarnings = new Set<number>();
 
     const playerId = (player: Player) => Number(player?.id);
-    const connected = (player: Player) => Boolean(core.sessions.get(player));
+    // Asked by id: a player who has left cannot be passed to another resource.
+    const connected = (player: Player) => Boolean(core.sessions.get(playerId(player)));
 
     function send(player: Player, event: string, payload: unknown = {}): boolean {
         if (!player || typeof player.emit !== "function") return false;
@@ -298,7 +299,9 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         pending.timer = setTimeout(() => {
             if (pendingCreation.get(id) !== pending) return;
             pendingCreation.delete(id);
-            if (connected(player)) notifyError(player, new Error("Your look did not finish applying, so the character was not saved."));
+            void restoreLook(player, core.characters.active(id)).then(() => {
+                if (connected(player)) notifyError(player, new Error("Your look did not finish applying, so the character was not saved."));
+            });
         }, Number(config.appearanceTimeoutMs || 6000));
         return true;
     }
@@ -310,6 +313,7 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         const publishedLook = parseLook(look);
         if (!publishedLook) return null;
         clearPending(player);
+        const previous = core.characters.active(playerId(player));
         try {
             if (!connected(player)) return null;
             const character = await core.characters.create(player, { name: pending.name });
@@ -323,6 +327,7 @@ function createCharacterFlow(options: CharacterFlowOptions) {
             send(player, "hmp-characters:saved", { character: { id: character.id, slot: character.slot, name: character.name } });
             return character;
         } catch (error) {
+            await restoreLook(player, previous);
             if (connected(player)) await open(player, { mode: core.characters.active(player) ? "wardrobe" : "join", autoCreate: false });
             throw error;
         }
@@ -347,15 +352,31 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         return open(player, { mode: active ? "wardrobe" : "join" });
     }
 
-    async function applyAppearance(payload: CharacterEventPayload): Promise<boolean> {
+    async function applyAppearance(payload: CharacterEventPayload, wanted: () => boolean = () => true): Promise<boolean> {
         const player = payload?.session?.player;
         const character = payload?.character;
         if (!player || !character) return false;
         const look = await storedLook(character.id);
         const transmog = await core.metadata.getCharacter(character.id, "transmog");
+        if (!wanted()) return false;
         if (look) await applyLook(player, look);
+        if (!wanted()) return false;
         if (typeof player.setTransmog === "function") player.setTransmog(transmog ? String(transmog) : "");
         return Boolean(look || transmog);
+    }
+
+    // The creator changes the body the player is in. When its character does not take over, the one they are still on
+    // gets its own look back, before anything on the screen lets them pick another.
+    async function restoreLook(player: Player, character: HmpCoreCharacter | null): Promise<void> {
+        if (!character) return;
+        const id = playerId(player);
+        try {
+            const session = core.sessions.get(id);
+            const wanted = () => connected(player) && core.characters.active(id)?.id === character.id;
+            if (session && wanted()) await applyAppearance({ session, character }, wanted);
+        } catch (error) {
+            if (logger && typeof logger.warn === "function") logger.warn(`Could not restore the look of character ${character.id}: ${error instanceof Error ? error.message : String(error)}`);
+        }
     }
 
     function activeCharacter(player: Player): HmpCoreCharacter {

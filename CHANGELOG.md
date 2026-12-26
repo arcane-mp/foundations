@@ -10,6 +10,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp:character:may-switch` requests have a `deny(reason)` that refuses the switch. Setting `allow = false`, as the
   README said to, never worked from another resource: its listener gets a copy of the request, so every switch
   went through. **A policy resource has to call `request.deny(reason)` instead.**
+- `hmp-characters` gives the active character its own look back when a new character does not take over: the switch to
+  it is refused, it cannot be saved, or its look never arrives. The player kept the body made in the creator.
 
 ## [0.16.0] - 2026-12-25
 

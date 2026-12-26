@@ -161,6 +161,8 @@ Events.on("hmp:character:may-switch", (request) => {
 
 An async listener may call it any time before its promise settles. Setting `allow = false` does nothing from
 another resource, whose listener gets a copy of the request. Initial selection is not treated as a switch.
+A character made while another is active is switched to like any other, so the request comes once it is saved.
+Refused, it stays in its slot and the active character gets its own look back.
 
 After a successful selection it emits `hmp:character:selected` with `{ session, character }`.
 
