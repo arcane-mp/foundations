@@ -13,6 +13,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp-characters` closes the selector after a successful selection without waiting for the Last
   played badge. A failed badge read, write or cleanup no longer blocks opening, selecting or deleting
   a character, and late results cannot reopen the selector in a different session.
+- `hmp-characters` waits at most 5 seconds for the `hmp:character:may-switch` listeners. One that never settled kept the
+  player off every other character until they reconnected. The server logs it, and the switch goes on unless a listener
+  has refused it by then.
 ### Changed
 
 - `hmp-worldstate` requires a ready session and active character for client breakable reports.
