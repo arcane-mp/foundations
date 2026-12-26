@@ -5,6 +5,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- An item's `use` handler and `hmp:inventory:using` listeners can cancel a use again: the context has `cancel()` and
+  `setConsume(consume)`. Setting `context.cancelled`, as the README showed, never worked from another resource, which
+  gets a copy of the context, so a refused tonic was still used up. **An item handler has to call
+  `context.cancel()` instead.**
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed

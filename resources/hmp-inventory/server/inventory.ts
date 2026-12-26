@@ -276,6 +276,7 @@ function createInventory(options: {
                 variation: String(target.variation || ""),
                 source: "native" as const,
                 cancelled: false,
+                cancel() { context.cancelled = true; },
             };
             await events.emit("hmp:inventory:using", context);
             if (context.cancelled) return false;
@@ -297,6 +298,8 @@ function createInventory(options: {
             metadata: { ...row.metadata },
             cancelled: false,
             consume: definition.consumable,
+            cancel() { context.cancelled = true; },
+            setConsume(consume) { context.consume = consume === true; },
         };
         if (definition.use) await definition.use(context);
         await events.emit("hmp:inventory:using", context);

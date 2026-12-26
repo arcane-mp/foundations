@@ -7,7 +7,7 @@ import nativeModule = require("../server/native");
 import catalogModule = require("../server/native-catalog");
 import resourceModule = require("../server/resource");
 import configModule = require("../server/config");
-import type { HmpNativeInventoryRow } from "../types";
+import type { HmpInventoryUseContext, HmpNativeInventoryRow } from "../types";
 import type { CharacterPayload, Core, Database, InventoryConfig, InventoryContainer, NativeBridge, Player, Repository } from "../server/internal";
 
 const { createItemRegistry } = registryModule;
@@ -254,6 +254,43 @@ test("usable custom items are consumed only after an accepted server handler", a
     assert.strictEqual(uses, 1);
     assert.strictEqual(await inventory.count(player, "tonic"), 1);
     assert.ok(emitted.some((event) => event.name === "hmp:inventory:used"));
+});
+
+test("a use is cancelled or kept from another resource, whose handler gets a copy of the context", async () => {
+    const { inventory, registry, player, emitted, events, nativeRows, nativeUses } = setup();
+    // As on the host: what another resource changes on the context is lost, but functions still call back.
+    let listener: (context: HmpInventoryUseContext<Player>) => unknown = () => {};
+    const emit = events.emit;
+    events.emit = ((name: string, payload: unknown) => {
+        emit(name, payload);
+        return name === "hmp:inventory:using" ? listener({ ...payload as HmpInventoryUseContext<Player> }) : undefined;
+    }) as never;
+    let handler = listener;
+    registry.register({ name: "tonic", maxStack: 4, consumable: true, resource: "test", use: (context: HmpInventoryUseContext<Player>) => handler({ ...context }) });
+    registry.register({ name: "lantern", maxStack: 4, consumable: false, usable: true, resource: "test", use: (context: HmpInventoryUseContext<Player>) => handler({ ...context }) });
+    await inventory.add(player, "tonic", 1);
+    await inventory.add(player, "lantern", 1);
+    const used = () => emitted.splice(0).filter((event) => event.name === "hmp:inventory:used").length;
+
+    handler = (context) => context.cancel();
+    assert.strictEqual(await inventory.use(player, 1), false);
+    handler = () => {};
+    listener = async (context) => { await new Promise((resolve) => setImmediate(resolve)); context.cancel(); };
+    assert.strictEqual(await inventory.use(player, 1), false);
+    assert.deepStrictEqual([await inventory.count(player, "tonic"), used()], [1, 0], "a cancelled use still took the item");
+
+    listener = (context) => context.setConsume(false);
+    assert.strictEqual(await inventory.use(player, 1), true);
+    assert.deepStrictEqual([await inventory.count(player, "tonic"), used()], [1, 1], "a use that keeps its item took it");
+    listener = (context) => context.setConsume(true);
+    assert.strictEqual(await inventory.use(player, 2), true);
+    assert.strictEqual(await inventory.count(player, "lantern"), 0);
+
+    await inventory.add(player, "native:wiggenweld_potion", 2);
+    listener = (context) => context.cancel();
+    const rows = structuredClone(nativeRows);
+    assert.strictEqual(await inventory.use(player, { source: "native", itemId: "WoundCleaning" }), false);
+    assert.deepStrictEqual([nativeRows, nativeUses], [rows, []], "a cancelled native use still reached the game");
 });
 
 test("a character uses one item at a time, so a second pick cannot run an effect again", async () => {
