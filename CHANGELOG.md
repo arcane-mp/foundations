@@ -12,6 +12,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   went through. **A policy resource has to call `request.deny(reason)` instead.**
 - `hmp-characters` gives the active character its own look back when a new character does not take over: the switch to
   it is refused, it cannot be saved, or its look never arrives. The player kept the body made in the creator.
+- `hmp-worldstate` applies overlapping writes in order within each system. Breaking a recently
+  repaired object again, deleting a new entry or clearing the system now takes effect even while
+  the previous change is still being saved. Writes stay in order across re-registration, and
+  the resource finishes pending writes before it stops.
 
 ## [0.16.0] - 2026-12-25
 
