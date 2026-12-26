@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-housewars` keeps `housePointsCooldownSeconds` on every database time zone. It compared the ledger's dates, which
+  are text in the database's time zone, with the server's clock: with the database on UTC and a server east of it, the
+  same fighters were paid for every match, and west of it nobody was for hours after the cooldown.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
