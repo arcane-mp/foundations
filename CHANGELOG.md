@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-gauntlet` records a run whose last fighter leaves the server: the leaderboard, their personal best and
+  `hmp-gauntlet:complete`. All three were lost, so a disconnect cost a solo player the whole run. A run ended by
+  `/activities cancel` or by stopping the resource now raises the event too, as cancelled.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
