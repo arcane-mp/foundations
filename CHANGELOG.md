@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-banking` really refuses a character switch while the player's money moves. It set `allow = false` on its copy of
+  the request, which `hmp-characters` never saw. It now calls `request.deny`, and for at most 10 seconds, so a cash
+  movement the game never answers cannot keep the player on their character.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
