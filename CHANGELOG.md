@@ -5,6 +5,15 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-spells` runs the loadout changes of one character one after another. Slots filled together with
+  `loadouts.setSlot` all answered `true` and only the last was kept, and a slow older save could replace a newer one.
+- `hmp-spells` saves the loadouts a client sends at most once a second, always with the last of them. A modified client
+  could write to the database as often as it liked.
+- `hmp-spells` logs a policy refresh that fails after a rule, provider or definition changed. It was an unhandled
+  rejection, which the server charges to the resource.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed

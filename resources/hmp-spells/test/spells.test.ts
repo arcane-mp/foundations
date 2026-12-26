@@ -8,6 +8,7 @@ import configModule = require("../server/config");
 import policyModule = require("../server/policy");
 import serviceModule = require("../server/service");
 import cooldownsModule = require("../server/cooldowns");
+import loadoutSavesModule = require("../server/loadout-saves");
 import clientModule = require("../client/service");
 import loadoutsModule = require("../shared/loadouts");
 import providersModule = require("../shared/providers");
@@ -18,6 +19,7 @@ const { normalizeDefinition, normalizeLesson, normalizeRule, loadConfig } = conf
 const { evaluateRules, ALL_LOCKS } = policyModule;
 const { createSpellService, ASSIGNMENTS_METADATA_KEY, METADATA_KEY } = serviceModule;
 const { createCooldowns } = cooldownsModule;
+const { createLoadoutSaves } = loadoutSavesModule;
 const { createSpellClient } = clientModule;
 const { cloneLoadoutAssignments, normalizeLoadoutAssignments, normalizeSlotSpellId } = loadoutsModule;
 const { normalizeProvider, resolveProvidedSpell } = providersModule;
@@ -354,10 +356,12 @@ async function run(): Promise<void> {
     const submission = JSON.parse(String(serverEvents.at(-1)?.payload));
     assert.strictEqual(submission.characterId, 42);
     assert.strictEqual(submission.assignments[0][0], "native:Expulso");
+    // Policy refreshes that earlier rule changes started finish first.
+    await new Promise((resolve) => setImmediate(resolve));
     const repliesBeforeSave = player.emitted.length;
     const writesBeforeSave = slotWrites;
     const policyWritesBeforeSave = policies.length;
-    await service.acceptClientAssignments(player, submission.assignments);
+    await service.acceptClientAssignments(player, core.characters.active() as never, submission.assignments);
     assert.strictEqual(player.emitted.length, repliesBeforeSave, "client assignment save must not echo a policy/slot replay");
     assert.strictEqual(emitted.at(-1)?.name, "hmp:spells:assignments", "other server resources still receive the assignment event");
     client.acknowledgeAssignments(submission);
@@ -1017,7 +1021,7 @@ async function castPolicy(): Promise<void> {
     assert.deepStrictEqual(await unlocked(), ["Spell_Stupefy"], "an outside revoke reaches the next cast once its change is heard");
 
     const assignments: HmpSpellLoadoutAssignments = [["native:Lumos", null, null, null], [null, null, null, null], [null, null, null, null], [null, null, null, null]];
-    await service.acceptClientAssignments(caster, assignments);
+    await service.acceptClientAssignments(caster, core.characters.active() as never, assignments);
     assert.deepStrictEqual((await service.currentPolicy(caster)).assignments, assignments, "a client's slots, saved without a sync, are not hidden behind the kept policy");
 
     const disposeRule = service.rules.register({ id: "lumos", resource: "hmp-test", priority: 50, action: "allow", spells: ["Lumos"] });
@@ -1253,6 +1257,87 @@ async function lateReads(): Promise<void> {
     }
 }
 
+// Loadouts are one value read, changed and written whole, and a client can send them as often as it likes.
+async function loadoutSaves(): Promise<void> {
+    const loadouts = (first: string | null): HmpSpellLoadoutAssignments => [[first, null, null, null], [null, null, null, null], [null, null, null, null], [null, null, null, null]];
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    {
+        const player = { id: 7, nickname: "Test", emit() {} };
+        const character = { id: 1 } as never;
+        let stored: unknown;
+        let slowWrites = 0;
+        let databaseDown = false;
+        const warnings: string[] = [];
+        const service = createSpellService({
+            core: {
+                sessions: { isReady: () => true, get: () => ({ sessionId: "same" }) },
+                characters: { active: () => character },
+                groups: { effective: async () => { if (databaseDown) throw new Error("database gone"); return []; } },
+                metadata: {
+                    getCharacter: async (_id: number, key: string) => { await settle(); return key === ASSIGNMENTS_METADATA_KEY ? stored : undefined; },
+                    setCharacter: async (_id: number, _key: string, value: unknown) => { if (slowWrites-- > 0) for (let i = 0; i < 5; i++) await settle(); stored = value; return value; },
+                },
+            } as never,
+            config: { command: "spells", enableCommands: false, adminGroups: [], rules: [], definitions: [], lessons: [], maxCastReportsPerSecond: 12, ...CAST_DEFAULTS, speech: SPEECH_OFF },
+            players: () => [player], warn: (message) => { warnings.push(message); },
+        });
+        const saved = () => (stored as { assignments: HmpSpellLoadoutAssignments }).assignments;
+        assert.deepStrictEqual(await Promise.all(["Lumos", "Accio", "Incendio", "Depulso"].map((spell, slot) => service.loadouts.setSlot(player, 0, slot, spell))), [true, true, true, true]);
+        assert.deepStrictEqual(saved()[0], ["native:Lumos", "native:Accio", "native:Incendio", "native:Depulso"], "slots filled together overwrote each other");
+
+        slowWrites = 1;
+        await Promise.all([service.acceptClientAssignments(player, character, loadouts("native:Lumos")), service.acceptClientAssignments(player, character, loadouts("native:Accio"))]);
+        assert.deepStrictEqual(saved(), loadouts("native:Accio"), "an older save that took longer replaced a newer one");
+
+        // A refresh nobody waits for reports its failure, where an unhandled rejection would be charged to the resource.
+        const unhandled: unknown[] = [];
+        const note = (reason: unknown) => { unhandled.push(reason); };
+        process.on("unhandledRejection", note);
+        databaseDown = true;
+        const dispose = service.rules.register({ id: "lumos", resource: "test", priority: 1, action: "allow", spells: ["Lumos"] });
+        await settle();
+        dispose();
+        await settle();
+        process.off("unhandledRejection", note);
+        assert.deepStrictEqual(unhandled, []);
+        assert.deepStrictEqual(warnings, Array(2).fill("Could not refresh spell policies: database gone"));
+    }
+    {
+        let clock = 0;
+        const saves: string[] = [];
+        const timers = new Map<object, () => void>();
+        const queue = createLoadoutSaves<{ id: number }, { id: number }>({
+            save: ({ player, character, assignments }) => { saves.push(`${player.id}/${character.id} ${assignments}`); },
+            now: () => clock,
+            after: (handler, ms) => { const timer = { ms }; timers.set(timer, () => { timers.delete(timer); handler(); }); return timer; },
+            cancel: (timer) => { timers.delete(timer as object); },
+            minIntervalMs: 1000,
+        });
+        const taken = () => saves.splice(0);
+        const [player, first, second] = [{ id: 7 }, { id: 1 }, { id: 2 }];
+        for (let i = 0; i < 500; i++) queue.accept(player, first, i);
+        assert.deepStrictEqual(taken(), ["7/1 0"], "a burst saves its first at once");
+        assert.deepStrictEqual([...timers.keys()], [{ ms: 1000 }]);
+        clock = 1000;
+        [...timers.values()][0]();
+        assert.deepStrictEqual(taken(), ["7/1 499"], "and its last once the wait is over");
+        clock = 1400;
+        queue.accept(player, first, "a");
+        queue.accept({ id: 8 }, first, "b");
+        assert.deepStrictEqual(taken(), ["8/1 b"], "one player's wait holds nobody else");
+        queue.accept(player, second, "c");
+        assert.deepStrictEqual(taken(), ["7/1 a"], "the character they were sent for keeps them");
+        queue.flush(7);
+        assert.deepStrictEqual([taken(), timers.size], [["7/2 c"], 0]);
+        queue.accept(player, second, "d");
+        queue.forget(7);
+        assert.deepStrictEqual([taken(), timers.size], [["7/2 d"], 0], "a player who left keeps what they sent");
+        queue.accept({ id: 8 }, first, "e");
+        queue.flushAll();
+        assert.deepStrictEqual([taken(), timers.size], [["8/1 e"], 0]);
+    }
+}
+
 // A test left waiting on a promise that never settles would otherwise end the process as a pass.
 process.exitCode = 1;
-run().then(castPolicy).then(lateReads).then(() => { process.exitCode = 0; console.log("hmp-spells tests passed"); });
+run().then(castPolicy).then(lateReads).then(loadoutSaves).then(() => { process.exitCode = 0; console.log("hmp-spells tests passed"); });

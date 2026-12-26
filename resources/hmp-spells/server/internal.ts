@@ -1,5 +1,5 @@
-import type { HmpCore, HmpCoreGroup } from "../../hmp-core/types";
-import type { HmpDefinedSpell, HmpSpellLesson, HmpSpellPlayer, HmpSpellRule, HmpSpellsServer } from "../types";
+import type { HmpCore, HmpCoreCharacter, HmpCoreGroup } from "../../hmp-core/types";
+import type { HmpDefinedSpell, HmpSpellLesson, HmpSpellLoadoutAssignments, HmpSpellPlayer, HmpSpellRule, HmpSpellsServer } from "../types";
 
 export interface SpellConfig {
     command: string;
@@ -55,8 +55,9 @@ export interface SpellDependencies<P extends HmpSpellPlayer> {
 }
 
 export interface SpellService<P extends HmpSpellPlayer> extends HmpSpellsServer<P> {
-    // Client-originated slots are already applied locally; persist without replaying policy.
-    acceptClientAssignments: HmpSpellsServer<P>["loadouts"]["setAssignments"];
+    // Client-originated slots are already applied locally; persist without replaying policy. For the character they were
+    // sent for: the player may have left it by the time they are saved.
+    acceptClientAssignments(player: P, character: HmpCoreCharacter, assignments: HmpSpellLoadoutAssignments, context?: Parameters<HmpSpellsServer<P>["loadouts"]["setAssignments"]>[2]): Promise<boolean>;
     // The client's word that an offered lesson ended; only the pending offer's token counts.
     acceptLessonResult(player: P, result: { token?: unknown; status?: unknown; reason?: unknown }): Promise<boolean>;
     forgetPlayer(player: P): void;

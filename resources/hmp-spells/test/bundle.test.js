@@ -226,7 +226,11 @@ async function assignmentSaveContract() {
     assert.deepStrictEqual(serverReplies.map((reply) => reply.name), ["hmp-spells:assignments-saved"],
         "native/API client saves must acknowledge without echoing a policy that rewrites the open menu");
     assert.deepStrictEqual(JSON.parse(serverReplies[0].payload), { characterId: 1, assignments });
+    // One more within the second waits, and is saved before the character unloads.
     save(player, JSON.stringify({ characterId: 1, assignments }));
+    await new Promise(setImmediate);
+    assert.strictEqual(serverReplies.length, 1);
+    serverHandlers.get("hmp:character:unloading")({ session: { player }, character: activeCharacter });
     await new Promise(setImmediate);
     assert.deepStrictEqual(serverReplies.map((reply) => reply.name), ["hmp-spells:assignments-saved", "hmp-spells:assignments-saved"]);
     save(player, JSON.stringify({ characterId: 2, assignments }));
