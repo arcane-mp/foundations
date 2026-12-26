@@ -335,7 +335,7 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         return dutyByPlayer.get(playerId(player)) || null;
     }
 
-    /** Announced before the audit is written, which can take long or fail, and while a leaving player can still be named. */
+    /** Announced before the audit, which can take long or fail: by then the player may have left or gone back on duty. */
     function dutyEnded(player: Player | null, job: HmpJobDefinition<Player> | null, character?: HmpCoreCharacter): void {
         emit("hmp:jobs:duty", { player, ...(character ? { character } : {}), job, onDuty: false, duty: null });
     }
@@ -375,8 +375,9 @@ function createJobsService(dependencies: JobsDependencies): JobsService {
         if (core.characters.active(player)?.id !== character.id) return null;
         const duty: HmpDutyState = Object.freeze({ playerId: owner, characterId: character.id, jobId: job.id, since: new Date(now()) });
         dutyByPlayer.set(owner, duty);
-        await repository.audit({ characterId: character.id, jobId: job.id, action: "duty_on", resource: "hmp-jobs", metadata: { playerId: owner } });
+        // Before the audit as well, so an end of this duty in the meantime is announced after it.
         emit("hmp:jobs:duty", { player, character, job, onDuty: true, duty });
+        await repository.audit({ characterId: character.id, jobId: job.id, action: "duty_on", resource: "hmp-jobs", metadata: { playerId: owner } });
         return duty;
     }
 

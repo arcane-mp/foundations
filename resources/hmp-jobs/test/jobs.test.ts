@@ -164,7 +164,7 @@ function setup() {
         banking: banking as never,
         interact: { register(value: { id: string; handler?: (context: { player: Player }) => unknown }) { interactions.set(value.id, value); return () => interactions.delete(value.id); } } as never,
         ui: { notify(_player: Player, value: unknown) { notifications.push(value); return true; }, context: answer, input: answer, alert: answer, close() { return true; } } as never,
-        // As on the host, a player who has left cannot be passed to another resource.
+        // Refuses an event that names a player marked as gone.
         events: { emit(name, payload) { if (gone.has((payload as { player?: unknown }).player)) throw new Error("Entity handle '7' is not valid!"); emitted.push({ name, payload }); } },
         logger: { info: () => true, warn: () => true, error: () => true },
         migrations: [], now: () => clock,
@@ -287,6 +287,40 @@ test("announces the end of duty while the player can still be named", async () =
         const duties = state.emitted.filter((entry) => entry.name === "hmp:jobs:duty").map((entry) => entry.payload as { player: unknown; job: { id: string }; onDuty: boolean });
         assert.deepStrictEqual(duties.map((entry) => [entry.job.id, entry.onDuty, entry.player === state.player]), [["professor", false, true]], `${label}${auditFails ? ", the audit fails" : ""}`);
         assert.strictEqual(state.audit.some((entry) => entry.action === "duty_off"), !auditFails, label);
+    }
+});
+
+test("announces going on duty before anything that ends it again", async () => {
+    const endings: Array<[string, ((state: ReturnType<typeof setup>) => unknown) | null, boolean[]]> = [
+        ["the audit is slow", null, [true]],
+        ["they clock out", (state) => state.service.duty.set(state.player, "professor", false), [true, false]],
+        ["they leave the server", (state) => state.service.disconnect(state.player), [true, false]],
+        ["they take up another job", (state) => state.service.employment.setActive(state.player, "auror", { resource: "test" }), [true, false]],
+        ["they are dismissed", (state) => state.service.employment.fire(state.player, "professor", { resource: "test" }), [true, false]],
+    ];
+    for (const [label, end, expected] of endings) for (const auditFails of [false, true]) {
+        const state = setup();
+        await state.service.start();
+        state.service.jobs.register(definition());
+        state.service.jobs.register({ ...definition(), id: "auror", label: "Aurors", group: "job:auror", banking: { organizationId: "ministry", currency: "galleons" } });
+        await state.service.employment.hire(state.player, "auror", 5, { resource: "test" });
+        await state.service.employment.hire(state.player, "professor", 5, { resource: "test" });
+        state.emitted.length = 0;
+        const duties = () => state.emitted.filter((entry) => entry.name === "hmp:jobs:duty").map((entry) => (entry.payload as { onDuty: boolean }).onDuty);
+        const audit = state.repository.audit;
+        const writing = new Promise<() => void>((reached) => {
+            state.repository.audit = async (draft) => {
+                if (draft.action === "duty_on") { await new Promise<void>(reached); if (auditFails) throw new Error("database went away"); }
+                return audit(draft);
+            };
+        });
+        const going = state.service.duty.set(state.player, "professor", true).then(() => null, (error: Error) => error.message);
+        const finishWriting = await writing;
+        await end?.(state);
+        assert.deepStrictEqual(duties(), expected, `${label}, while the audit is being written`);
+        finishWriting();
+        assert.strictEqual(await going, auditFails ? "database went away" : null, label);
+        assert.deepStrictEqual(duties(), expected, `${label}, once the audit is ${auditFails ? "refused" : "written"}`);
     }
 });
 
