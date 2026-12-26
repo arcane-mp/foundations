@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp:character:may-switch` requests have a `deny(reason)` that refuses the switch. Setting `allow = false`, as the
+  README said to, never worked from another resource: its listener gets a copy of the request, so every switch
+  went through. **A policy resource has to call `request.deny(reason)` instead.**
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed

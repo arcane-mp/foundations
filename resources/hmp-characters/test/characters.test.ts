@@ -4,6 +4,7 @@ import charactersModule = require("../server/characters");
 import transmogsModule = require("../server/transmogs");
 import type { HmpCoreCharacter, HmpCoreSession } from "../../hmp-core/types";
 import type { CharacterConfig, Core, Player } from "../server/internal";
+import type { HmpCharacterSwitchRequest } from "../types";
 
 const { createCharacterFlow } = charactersModule;
 const { TRANSMOG_IDS } = transmogsModule;
@@ -29,7 +30,7 @@ interface TestPlayer extends Player {
     applyOrder: string[];
 }
 
-interface TestConfig extends Partial<CharacterConfig> { denySwitch?: boolean }
+interface TestConfig extends Partial<CharacterConfig> { onSwitch?: (request: HmpCharacterSwitchRequest) => unknown }
 interface RecordedEvent { name: string; payload: unknown }
 interface ClientEvent { name: string; payload: Record<string, unknown> }
 
@@ -129,11 +130,8 @@ function setup(config: TestConfig = {}) {
     const events = {
         async emit(name: string, payload: unknown) {
             emitted.push({ name, payload });
-            if (name === "hmp:character:may-switch" && config.denySwitch && payload && typeof payload === "object") {
-                const objection = payload as { allow?: boolean; reason?: string };
-                objection.allow = false;
-                objection.reason = "Finish your current activity first.";
-            }
+            // As on the host, another resource's listener gets a copy: what it changes is lost, but functions still call back.
+            if (name === "hmp:character:may-switch") await config.onSwitch?.({ ...payload as HmpCharacterSwitchRequest });
         },
     };
     const flow = createCharacterFlow({
@@ -338,7 +336,7 @@ test("validates, applies, persists, and clears transmog for an active character"
 });
 
 test("honors switch objections and protects the active character from deletion", async () => {
-    const { flow, core, player, characters } = setup({ denySwitch: true });
+    const { flow, core, player, characters } = setup({ onSwitch: (request) => request.deny("Finish your current activity first.") });
     const first = await core.characters.create(player, { name: "First" });
     const second = await core.characters.create(player, { name: "Second" });
     await core.characters.select(player, first.id);
@@ -346,6 +344,22 @@ test("honors switch objections and protects the active character from deletion",
     await assert.rejects(() => flow.remove(player, first.id), /Switch characters/);
     assert.strictEqual(await flow.remove(player, second.id).then(() => true), true);
     assert.strictEqual(characters.find((entry) => entry.id === second.id)?.status, "deleted");
+});
+
+test("hears a switch objection that comes after an await, without a reason, or beside a failing listener", async () => {
+    const objections: Array<[(request: HmpCharacterSwitchRequest) => unknown, RegExp]> = [
+        [async (request) => { await new Promise((resolve) => setImmediate(resolve)); request.deny("In custody."); }, /In custody\./],
+        [(request) => { request.deny(); }, /You cannot change character right now\./],
+        [(request) => { request.deny("In custody."); throw new Error("listener failed"); }, /In custody\./],
+    ];
+    for (const [onSwitch, reason] of objections) {
+        const { flow, core, player } = setup({ onSwitch });
+        const first = await core.characters.create(player, { name: "First" });
+        const second = await core.characters.create(player, { name: "Second" });
+        await core.characters.select(player, first.id);
+        await assert.rejects(() => flow.select(player, second.id), (error) => reason.test(String(error)) && (error as { code?: string }).code === "HMP_CHARACTERS_SWITCH_DENIED");
+        assert.strictEqual(core.characters.active(player)?.id, first.id);
+    }
 });
 
 test("cancelling mandatory creation returns to a non-closing selector without reopening it", async () => {

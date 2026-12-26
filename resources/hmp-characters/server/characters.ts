@@ -1,4 +1,4 @@
-import type { HmpCharacterUiModel } from "../types";
+import type { HmpCharacterSwitchRequest, HmpCharacterUiModel } from "../types";
 import type { HmpCoreCharacter, HmpCoreSession } from "../../hmp-core/types";
 import type {
     CharacterConfirmInput,
@@ -137,7 +137,11 @@ function createCharacterFlow(options: CharacterFlowOptions) {
     async function askMaySwitch(player: Player, character: HmpCoreCharacter): Promise<void> {
         const active = core.characters.active(player);
         if (!active || active.id === character.id || !events || typeof events.emit !== "function") return;
-        const request = { player, from: active, to: character, allow: true, reason: "" };
+        // Another resource gets a copy of the request, so what it sets there never arrives here; a call to deny does.
+        const request: HmpCharacterSwitchRequest<Player> = {
+            player, from: active, to: character, allow: true, reason: "",
+            deny(reason) { request.allow = false; request.reason = String(reason || ""); },
+        };
         try { await events.emit("hmp:character:may-switch", request); }
         catch (error) {
             if (logger && typeof logger.error === "function") logger.error(`Character switch policy failed: ${error instanceof Error ? error.message : String(error)}`);
