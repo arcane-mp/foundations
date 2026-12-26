@@ -5,6 +5,12 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Fixed
+
+- `hmp-jobs` announces the end of duty (`hmp:jobs:duty`) before it writes the audit, not after. A busy database held
+  the event up and a failed write lost it, so the stand-in vendor of an `hmp-business` counter stayed away. It also
+  named a player who had left the server by then, which a host can refuse.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
