@@ -11,6 +11,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
   `loadouts.setSlot` all answered `true` and only the last was kept, and a slow older save could replace a newer one.
 - `hmp-spells` saves the loadouts a client sends at most once a second, always with the last of them. A modified client
   could write to the database as often as it liked.
+- `hmp-spells` keeps the slots a player just filled when a policy refresh crosses them. The client showed the older slots
+  the refresh had read, and filling one more slot saved those over the new ones.
 - `hmp-spells` logs a policy refresh that fails after a rule, provider or definition changed. It was an unhandled
   rejection, which the server charges to the resource.
 

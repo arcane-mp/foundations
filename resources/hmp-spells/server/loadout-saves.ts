@@ -3,6 +3,8 @@ export interface LoadoutSave<P, C> {
     /** The character the loadouts were sent for, whoever the player is on by the time they are saved. */
     character: C;
     assignments: unknown;
+    /** The client's number for them. */
+    revision: number;
 }
 
 export interface LoadoutSavesOptions<P, C> {
@@ -22,12 +24,12 @@ export function createLoadoutSaves<P extends { id: number }, C extends { id: num
     const lastSave = new Map<number, number>();
     const waiting = new Map<number, LoadoutSave<P, C> & { timer: unknown }>();
 
-    function save(playerId: number, { player, character, assignments }: LoadoutSave<P, C>): void {
+    function save(playerId: number, { player, character, assignments, revision }: LoadoutSave<P, C>): void {
         lastSave.set(playerId, options.now());
-        options.save({ player, character, assignments });
+        options.save({ player, character, assignments, revision });
     }
 
-    /** Saves what still waits; for a character about to unload, and for another one's loadouts. */
+    /** Saves what still waits: for a character about to unload, for another one's loadouts, and before another resource's change. */
     function flush(playerId: number): void {
         const entry = waiting.get(playerId);
         if (!entry) return;
@@ -36,14 +38,14 @@ export function createLoadoutSaves<P extends { id: number }, C extends { id: num
         save(playerId, entry);
     }
 
-    function accept(player: P, character: C, assignments: unknown): void {
+    function accept(player: P, character: C, assignments: unknown, revision: number): void {
         const playerId = Number(player.id);
         if (waiting.get(playerId)?.character.id !== character.id) flush(playerId);
         const entry = waiting.get(playerId);
-        if (entry) { entry.assignments = assignments; return; }
+        if (entry) { entry.assignments = assignments; entry.revision = revision; return; }
         const wait = (lastSave.get(playerId) ?? -Infinity) + options.minIntervalMs - options.now();
-        if (wait <= 0) { save(playerId, { player, character, assignments }); return; }
-        waiting.set(playerId, { player, character, assignments, timer: options.after(() => flush(playerId), wait) });
+        if (wait <= 0) { save(playerId, { player, character, assignments, revision }); return; }
+        waiting.set(playerId, { player, character, assignments, revision, timer: options.after(() => flush(playerId), wait) });
     }
 
     return {

@@ -40,6 +40,7 @@ function newerDefinitionFields(): boolean {
 const spells = createSpellService<HmpSpellPlayer>({
     core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args),
     warn: (message) => logger.warn(message), newerDefinitionFields, downed: (player) => downed.has(Number(player.id)),
+    flushClientLoadouts: (playerId) => loadoutSaves.flush(playerId),
 });
 
 // The host checks the base, stats, parts and texts; one it refuses leaves the others defined.
@@ -189,15 +190,15 @@ function parsePayload(raw: unknown): Record<string, unknown> {
 Events.onClient("hmp-spells:assignments", (player: HmpSpellPlayer, raw: unknown) => {
     const payload = parsePayload(raw);
     const character = core.characters.active(player);
-    if (character && Number(payload.characterId) === character.id) loadoutSaves.accept(player, character, payload.assignments);
+    if (character && Number(payload.characterId) === character.id) loadoutSaves.accept(player, character, payload.assignments, Number(payload.revision) || 0);
 });
 const loadoutSaves = createLoadoutSaves<HmpSpellPlayer, HmpCoreCharacter>({
-    save({ player, character, assignments }) {
+    save({ player, character, assignments, revision }) {
         spells.acceptClientAssignments(player, character, assignments as HmpSpellLoadoutAssignments, {
             resource: "hmp-spells:client",
             actor: player,
             reason: "Foundations spell loadout changed",
-        }).then((changed) => {
+        }, revision).then((changed) => {
             logger.debug(`Assignments ${changed ? "persisted" : "already stored"} for character ${character.id}`);
             try { player.emit("hmp-spells:assignments-saved", JSON.stringify({ characterId: character.id, assignments })); }
             catch (_) { /* left; the loadouts are saved */ }

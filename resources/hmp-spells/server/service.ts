@@ -144,11 +144,29 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         return character ? readAssignmentsForCharacter(character.id) : null;
     }
 
-    async function setAssignments(player: P, rawAssignments: HmpSpellLoadoutAssignments, context = {}, character = activeCharacter(player), syncClient = true): Promise<boolean> {
-        if (!character) throw new Error("No character is active");
-        const assignments = normalizeLoadoutAssignments(rawAssignments);
+    function checkedAssignments(raw: HmpSpellLoadoutAssignments): HmpSpellLoadoutAssignments {
+        const assignments = normalizeLoadoutAssignments(raw);
         if (!assignments) throw new TypeError("assignments must contain four loadouts with four spell names or null slots each");
-        return enqueue(character.id, () => saveAssignments(player, character, assignments, context, syncClient));
+        return assignments;
+    }
+
+    async function setAssignments(player: P, rawAssignments: HmpSpellLoadoutAssignments, context = {}): Promise<boolean> {
+        const character = activeCharacter(player);
+        if (!character) throw new Error("No character is active");
+        const assignments = checkedAssignments(rawAssignments);
+        dependencies.flushClientLoadouts?.(Number(player.id));
+        return enqueue(character.id, () => saveAssignments(player, character, assignments, context, true));
+    }
+
+    // The last assignments of each player's client that were handled, saved or refused, by the client's own number.
+    const clientRevisions = new Map<number, number>();
+    async function acceptClientAssignments(player: P, character: ActiveCharacter, rawAssignments: HmpSpellLoadoutAssignments, context = {}, revision = 0): Promise<boolean> {
+        const id = Number(player.id);
+        const current = ownerCheck(player);
+        return enqueue(character.id, async () => {
+            try { return await saveAssignments(player, character, checkedAssignments(rawAssignments), context, false); }
+            finally { if (current()) clientRevisions.set(id, revision); }
+        });
     }
 
     async function saveAssignments(player: P, character: ActiveCharacter, assignments: HmpSpellLoadoutAssignments, context: object, syncClient: boolean): Promise<boolean> {
@@ -190,6 +208,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         const character = activeCharacter(player);
         if (!character) throw new Error("No character is active");
         const current = ownerCheck(player);
+        dependencies.flushClientLoadouts?.(Number(player.id));
         return enqueue(character.id, async () => {
             const assignments = await readAssignmentsForCharacter(character.id) || [
                 [null, null, null, null], [null, null, null, null],
@@ -276,6 +295,8 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         if (!core.sessions.isReady(player)) { syncing.delete(id); return null; }
         const current = ownerCheck(player);
         syncing.set(id, current);
+        // Taken before the read, which may miss a save that ends during it.
+        const assignmentsRevision = clientRevisions.get(id) ?? 0;
         try {
             const resolution = await resolve(player);
             if (syncing.get(id) !== current || !current()) return null;
@@ -283,6 +304,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
                 ...resolution.policy,
                 characterId: resolution.character?.id ?? null,
                 assignments: resolution.assignments,
+                assignmentsRevision,
                 providers: resolution.providers,
                 // The client listens for these spells' incantations only while the server does.
                 speech: config.speech.enabled,
@@ -632,7 +654,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         catalog,
         // The network handler acknowledges this save separately. Replaying all slots here would
         // run SlotSpellFromCode while the native menu is open, replaying sound/UI side effects.
-        acceptClientAssignments: (player: P, character: ActiveCharacter, assignments: HmpSpellLoadoutAssignments, context = {}) => setAssignments(player, assignments, context, character, false),
+        acceptClientAssignments,
         policy: Object.freeze({ resolve, sync, syncAll }),
         currentPolicy,
         forgetPolicies,
@@ -668,7 +690,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
         }),
         acceptLessonResult,
         // A character's cooldowns outlive a rejoin; a player's without one do not.
-        forgetPlayer: (player: P) => { resolved.delete(Number(player.id)); pendingLessons.delete(Number(player.id)); noxSent.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
+        forgetPlayer: (player: P) => { resolved.delete(Number(player.id)); clientRevisions.delete(Number(player.id)); pendingLessons.delete(Number(player.id)); noxSent.delete(Number(player.id)); casting.forget(player); cooldowns.forget(player); },
         noxPending,
         syncCasting: casting.sync,
         cooldown: cooldowns.set, clearCooldowns, coolingDown: cooldowns.coolingDown, loadCooldowns: cooldowns.load, syncCooldowns: cooldowns.sync, releaseCooldowns: cooldowns.release, castRecord,
@@ -682,7 +704,7 @@ function createSpellService<P extends HmpSpellPlayer>(dependencies: SpellDepende
             set: setLoadouts,
             unmanage: unmanageLoadouts,
             getAssignments: readAssignments,
-            setAssignments: (player: P, assignments: HmpSpellLoadoutAssignments, context = {}) => setAssignments(player, assignments, context),
+            setAssignments,
             setSlot,
         }),
         status: () => ({ state: stopped ? "stopped" as const : "ready" as const, catalogSize: catalog.list().length, configuredRules: config.rules.length, runtimeRules: runtimeRules.size, providers: runtimeProviders.size, definitions: definitionOwners.size, syncedPlayers: synced.size, castingLocks: casting.count(), uptimeMs: now() - startedAt }),
