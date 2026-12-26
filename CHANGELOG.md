@@ -91,7 +91,7 @@ reporting them.
   `setConsume(consume)`. Setting `context.cancelled`, as the README showed, never worked from another resource, which
   gets a copy of the context, so a refused tonic was still used up. **An item handler has to call
   `context.cancel()` instead.** The listeners are now asked before the handler runs, not after: a refusal would otherwise
-  leave the player both the effect and the item.
+  leave the player both the effect and the item. They have 5 seconds to answer; after that the item is not used.
 - `hmp-spells` runs the loadout changes of one character one after another. Slots filled together with
   `loadouts.setSlot` all answered `true` and only the last was kept, and a slow older save could replace a newer one.
 - `hmp-spells` saves the loadouts a client sends at most once a second, always with the last of them. A modified client

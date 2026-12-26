@@ -149,7 +149,7 @@ hmpInventory.items.register({
 });
 ```
 
-The handler runs on the server. `hmp:inventory:using` listeners are asked first, so a use they refuse never reaches the handler. They have 5 seconds, and the item has to be there still when they have answered. A consumable is removed only after both accept the use. Either calls `context.cancel()` to refuse it, or `context.setConsume(false)` to accept it and leave the item. Setting `context.cancelled` or `context.consume` does nothing from another resource, which gets a copy of the context.
+The handler runs on the server. `hmp:inventory:using` listeners are asked first, so a use they refuse never reaches the handler. They have 5 seconds, and the item has to be there still when they have answered. A consumable is removed only after both accept the use. Either calls `context.cancel()` to refuse it, or `context.setConsume(false)` to accept it and leave the item. Setting `context.cancelled` or `context.consume` does nothing from another resource, which gets a copy of the context. For a native item (`context.source` is `"native"`) the context has `cancel()` but no `setConsume`: the game decides what the use takes.
 A character uses one item at a time: `use()` rejects with `HMP_INVENTORY_BUSY` while an earlier use is still running. The hold ends when that use settles, after 5 seconds, or when the character unloads or the player leaves, whichever comes first, so a use that never settles does not block the character.
 
 ## Native items

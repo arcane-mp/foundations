@@ -216,8 +216,10 @@ Copy `examples/config/data/hmp-business.json` to `<server-root>/data/hmp-busines
   is a business definition with `shops`, each shop carrying `offers` that may set an initial `stock`.
   Existing businesses are never overwritten by the file; edits happen in the game or through the API.
   A business is created whole or not at all: one with an item no resource has registered yet is logged and
-  waits for the next resource that starts, and one that fails halfway is taken back. A business that
-  `0.16.0` or older left half made exists, so remove it once with `/business remove <business>`.
+  waits for the next resource that starts, and one that fails halfway is taken back. Register items while
+  your resource loads, not after an `await`: an item registered later is only found when yet another resource
+  starts. A business that `0.16.0` or older left half made exists, so remove it once with
+  `/business remove <business>`.
 
 The example file declares Pippin's with its Hogsmeade counter. It only comes alive once a gameplay
 resource registers the `pippins` job; until then the resource logs that it is waiting. Remove the
