@@ -1,4 +1,4 @@
-import type { HmpCharacterUiModel } from "../types";
+import type { HmpCharacterSwitchRequest, HmpCharacterUiModel } from "../types";
 import type { HmpCoreCharacter, HmpCoreSession } from "../../hmp-core/types";
 import type {
     CharacterConfirmInput,
@@ -84,7 +84,8 @@ function createCharacterFlow(options: CharacterFlowOptions) {
     const legacyBlobWarnings = new Set<number>();
 
     const playerId = (player: Player) => Number(player?.id);
-    const connected = (player: Player) => Boolean(core.sessions.get(player));
+    // Asked by id: a player who has left cannot be passed to another resource.
+    const connected = (player: Player) => Boolean(core.sessions.get(playerId(player)));
 
     function send(player: Player, event: string, payload: unknown = {}): boolean {
         if (!player || typeof player.emit !== "function") return false;
@@ -94,8 +95,12 @@ function createCharacterFlow(options: CharacterFlowOptions) {
 
     function notifyError(player: Player, error: unknown): void {
         const message = error instanceof Error ? error.message : String(error);
-        send(player, "hmp-characters:error", { message });
-        if (logger && typeof logger.warn === "function") logger.warn(`Character action for #${playerId(player)} failed: ${message}`);
+        let who = "a player who left";
+        try {
+            who = `#${playerId(player)}`;
+            send(player, "hmp-characters:error", { message });
+        } catch (_) { /* left */ }
+        if (logger && typeof logger.warn === "function") logger.warn(`Character action for ${who} failed: ${message}`);
     }
 
     function clearPending(player: Player): PendingCreation | null {
@@ -137,7 +142,11 @@ function createCharacterFlow(options: CharacterFlowOptions) {
     async function askMaySwitch(player: Player, character: HmpCoreCharacter): Promise<void> {
         const active = core.characters.active(player);
         if (!active || active.id === character.id || !events || typeof events.emit !== "function") return;
-        const request = { player, from: active, to: character, allow: true, reason: "" };
+        // Another resource gets a copy of the request, so what it sets there never arrives here; a call to deny does.
+        const request: HmpCharacterSwitchRequest<Player> = {
+            player, from: active, to: character, allow: true, reason: "",
+            deny(reason) { request.allow = false; request.reason = String(reason || ""); },
+        };
         try { await events.emit("hmp:character:may-switch", request); }
         catch (error) {
             if (logger && typeof logger.error === "function") logger.error(`Character switch policy failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -148,14 +157,32 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         }
     }
 
-    async function model(player: Player, mode: string): Promise<HmpCharacterUiModel> {
-        const session = core.sessions.get(player);
+    // "Last played" is a badge. Its metadata is not part of loading or deleting a character.
+    async function lastPlayed<T>(action: string, work: (key: string) => Promise<T>): Promise<T | undefined> {
+        try { return await work("hmp-characters:last"); }
+        catch (error) {
+            logger.warn(`Could not ${action} last played character: ${error instanceof Error ? error.message : String(error)}`);
+            return undefined;
+        }
+    }
+
+    function sameSelection(id: number, session: HmpCoreSession<Player>, characterId: number | undefined): boolean {
+        const current = core.sessions.get(id);
+        return !!current && current.sessionId === session.sessionId
+            && current.character?.id === characterId;
+    }
+
+    async function open(player: Player, options: CharacterOpenOptions = {}, deletedId?: number): Promise<HmpCharacterUiModel> {
+        const id = playerId(player);
+        const session = core.sessions.get(id);
         if (!session) throw new Error("Your account session is not ready yet.");
+        const active = session.character;
         const characters = await core.characters.list(player);
-        const active = core.characters.active(player);
-        const lastCharacterId = Number(await core.metadata.getAccount(session.account.id, "hmp-characters:last")) || null;
+        const mode = !characters.length && options.autoCreate !== false ? "create" : String(options.mode || "wardrobe");
+        const last = Number(await lastPlayed("read", key => core.metadata.getAccount(session.account.id, key)));
+        if (last === deletedId) await lastPlayed("clear", key => core.metadata.deleteAccount(session.account.id, key));
         const limit = core.characters.limit();
-        return {
+        const payload: HmpCharacterUiModel = {
             mode,
             title: String(config.title || "Choose Your Wizard"),
             subtitle: String(config.subtitle || "Every story begins with a name."),
@@ -165,12 +192,16 @@ function createCharacterFlow(options: CharacterFlowOptions) {
                 name: character.name,
             })),
             activeCharacterId: active?.id || null,
-            lastCharacterId,
+            lastCharacterId: characters.some(character => character.id === last) ? last : null,
             limit,
             full: characters.length >= limit,
             allowDelete: config.allowDelete !== false,
             canClose: mode !== "join" && mode !== "create" && Boolean(active) && config.allowCloseWithActiveCharacter === true,
         };
+        if (!sameSelection(id, session, active?.id)) return payload;
+        send(player, "hmp-characters:open", payload);
+        await sendLooks(player, payload.characters);
+        return payload;
     }
 
     async function sendLooks(player: Player, characters: HmpCharacterUiModel["characters"]): Promise<void> {
@@ -195,16 +226,6 @@ function createCharacterFlow(options: CharacterFlowOptions) {
             }
             send(player, "hmp-characters:look", { characterId: character.id, look, transmog });
         }
-    }
-
-    async function open(player: Player, openOptions: CharacterOpenOptions = {}): Promise<HmpCharacterUiModel> {
-        let mode = String(openOptions.mode || "wardrobe");
-        const characters = await core.characters.list(player);
-        if (!characters.length && openOptions.autoCreate !== false) mode = "create";
-        const payload = await model(player, mode);
-        send(player, "hmp-characters:open", payload);
-        await sendLooks(player, payload.characters);
-        return payload;
     }
 
     function close(player: Player): boolean {
@@ -246,14 +267,17 @@ function createCharacterFlow(options: CharacterFlowOptions) {
     }
 
     async function select(player: Player, characterId: unknown): Promise<HmpCoreCharacter> {
+        const id = playerId(player);
         const wanted = Number(characterId);
         const character = (await core.characters.list(player)).find((entry) => entry.id === wanted);
         if (!character) throw new Error("That character is no longer available.");
         await askMaySwitch(player, character);
+        const session = core.sessions.get(id);
         const selected = await core.characters.select(player, wanted);
-        const session = core.sessions.get(player);
-        await core.metadata.setAccount((session as HmpCoreSession<Player>).account.id, "hmp-characters:last", selected.id);
+        if (!session || !sameSelection(id, session, selected.id)) return selected;
+        // Spawn already owns the next screen. Release the selector before waiting on the badge.
         close(player);
+        await lastPlayed("save", key => core.metadata.setAccount(session.account.id, key, selected.id));
         return selected;
     }
 
@@ -294,20 +318,25 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         pending.timer = setTimeout(() => {
             if (pendingCreation.get(id) !== pending) return;
             pendingCreation.delete(id);
-            if (connected(player)) notifyError(player, new Error("Your look did not finish applying, so the character was not saved."));
+            void restoreLook(player, core.characters.active(id)).then(() => {
+                if (connected(player)) notifyError(player, new Error("Your look did not finish applying, so the character was not saved."));
+            });
         }, Number(config.appearanceTimeoutMs || 6000));
         return true;
     }
 
     async function onAppearanceChanged(player: Player, look: unknown, revision: unknown): Promise<HmpCoreCharacter | null> {
-        const pending = pendingCreation.get(playerId(player));
+        const id = playerId(player);
+        const pending = pendingCreation.get(id);
         const publishedRevision = Math.max(0, Math.trunc(Number(revision)) || 0);
         if (!pending?.confirming || !pending.name || publishedRevision <= Number(pending.revision || 0)) return null;
         const publishedLook = parseLook(look);
         if (!publishedLook) return null;
         clearPending(player);
+        const previous = core.characters.active(id);
         try {
-            if (!connected(player)) return null;
+            const session = core.sessions.get(id);
+            if (!session) return null;
             const character = await core.characters.create(player, { name: pending.name });
             // The published look holds the pronoun the game had; the creator's pick lands when this look loads.
             await core.metadata.setCharacter(character.id, LOOK_KEY, withPronoun(publishedLook, pending.pronoun));
@@ -316,9 +345,12 @@ function createCharacterFlow(options: CharacterFlowOptions) {
             catch (_) { transmog = ""; }
             if (transmog) await core.metadata.setCharacter(character.id, "transmog", transmog);
             await select(player, character.id);
-            send(player, "hmp-characters:saved", { character: { id: character.id, slot: character.slot, name: character.name } });
+            if (sameSelection(id, session, character.id)) {
+                send(player, "hmp-characters:saved", { character: { id: character.id, slot: character.slot, name: character.name } });
+            }
             return character;
         } catch (error) {
+            await restoreLook(player, previous);
             if (connected(player)) await open(player, { mode: core.characters.active(player) ? "wardrobe" : "join", autoCreate: false });
             throw error;
         }
@@ -336,22 +368,34 @@ function createCharacterFlow(options: CharacterFlowOptions) {
         if (active?.id === wanted) throw new Error("Switch characters before deleting this one.");
         const deleted = await core.characters.delete(player, wanted);
         if (!deleted) throw new Error("That character is no longer available.");
-        const session = core.sessions.get(player);
-        const activeSession = session as HmpCoreSession<Player>;
-        const last = Number(await core.metadata.getAccount(activeSession.account.id, "hmp-characters:last"));
-        if (last === wanted) await core.metadata.deleteAccount(activeSession.account.id, "hmp-characters:last");
-        return open(player, { mode: active ? "wardrobe" : "join" });
+        return open(player, { mode: active ? "wardrobe" : "join" }, wanted);
     }
 
-    async function applyAppearance(payload: CharacterEventPayload): Promise<boolean> {
+    async function applyAppearance(payload: CharacterEventPayload, wanted: () => boolean = () => true): Promise<boolean> {
         const player = payload?.session?.player;
         const character = payload?.character;
         if (!player || !character) return false;
         const look = await storedLook(character.id);
         const transmog = await core.metadata.getCharacter(character.id, "transmog");
+        if (!wanted()) return false;
         if (look) await applyLook(player, look);
+        if (!wanted()) return false;
         if (typeof player.setTransmog === "function") player.setTransmog(transmog ? String(transmog) : "");
         return Boolean(look || transmog);
+    }
+
+    // The creator changes the body the player is in. When its character does not take over, the one they are still on
+    // gets its own look back, before anything on the screen lets them pick another.
+    async function restoreLook(player: Player, character: HmpCoreCharacter | null): Promise<void> {
+        if (!character) return;
+        const id = playerId(player);
+        try {
+            const session = core.sessions.get(id);
+            const wanted = () => connected(player) && core.characters.active(id)?.id === character.id;
+            if (session && wanted()) await applyAppearance({ session, character }, wanted);
+        } catch (error) {
+            if (logger && typeof logger.warn === "function") logger.warn(`Could not restore the look of character ${character.id}: ${error instanceof Error ? error.message : String(error)}`);
+        }
     }
 
     function activeCharacter(player: Player): HmpCoreCharacter {

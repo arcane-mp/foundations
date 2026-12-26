@@ -111,6 +111,10 @@ const unregisterActivity = Activities.definitions.register({
     defaultVisibility: "public",
     scope: "areaAndVirtualWorld",
     lobbyTtlSeconds: (CONFIG.lobby && CONFIG.lobby.joinSeconds) || 120,
+    // Starting the activity alone would close the lobby without starting the match.
+    canStart: ({ session, resource }) => !session || resource === RESOURCE
+        || ![LOBBY, S].some((match) => match && match.activitySessionId === session.id)
+        || "Use /quidditch start to start this match",
 });
 
 /**
@@ -1449,8 +1453,19 @@ function closeLobby(reason, preserveActivity) {
 
 const lobbyMenus = new Set();
 
+// Both menus wait for the player, who may leave meanwhile. A player who left cannot be read any more, so these do not
+// name them.
+function openLobbyMenu(player) {
+    void showLobby(player).catch((error) => logger.warn(`Lobby menu failed: ${error}`));
+}
+
+function openManagerMenu(player) {
+    void showManager(player).catch((error) => logger.warn(`Manager failed: ${error}`));
+}
+
 async function showLobby(player) {
-    if (!LOBBY || !lobbyEligible(player) || lobbyMenus.has(player.id)) return;
+    const id = player.id;
+    if (!LOBBY || !lobbyEligible(player) || lobbyMenus.has(id)) return;
     const lobby = LOBBY;
     const mySide = lobbySideFor(player);
     const options = [];
@@ -1476,7 +1491,7 @@ async function showLobby(player) {
         options.push({ id: "cancel", title: "Call off match", tone: "warning" });
     }
 
-    lobbyMenus.add(player.id);
+    lobbyMenus.add(id);
     let choice = null;
     try {
         choice = await Ui.context(player, {
@@ -1486,9 +1501,9 @@ async function showLobby(player) {
             canClose: true,
         });
     } catch (error) {
-        logger.warn(`Lobby menu failed for ${player.id}: ${error}`);
+        logger.warn(`Lobby menu failed for ${id}: ${error}`);
     } finally {
-        lobbyMenus.delete(player.id);
+        lobbyMenus.delete(id);
     }
     if (!choice || LOBBY !== lobby) return;
     if (choice.startsWith("join:")) {
@@ -1636,14 +1651,15 @@ async function startFromLobby(starter) {
     const mode = LOBBY.mode;
     const thin = lobbyTeams().some((tm) =>
         roster.filter((r) => r.team === tm).length < ((CONFIG.lobby && CONFIG.lobby.wantPerTeam) || 2));
-    // A warning, never a refusal: a four-a-side scratch match is still a match.
-    if (thin) announce("Short sides — playing anyway.");
     // Capture the fixture BEFORE closing: the ends belong to the two houses that were called, not
     // to whichever of them happened to fill a slot.
     const fixture = LOBBY.teams.slice();
     const activitySessionId = LOBBY.activitySessionId;
     closeLobby(null, true);
     startSession(mode, null, true, roster, fixture, activitySessionId);
+    // A warning, never a refusal: a four-a-side scratch match is still a match. Said once the players are seated,
+    // as announce() reaches nobody else.
+    if (thin) announce("Short sides — playing anyway.");
 }
 
 /**
@@ -1742,7 +1758,7 @@ function joinSession(player) {
             try { player.sendChat(`This match is ${who}. You are not in either house.`); } catch (_) {}
             return false;
         }
-        showLobby(player);
+        openLobbyMenu(player);
         return false;
     }
     if (S.players.has(player.id)) return false;
@@ -1782,7 +1798,7 @@ function joinSession(player) {
     S.vacated.delete(key);
     if (S.activitySessionId) {
         void Activities.sessions.join(player, S.activitySessionId)
-            .catch((error) => logger.warn(`Could not add ${player.id} to activity session: ${error}`));
+            .catch((error) => logger.warn(`Could not add a player to the activity session: ${error}`));
     }
 
     briefSeat(seat, S.players.size - 1);
@@ -1817,7 +1833,7 @@ function goToPitch(player) {
     catch (err) { console.error(`[QUIDDITCH] teleport to pitch failed for ${player.id}: ${err}`); return false; }
     if (!hasBroom(player)) {
         void Inventory.native.give(player, CONFIG.broomItem, 1)
-            .catch((error) => logger.warn(`Broom grant failed for ${player.id}: ${error}`));
+            .catch((error) => logger.warn(`Broom grant failed: ${error}`));
     }
     try { player.emit("quidditch:notice", JSON.stringify({ text: "The pitch. Mount your broom to fly." })); } catch (_) {}
     return true;
@@ -1835,7 +1851,7 @@ function briefSeat(seat, i) {
     step("broom grant", () => {
         if (!hasBroom(seat.player)) {
             void Inventory.native.give(seat.player, CONFIG.broomItem, 1)
-                .catch((error) => logger.warn(`Broom grant failed for ${seat.player.id}: ${error}`));
+                .catch((error) => logger.warn(`Broom grant failed: ${error}`));
         }
     });
     step("teleport", () => seat.player.teleport(spawn.x, spawn.y, spawn.z));
@@ -1883,8 +1899,8 @@ function startSession(mode, starter, solo, roster, fixture, activitySessionId) {
     // A lobby roster already carries team and role; without one, fall back to seating whoever is
     // connected, which is what solo testing needs.
     const seating = lineupRoster
-        ? lineupRoster.map((r) => ({ player: r.player, team: r.team, role: r.role }))
-        : connected.map((player) => ({ player, team: null, role: null }));
+        ? lineupRoster.map((r) => ({ id: r.player.id, player: r.player, team: r.team, role: r.role }))
+        : connected.map((player) => ({ id: player.id, player, team: null, role: null }));
     seating.forEach((entry, i) => {
         const player = entry.player;
         const seat = {
@@ -1915,10 +1931,10 @@ function startSession(mode, starter, solo, roster, fixture, activitySessionId) {
         const current = Activities.sessions.get(id);
         const joined = new Set((current && current.participants || []).map((p) => p.playerId));
         for (const entry of seating) {
-            if (!joined.has(entry.player.id)) {
-                try { await Activities.sessions.join(entry.player, id); } catch (error) { logger.warn(`Activity join failed for ${entry.player.id}: ${error}`); }
-                if (S !== match) return;
-            }
+            // By id: whoever left while the activity was created gave up their seat, and cannot be read any more.
+            if (joined.has(entry.id) || !match.players.has(entry.id)) continue;
+            try { await Activities.sessions.join(entry.player, id); } catch (error) { logger.warn(`Activity join failed for ${entry.id}: ${error}`); }
+            if (S !== match) return;
         }
         await Activities.sessions.start(id, { resource: RESOURCE, actor: starter || undefined, reason: "match started" });
     })().catch((error) => logger.warn(`Could not start hmp-activities session: ${error}`));
@@ -2242,8 +2258,15 @@ setInterval(() => {
     if (!S) return;
     const now = Date.now();
 
-    for (const seat of seats()) {
-        try { const p = seat.player.position; seat.lastPos = v(p.x, p.y, p.z); } catch (_) {}
+    for (const [id, seat] of S.players) {
+        seat.lastPos = null;
+        try {
+            const { x, y, z } = seat.player.position;
+            if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) seat.lastPos = v(x, y, z);
+        } catch (_) {}
+        if (!seat.lastPos && S.snitch.holds.delete(id)) {
+            try { seat.player.emit("quidditch:catching", JSON.stringify({ on: false })); } catch (_) {}
+        }
     }
 
     // Celebration window: the pitch stays exactly as it is and the HUD keeps showing the final
@@ -2306,9 +2329,9 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- client events
 
-Events.onClient("quidditch:snitchCmd", async (player, raw) => {
-    if (!(await requireManager(player))) return;
-    snitchCommand(player, payload(raw));
+Events.onClient("quidditch:snitchCmd", (player, raw) => {
+    void requireManager(player).then((allowed) => { if (allowed) snitchCommand(player, payload(raw)); })
+        .catch((error) => logger.warn(`Snitch command failed: ${error}`));
 });
 
 // Shared by the client event and the manager's snitch controls.
@@ -2345,14 +2368,15 @@ function snitchCommand(player, d) {
     }
 }
 
-Events.onClient("quidditch:manageStart", async (player, raw) => {
-    if (!(await requireManager(player))) return;
-    const d = payload(raw);
-    if (!d) return;
+async function manageStart(player, d) {
+    if (!(await requireManager(player)) || !d) return;
     if (d.stop) { endSession("manager"); return; }
     // Call opens the lobby instead of starting immediately — the referee still presses Start.
     if (d.call) { openLobby(d.mode || "match", player, d.teamA, d.teamB, !!d.ffa); return; }
     startMatch(d.mode || "snitchHunt", player, !!d.solo);
+}
+Events.onClient("quidditch:manageStart", (player, raw) => {
+    void manageStart(player, payload(raw)).catch((error) => logger.warn(`Match command failed: ${error}`));
 });
 
 Events.onClient("quidditch:pickup", (player) => {
@@ -2365,7 +2389,7 @@ Events.onClient("quidditch:pickup", (player) => {
 
 Events.onClient("quidditch:throw", (player, raw) => {
     const seat = seatOf(player);
-    if (!seat || !S || S.ball.carrier !== player.id) return;
+    if (!seat || !seat.lastPos || !S || S.ball.carrier !== player.id) return;
     const aim = payload(raw);
     const dir = aimOf(aim);
     if (!dir) return;
@@ -2631,7 +2655,7 @@ async function showManager(player) {
     });
     if (!choice) return;
     if (choice === "pitch") { goToPitch(player); return; }
-    if (choice === "lobby") { void showLobby(player); return; }
+    if (choice === "lobby") { openLobbyMenu(player); return; }
     if (choice === "stop") { endSession("manager"); return; }
     if (choice === "tune") { await showTuning(player); return; }
     if (choice === "snitch") { await showSnitchControls(player); return; }
@@ -2794,8 +2818,12 @@ Events.on("rp:ui:action", (player, actionId) => {
     }
 });
 
-Events.on("chatCommand", async (player, message, command, args) => {
+Events.on("chatCommand", (player, message, command, args) => {
     if (command !== "quidditch") return;
+    void runCommand(player, args).catch((error) => logger.warn(`Command failed: ${error}`));
+});
+
+async function runCommand(player, args) {
     const sub = (args && args[0]) || "";
     if (MANAGE_SUBS.has(sub) && !(await requireManager(player))) return;
     // /quidditch call <house> <house> [mode]   — a fixture, told only to those two houses
@@ -2826,7 +2854,7 @@ Events.on("chatCommand", async (player, message, command, args) => {
     }
     if (sub === "lobby") {
         if (!LOBBY) { player.sendChat("No match has been called. /quidditch call [mode]"); return; }
-        showLobby(player);
+        openLobbyMenu(player);
         return;
     }
     if (sub === "start") {
@@ -2861,7 +2889,7 @@ Events.on("chatCommand", async (player, message, command, args) => {
         return;
     }
     if (sub === "open" || sub === "manager") {
-        void showManager(player).catch((error) => logger.warn(`Manager failed for ${player.id}: ${error}`));
+        openManagerMenu(player);
         return;
     }
     // Probe surface: drop a lone quaffle in front of you with no session running, so Accio /
@@ -3033,7 +3061,7 @@ Events.on("chatCommand", async (player, message, command, args) => {
     }
     if (S) { player.sendChat(`Quidditch: ${CONFIG.modes[S.mode].label}, ${seats().length} on the pitch.`); return; }
     player.sendChat("Quidditch: idle.  /quidditch start <mode> [solo]  |  /quidditch ball  |  /quidditch cast on");
-});
+}
 
 const unregisterPitch = Interact.register({
     id: "quidditch.pitch",
@@ -3045,8 +3073,8 @@ const unregisterPitch = Interact.register({
     promptDistance: 350,
     requirements: { character: true },
     handler({ player }) {
-        if (LOBBY && lobbyEligible(player)) void showLobby(player);
-        else void showManager(player).catch((error) => logger.warn(`Manager failed for ${player.id}: ${error}`));
+        if (LOBBY && lobbyEligible(player)) openLobbyMenu(player);
+        else openManagerMenu(player);
     },
 });
 
@@ -3078,7 +3106,7 @@ Events.on("hmp:character:loaded", (payload) => {
 
 // The card's key: the picker opens only when somebody asks for it.
 Events.onClient("quidditch:lobbyOpen", (player) => {
-    if (LOBBY && lobbyEligible(player)) void showLobby(player);
+    if (LOBBY && lobbyEligible(player)) openLobbyMenu(player);
 });
 
 Events.on("playerDisconnect", (player) => {

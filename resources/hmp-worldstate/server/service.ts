@@ -1,12 +1,11 @@
 import type {
     HmpWorldStateChange, HmpWorldStateEntry, HmpWorldStatePlayer, HmpWorldStateStatus, HmpWorldStateSystemOptions, HmpWorldStateWriteOptions,
 } from "../types";
-import type { ChangePayload, SyncPayload, WorldStateDependencies, WorldStateService } from "./internal";
+import { DEFAULT_MAX_ENTRIES, type ChangePayload, type SyncPayload, type WorldStateDependencies, type WorldStateService } from "./internal";
 
 const SYSTEM_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 const KEY_MAX = 64;
 const VALUE_MAX = 256;
-const DEFAULT_MAX_ENTRIES = 100000;
 
 interface SystemRecord {
     options: HmpWorldStateSystemOptions;
@@ -32,6 +31,8 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
     const logger = dependencies.logger;
     const startedAt = now();
     const systems = new Map<string, SystemRecord>();
+    // The queue belongs to the stored system, even across unregister/register.
+    const pending = new Map<string, Promise<void>>();
     // Rows for systems that register after the load; handed over on registration so nothing is lost.
     const orphans = new Map<string, Map<string, HmpWorldStateEntry>>();
     const synced = new Set<number>();
@@ -112,6 +113,20 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
         if (state !== "ready") throw new Error(`hmp-worldstate is ${state}${lastError ? `: ${lastError}` : ""}`);
     }
 
+    // Check readiness on admission only. A failed write rejects its caller but not the next write.
+    function enqueue<T>(name: string, write: () => Promise<T>): Promise<T> {
+        const result = (pending.get(name) ?? Promise.resolve()).then(write);
+        const tail = result.then(settled, settled);
+        pending.set(name, tail);
+        return result;
+
+        function settled(): void {
+            if (pending.get(name) !== tail) return;
+            pending.delete(name);
+            if (orphans.get(name)?.size === 0) orphans.delete(name);
+        }
+    }
+
     const stateApi = Object.freeze({
         get(name: string, key: string): string | null {
             return systems.get(name)?.entries.get(cleanKey(key))?.value ?? null;
@@ -129,46 +144,53 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
             if (keyVerdict !== true) throw new TypeError(keyVerdict);
             const valueVerdict = record.options.validateValue?.(key, value) ?? true;
             if (valueVerdict !== true) throw new TypeError(valueVerdict);
-            const existing = record.entries.get(key);
-            if (existing && existing.value === value) return false;
-            if (!existing && record.entries.size >= (record.options.maxEntries ?? DEFAULT_MAX_ENTRIES)) throw new Error(`world-state system '${name}' is full`);
             const by = actorAccount(options);
-            await repository.put(name, key, value, by);
-            const entry: HmpWorldStateEntry = { system: name, key, value, updatedByAccountId: by, updatedAt: new Date(now()) };
-            record.entries.set(key, entry);
-            publish(name, record, { ...entry, previous: existing ? existing.value : null, deleted: false });
-            return true;
+            return enqueue(name, async () => {
+                const existing = record.entries.get(key);
+                if (existing && existing.value === value) return false;
+                if (!existing && record.entries.size >= (record.options.maxEntries ?? DEFAULT_MAX_ENTRIES)) throw new Error(`world-state system '${name}' is full`);
+                await repository.put(name, key, value, by);
+                const entry: HmpWorldStateEntry = { system: name, key, value, updatedByAccountId: by, updatedAt: new Date(now()) };
+                record.entries.set(key, entry);
+                publish(name, record, { ...entry, previous: existing ? existing.value : null, deleted: false });
+                return true;
+            });
         },
         async delete(name: string, rawKey: string, options?: HmpWorldStateWriteOptions<P>): Promise<boolean> {
             assertWritable();
             const record = system(name);
             const key = cleanKey(rawKey);
-            const existing = record.entries.get(key);
-            if (!existing) return false;
-            await repository.remove(name, key);
-            record.entries.delete(key);
-            publish(name, record, { ...existing, updatedByAccountId: actorAccount(options), updatedAt: new Date(now()), previous: existing.value, deleted: true });
-            return true;
+            const by = actorAccount(options);
+            return enqueue(name, async () => {
+                const existing = record.entries.get(key);
+                if (!existing) return false;
+                await repository.remove(name, key);
+                record.entries.delete(key);
+                publish(name, record, { ...existing, updatedByAccountId: by, updatedAt: new Date(now()), previous: existing.value, deleted: true });
+                return true;
+            });
         },
         async clear(name: string, options?: HmpWorldStateWriteOptions<P>): Promise<number> {
             assertWritable();
             const record = system(name);
-            if (!record.entries.size) return 0;
-            const removed = [...record.entries.values()];
-            await repository.clear(name);
-            record.entries.clear();
             const by = actorAccount(options);
-            for (const entry of removed) {
-                for (const handler of record.subscribers) {
-                    try { handler({ ...entry, updatedByAccountId: by, updatedAt: new Date(now()), previous: entry.value, deleted: true }); }
-                    catch (_) { /* a subscriber's failure must not block the clear */ }
+            return enqueue(name, async () => {
+                if (!record.entries.size) return 0;
+                const removed = [...record.entries.values()];
+                await repository.clear(name);
+                record.entries.clear();
+                for (const entry of removed) {
+                    for (const handler of record.subscribers) {
+                        try { handler({ ...entry, updatedByAccountId: by, updatedAt: new Date(now()), previous: entry.value, deleted: true }); }
+                        catch (_) { /* a subscriber's failure must not block the clear */ }
+                    }
                 }
-            }
-            if (record.options.broadcast !== false) {
-                const raw = JSON.stringify({ system: name });
-                for (const player of dependencies.players()) player.emit("hmp-worldstate:clear", raw);
-            }
-            return removed.length;
+                if (record.options.broadcast !== false) {
+                    const raw = JSON.stringify({ system: name });
+                    for (const player of dependencies.players()) player.emit("hmp-worldstate:clear", raw);
+                }
+                return removed.length;
+            });
         },
         subscribe(name: string, handler: (change: HmpWorldStateChange) => void): () => boolean {
             const record = system(name);
@@ -200,7 +222,8 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
             const record = systems.get(name);
             if (!record) return false;
             systems.delete(name);
-            if (record.entries.size) orphans.set(name, record.entries);
+            // A pending first insert can still populate an empty map.
+            if (record.entries.size || pending.has(name)) orphans.set(name, record.entries);
             return true;
         },
         list: () => [...systems.keys()].sort(),
@@ -208,6 +231,7 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
     });
 
     const service: WorldStateService<P> = {
+        entryCount: (name) => system(name).entries.size,
         state: stateApi,
         systems: systemsApi,
         breakables: undefined as never, // attached by breakables.ts before the service is exported
@@ -221,7 +245,11 @@ function createWorldStateService<P extends HmpWorldStatePlayer>(dependencies: Wo
         }),
         ready,
         forget: (player: P) => synced.delete(Number(player.id)),
-        stop: () => { state = "stopped"; synced.clear(); },
+        async stop() {
+            state = "stopped";
+            synced.clear();
+            await Promise.all(pending.values());
+        },
     };
     return service;
 }

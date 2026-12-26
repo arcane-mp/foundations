@@ -18,10 +18,22 @@ const interact = Imports.get("hmp-interact");
 const ui = Imports.get("hmp-ui");
 const logger = Hmp.logger.create("hmp-shops");
 const repository = createRepository(database);
-const shops = createShopsService({ repository, core, inventory, interact, ui, events: Events, logger, migrations });
+const resolvePlayer = (id: number): Player | null => {
+    if (typeof PlayerManager === "undefined") return null;
+    const found = typeof PlayerManager.getById === "function"
+        ? PlayerManager.getById(id)
+        : PlayerManager.getAll().find((player) => Number(player.id) === id);
+    return (found || null) as Player | null;
+};
+const shops = createShopsService({ repository, core, inventory, interact, ui, events: Events, logger, migrations, position: Hmp.position, resolvePlayer });
 
 for (const name of ["shops", "currencies", "transactions", "stock", "status"] as const) Exports.register(name, shops[name]);
 
+Events.on("hmp:character:unloading", (payload: unknown) => {
+    const characterId = Number((payload as { character?: { id?: unknown } } | null)?.character?.id);
+    if (Number.isSafeInteger(characterId) && characterId > 0) return shops.onCharacterUnloading(characterId);
+    return undefined;
+});
 Events.on("playerDisconnect", (player: Player) => shops.disconnect(player));
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-shops") {

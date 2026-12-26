@@ -14,8 +14,17 @@ interface ScreenDependencies {
 
 type Payload = Record<string, unknown>;
 
-const clean = (value: unknown, limit = 191): string => String(value ?? "").trim().slice(0, limit);
-const number = (value: unknown, fallback = 0): number => Number.isFinite(Number(value)) ? Number(value) : fallback;
+const clean = (value: unknown, limit = 191): string => (
+    typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? String(value).trim().slice(0, limit)
+        : ""
+);
+const number = (value: unknown, fallback = 0): number => {
+    if (typeof value !== "number" && typeof value !== "string") return fallback;
+    if (typeof value === "string" && !value.trim()) return fallback;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+};
 const boolean = (value: unknown): boolean => value === true || value === "true" || value === 1 || value === "1";
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
@@ -126,10 +135,12 @@ function createBusinessScreen(dependencies: ScreenDependencies) {
     }
 
     async function perform(player: Player, raw: unknown): Promise<boolean> {
-        if (!open.has(player.id)) return false;
-        const payload = raw && typeof raw === "object" ? raw as Payload : {};
-        const action = clean(payload.action, 40);
+        const id = player.id;
+        if (!open.has(id)) return false;
+        let action = "";
         try {
+            const payload = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Payload : {};
+            action = clean(payload.action, 40);
             if (action === "select") { await push(player, "hmp-business:model", payload.businessId); return true; }
             if (action === "refresh") { await push(player); return true; }
             if (action === "create-business") {
@@ -169,9 +180,10 @@ function createBusinessScreen(dependencies: ScreenDependencies) {
                     const current = service.shops.get(business.id, shopId);
                     if (!current) throw new Error("That counter no longer exists.");
                     const characterId = clean(payload.vendorCharacterId, 64);
+                    // A field the page did not send is kept: its forms leave some out, and a manager's lacks the administrator's.
                     await service.shops.update(business.id, shopId, {
                         label: clean(payload.label, 80) || current.label,
-                        description: clean(payload.description, 191) || undefined,
+                        description: payload.description === undefined ? current.description : clean(payload.description, 191) || undefined,
                         staffing: clean(payload.staffing) as HmpBusinessShopInput["staffing"],
                         enabled: boolean(payload.enabled),
                         staffRadius: number(payload.staffRadius, current.staffRadius),
@@ -199,9 +211,9 @@ function createBusinessScreen(dependencies: ScreenDependencies) {
                     const item = clean(payload.item || current?.item, 64);
                     const input: HmpBusinessOfferInput = {
                         ...(current || {}), id: offerId || clean(payload.id || item, 64), item,
-                        label: clean(payload.label, 80) || undefined,
+                        label: payload.label === undefined ? current?.label : clean(payload.label, 80) || undefined,
                         buyPrice: payload.buyPrice === "" || payload.buyPrice === null ? null : number(payload.buyPrice),
-                        buybackRatio: payload.buybackRatio === "" || payload.buybackRatio === null ? null : number(payload.buybackRatio),
+                        buybackRatio: payload.buybackRatio === undefined ? current?.buybackRatio ?? null : payload.buybackRatio === "" || payload.buybackRatio === null ? null : number(payload.buybackRatio),
                         maxQuantity: number(payload.maxQuantity, current?.maxQuantity || 10),
                         unlimited: access.admin ? boolean(payload.unlimited) : Boolean(current?.unlimited), enabled: payload.enabled === undefined ? true : boolean(payload.enabled),
                         ...(!current && access.admin && payload.stock !== undefined ? { stock: number(payload.stock) } : {}),
@@ -233,8 +245,8 @@ function createBusinessScreen(dependencies: ScreenDependencies) {
             await push(player);
             return true;
         } catch (error) {
-            logger.warn(`[hmp-business] screen action '${action}' failed for #${player.id}: ${messageOf(error)}`);
-            player.emit("hmp-business:error", JSON.stringify({ message: messageOf(error) }));
+            logger.warn(`[hmp-business] screen action '${action}' failed for #${id}: ${messageOf(error)}`);
+            try { player.emit("hmp-business:error", JSON.stringify({ message: messageOf(error) })); } catch (_) { /* disconnected */ }
             return false;
         }
     }

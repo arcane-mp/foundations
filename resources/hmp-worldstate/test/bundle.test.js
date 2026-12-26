@@ -4,7 +4,8 @@ const path = require("node:path");
 const serverExports = new Map();
 const serverHandlers = new Map();
 const commands = new Map();
-const logger = { info() {}, warn() {}, error() {}, debug() {} };
+const warnings = [];
+const logger = { info() {}, warn(message) { warnings.push(message); }, error() {}, debug() {} };
 const player = { id: 1, nickname: "Smoke", emitted: [], emit(name, payload) { this.emitted.push({ name, payload }); }, sendChat() {} };
 const database = {
     ready: async () => true, migrate: async () => ({}), update: async () => 1,
@@ -15,15 +16,28 @@ const database = {
 };
 const entranceCalls = [];
 global.World = { setCommonRoomEntrance: (house, state) => { entranceCalls.push(`${house} ${state}`); return true; } };
-const core = { accounts: { getByPlayer: () => ({ id: 1 }) }, groups: { has: async () => true, staff: async () => true } };
+let session = null;
+const core = {
+    sessions: { get: () => session },
+    accounts: { getByPlayer: () => session?.account || null },
+    groups: { has: async () => true, staff: async () => true },
+};
 global.Exports = { register: (name, value) => serverExports.set(name, value) };
 global.Imports = { get: (name) => {
     if (name === "hmp-mysql") return database;
     if (name === "hmp-core") return core;
     if (name === "hmp-lib") return {
         logger: { create: () => logger },
-        config: { load: (_path, options) => options.defaults, env: { boolean: (_value, fallback) => fallback } },
-        rateLimit: { create: () => ({ allow: () => true }) },
+        config: { load: (_path, { defaults }) => ({
+            ...defaults, breakables: { ...defaults.breakables, maxEntries: 3 },
+        }), env: { boolean: (_value, fallback) => fallback } },
+        rateLimit: { create: ({ limit }) => {
+            const used = new Map();
+            return {
+                allow(key) { used.set(key, (used.get(key) || 0) + 1); return used.get(key) <= limit; },
+                reset: (key) => used.delete(key), clear: () => used.clear(), sweep() {},
+            };
+        } },
         command: { createRouter: () => ({
             register: (name, _options, handler) => commands.set(name, handler),
             handle: async (p, message, command, args) => { const h = commands.get(command); if (!h) return false; await h({ player: p, message, command, invokedAs: command, args, usage: "usage", reply() { return true; } }); return true; },
@@ -44,6 +58,68 @@ assert.ok(serverHandlers.has("hmp:character:loaded"));
 assert.ok(serverHandlers.has("resourceStart"));
 assert.ok(commands.has("worldstate"));
 
+async function checkReportLimits() {
+    const objects = serverExports.get("breakables");
+    const report = serverHandlers.get("client:hmp-worldstate:breakable");
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const update = database.update;
+    let writes = 0;
+    database.update = async () => ++writes;
+    report(player, { uid: 42, state: "repaired" });
+    session = { account: { id: 10 }, character: null };
+    report(player, { uid: 7, state: "broken" });
+    await flush();
+    assert.strictEqual(writes, 0, "no writes before session and character selection");
+    assert.strictEqual(player.emitted.at(-1).name, "hmp-worldstate:sync");
+    session.character = { id: 100 };
+    report(player, { uid: 7, state: "repaired" });
+    await flush();
+    assert.strictEqual(objects.get(7), "repaired");
+    serverHandlers.get("playerDisconnect")(player);
+    const rejoined = { ...player, id: 2 };
+    report(rejoined, { uid: 42, state: "repaired" });
+    await flush();
+    assert.strictEqual(objects.get(42), "repaired", "existing objects can still change");
+
+    // Reserve the last place while the database is busy. Both failure paths must return it.
+    let failures = 0;
+    for (const fail of [() => { throw Error("sync"); }, () => Promise.reject(Error("async"))]) {
+        session = { account: { id: session.account.id + 1 }, character: { id: 101 } };
+        database.update = () => { failures++; return fail(); };
+        report(player, { uid: 8, state: "broken" });
+        await flush();
+        assert.strictEqual(objects.get(8), null);
+    }
+    assert.strictEqual(failures, 2);
+    let finish;
+    database.update = () => new Promise((resolve) => { writes++; finish = resolve; });
+    session = { account: { id: 20 }, character: { id: 200 } };
+    report(player, { uid: 8, state: "repaired" });
+    session = { account: { id: 30 }, character: { id: 300 } };
+    report(rejoined, { uid: 9, state: "broken" });
+    await flush();
+    assert.strictEqual(writes, 3, "only one insert fits alongside the loaded and repaired objects");
+    finish(1);
+    await flush();
+    database.update = update;
+    report(rejoined, { uid: 9, state: "broken" });
+    report(rejoined, { uid: 8, state: "broken" });
+    await flush();
+    assert.strictEqual(objects.get(9), null);
+    assert.strictEqual(warnings.filter(message => message.includes("breakables.maxEntries")).length, 1);
+    await serverExports.get("state").delete("breakables", "7");
+    report(rejoined, { uid: 7, state: "broken" });
+    await flush();
+    assert.strictEqual(objects.get(7), "broken", "new reports resume when a place becomes available");
+    assert.strictEqual(objects.get(8), "broken");
+    assert.strictEqual(await objects.set(9, "repaired"), true, "server writes retain their own policy");
+
+    // Put the original snapshot back for the remaining bundle checks.
+    for (const uid of [7, 8, 9]) await serverExports.get("state").delete("breakables", String(uid));
+    await objects.set(42, "broken");
+    session = { account: { id: 40 }, character: { id: 400 } };
+}
+
 (async () => {
     serverHandlers.get("resourceStart")("hmp-worldstate");
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -53,17 +129,68 @@ assert.ok(commands.has("worldstate"));
     assert.strictEqual(status.entries, 2);
     assert.deepStrictEqual(entranceCalls, ["Slytherin closed"], "a stored hold is applied once the store loads");
     assert.strictEqual(player.emitted.at(-1).name, "hmp-worldstate:sync");
+    await checkReportLimits();
     serverHandlers.get("client:hmp-worldstate:breakable")(player, JSON.stringify({ uid: 7, state: "repaired", cls: "BP_Statue_C" }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.strictEqual(serverExports.get("breakables").get(7), "repaired");
     assert.strictEqual(player.emitted.at(-1).name, "hmp-worldstate:change");
+    const breakables = serverExports.get("breakables");
+    const state = serverExports.get("state");
+    const changes = [];
+    const unsubscribe = state.subscribe("breakables", (change) => changes.push([change.previous, change.value]));
+    assert.deepStrictEqual(await Promise.all([
+        breakables.set(42, "repaired"), breakables.set(42, "broken"), breakables.set(42, "broken"),
+    ]), [true, true, false]);
+    assert.strictEqual(breakables.get(42), "broken");
+    assert.deepStrictEqual(changes, [["broken", "repaired"], ["repaired", "broken"]]);
+    unsubscribe();
+
+    const systems = serverExports.get("systems");
+    systems.register("doors", { maxEntries: 1 });
+    assert.deepStrictEqual(await Promise.all([state.set("doors", "a", "open"), state.delete("doors", "a")]), [true, true]);
+    assert.deepStrictEqual(await Promise.all([state.set("doors", "b", "open"), state.clear("doors")]), [true, 1]);
+    assert.deepStrictEqual(state.list("doors"), []);
+    const first = state.set("doors", "a", "open");
+    await assert.rejects(state.set("doors", "b", "open"), /is full/);
+    assert.strictEqual(await first, true);
+
+    // A new registration must see the pending change before deciding that "open" is a no-op.
+    const closing = state.set("doors", "a", "closed");
+    systems.unregister("doors");
+    systems.register("doors");
+    assert.deepStrictEqual(await Promise.all([closing, state.set("doors", "a", "open")]), [true, true]);
+    assert.strictEqual(state.get("doors", "a"), "open");
+    assert.strictEqual(await state.delete("doors", "a"), true);
+
+    // The first insert is still pending when the empty system is unregistered.
+    const inserting = state.set("doors", "b", "open");
+    systems.unregister("doors");
+    systems.register("doors");
+    assert.deepStrictEqual(await Promise.all([inserting, state.delete("doors", "b")]), [true, true]);
+    assert.deepStrictEqual(state.list("doors"), []);
+
     await serverHandlers.get("chatCommand")(player, "/worldstate status", "worldstate", ["status"]);
     await serverHandlers.get("chatCommand")(player, "/worldstate commonroom gryffindor open", "worldstate", ["commonroom", "gryffindor", "open"]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.strictEqual(serverExports.get("commonRooms").get("Gryffindor"), "open");
     assert.deepStrictEqual(entranceCalls.at(-1), "Gryffindor open");
-    serverHandlers.get("resourceStop")("hmp-worldstate");
-    assert.deepStrictEqual(entranceCalls.slice(-2).sort(), ["Gryffindor game", "Slytherin game"], "stopping hands the entrances back");
+
+    // Stop must wait for accepted writes, including a hold that could otherwise outlive release().
+    const saved = [];
+    state.subscribe("doors", (change) => saved.push(change.value));
+    const writes = ["1", "2", "3", "4", "5"].map((value) => state.set("doors", "a", value));
+    writes.push(state.set("commonrooms", "ravenclaw", "closed"));
+    const results = Promise.allSettled(writes);
+    const stopping = serverHandlers.get("resourceStop")("hmp-worldstate");
+    assert.ok(stopping instanceof Promise, "resourceStop returns the pending writes");
+    await assert.rejects(state.set("doors", "a", "late"), /stopped/);
+    await assert.rejects(state.delete("doors", "a"), /stopped/);
+    await assert.rejects(state.clear("doors"), /stopped/);
+    await stopping;
+    assert.deepStrictEqual(saved, ["1", "2", "3", "4", "5"], "resourceStop waits for every accepted write in order");
+    assert.strictEqual(state.get("doors", "a"), "5");
+    assert.deepStrictEqual(await results, writes.map(() => ({ status: "fulfilled", value: true })));
+    assert.deepStrictEqual(entranceCalls.slice(-3).sort(), ["Gryffindor game", "Ravenclaw game", "Slytherin game"], "stopping hands the entrances back");
     delete global.World;
 
     const clientExports = new Map();

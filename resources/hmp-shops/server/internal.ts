@@ -58,11 +58,14 @@ export interface ShopsDependencies {
     logger: Logger;
     migrations: HmpMySQLMigration[];
     now?: () => number;
+    position: Pick<Lib["position"], "within">;
+    resolvePlayer?: (id: number) => Player | null;
 }
 
 export interface ShopsService extends HmpShops<Player> {
     start(): Promise<void>;
     removeForResource(resource: string): number;
+    onCharacterUnloading(characterId: number): Promise<void>;
     disconnect(player: Player): boolean;
     stop(): Promise<void>;
 }

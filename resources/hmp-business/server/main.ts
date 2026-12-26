@@ -4,7 +4,7 @@ import repositoryModule = require("./repository");
 import schemaModule = require("./schema");
 import serviceModule = require("./service");
 import screenModule = require("./screen");
-import type { DutyEvent, Player, ShopTradeEvent } from "./internal";
+import type { DutyEvent, Player, ShopTradeEvent, SwitchRequest } from "./internal";
 
 const { registerCommands } = commandsModule;
 const { loadConfig } = configModule;
@@ -40,14 +40,21 @@ Events.on("hmp:shop:purchased", (event: ShopTradeEvent) => {
 });
 Events.on("hmp:shop:sold", (event: ShopTradeEvent) => { business.onSold(event); screen.refreshAll(); });
 Events.on("playerDisconnect", (player: Player) => { screen.disconnect(player); business.disconnect(player); });
+Events.on("hmp:character:may-switch", (request: SwitchRequest) => business.maySwitch(request));
+function sendError(player: Player, error: unknown): void {
+    try { player.emit("hmp-business:error", JSON.stringify({ message: messageOf(error) })); } catch (_) { /* left */ }
+}
 Events.onClient("hmp-business:ready", () => undefined);
 Events.onClient("hmp-business:close", (player: Player) => screen.hide(player));
-Events.onClient("hmp-business:refresh", (player: Player) => { if (screenActions.allow(player.id)) screen.refresh(player).catch((error) => player.emit("hmp-business:error", JSON.stringify({ message: messageOf(error) }))); });
+Events.onClient("hmp-business:refresh", (player: Player) => { if (screenActions.allow(player.id)) screen.refresh(player).catch((error) => sendError(player, error)); });
 Events.onClient("hmp-business:action", (player: Player, raw: unknown) => {
     if (!screenActions.allow(player.id)) { player.emit("hmp-business:error", JSON.stringify({ message: "Please slow down." })); return; }
     let payload: unknown = raw;
     if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch (_) { payload = {}; } }
-    screen.perform(player, payload);
+    void screen.perform(player, payload).catch((error) => {
+        logger.warn(`Screen action failed: ${messageOf(error)}`);
+        sendError(player, error);
+    });
 });
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-business") business.stop().catch((error) => logger.error(`Shutdown failed: ${messageOf(error)}`));

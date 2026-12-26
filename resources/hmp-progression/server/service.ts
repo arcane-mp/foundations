@@ -1,5 +1,6 @@
 import normalizeModule = require("../shared/normalize");
 import levelsModule = require("../shared/levels");
+import talentsModule = require("../shared/talents");
 import type {
     HmpProgressionMutationOptions,
     HmpProgressionRewardTransaction,
@@ -9,11 +10,13 @@ import type { Player, ProgressionDependencies, ProgressionService, RewardDraft, 
 
 const { clean, positiveId, nonNegative, signed, limit, reference, talentId, metadata } = normalizeModule;
 const { levelNumber, levelStart } = levelsModule;
+const { talentDefinition } = talentsModule;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 interface NativePending {
     playerId: number;
     operation: string;
+    talentId?: string;
     resolve(value: Record<string, unknown>): void;
     reject(error: Error): void;
     timer: ReturnType<typeof setTimeout>;
@@ -95,26 +98,35 @@ function createProgressionService(dependencies: ProgressionDependencies): Progre
     function resource(value: unknown): string { return clean(value, "source resource", 64); }
     function reason(value: unknown): string { return String(value || "").trim().slice(0, 191); }
 
+    // The game applies whatever arrives last, so of a player's syncs under way only the newest is sent: an older, slower
+    // one has the experience from before a reward.
+    const syncing = new Map<number, symbol>();
     async function sync(player: Player) {
         await start();
         const id = playerId(player);
         const character = activeCharacter(player);
-        await repository.payLevels(character.id, config.maximumTalentPoints);
-        const profile = await repository.profile(character.id);
-        const talents = await repository.talents(character.id, true);
-        // The game applies whatever arrives last, so a slow read must not follow the player onto their next character.
-        // Asked by id: the player may be gone by now, and one who left cannot be passed to another resource.
-        if (core.characters.active(id)?.id !== character.id) return profile;
-        player.emit!("hmp-progression:sync", JSON.stringify({
-            characterId: character.id,
-            revision: profile.revision,
-            experiencePoints: profile.experiencePoints,
-            talentPoints: profile.talentPoints,
-            preserveTalentPoints: profile.appliedRevision >= profile.revision,
-            talents: talents.map((entry) => ({ id: entry.talentId, level: entry.level, status: entry.status })),
-        }));
-        syncedPlayers.add(id);
-        return profile;
+        const turn = Symbol();
+        syncing.set(id, turn);
+        try {
+            await repository.payLevels(character.id, config.maximumTalentPoints);
+            const profile = await repository.profile(character.id);
+            const talents = await repository.talents(character.id, true);
+            // Nor may a slow read follow the player onto their next character. Asked by id: the player may be gone by
+            // now, and one who left cannot be passed to another resource.
+            if (syncing.get(id) !== turn || core.characters.active(id)?.id !== character.id) return profile;
+            player.emit!("hmp-progression:sync", JSON.stringify({
+                characterId: character.id,
+                revision: profile.revision,
+                experiencePoints: profile.experiencePoints,
+                talentPoints: profile.talentPoints,
+                preserveTalentPoints: profile.appliedRevision >= profile.revision,
+                talents: talents.map((entry) => ({ id: entry.talentId, level: entry.level, status: entry.status })),
+            }));
+            syncedPlayers.add(id);
+            return profile;
+        } finally {
+            if (syncing.get(id) === turn) syncing.delete(id);
+        }
     }
 
     function draft(target: Player | number, operation: "add" | "set", rawAmount: number, options: HmpProgressionMutationOptions<Player>): RewardDraft {
@@ -163,24 +175,38 @@ function createProgressionService(dependencies: ProgressionDependencies): Progre
     }
 
     function requestNative(player: Player, operation: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
-        const id = `${playerId(player).toString(36)}:${now().toString(36)}:${(++requestSequence).toString(36)}`;
         return new Promise((resolve, reject) => {
+            const pid = playerId(player);
+            const id = `${pid.toString(36)}:${now().toString(36)}:${(++requestSequence).toString(36)}`;
             const timer = setTimer(() => {
                 pendingNative.delete(id);
                 reject(new Error(`Native ${operation} request timed out`));
             }, config.nativeRequestTimeoutMs);
-            pendingNative.set(id, { playerId: playerId(player), operation, resolve, reject, timer });
-            player.emit!("hmp-progression:request", JSON.stringify({ requestId: id, operation, ...data }));
+            pendingNative.set(id, {
+                playerId: pid,
+                operation,
+                talentId: typeof data.talentId === "string" ? data.talentId : undefined,
+                resolve,
+                reject,
+                timer,
+            });
+            try {
+                player.emit!("hmp-progression:request", JSON.stringify({ requestId: id, operation, ...data }));
+            } catch (error) {
+                clearTimer(timer);
+                pendingNative.delete(id);
+                reject(error instanceof Error ? error : new Error(String(error)));
+            }
         });
     }
 
     async function nativeResult(player: Player, rawPayload: unknown): Promise<void> {
         const payload = payloadObject(rawPayload);
-        if (!payload) return;
-        const requestId = String(payload.requestId || "");
-        const pending = pendingNative.get(requestId);
-        if (!pending || pending.playerId !== playerId(player) || pending.operation !== String(payload.operation || "")) return;
-        pendingNative.delete(requestId);
+        if (!payload || typeof payload.requestId !== "string" || typeof payload.operation !== "string") return;
+        const pending = pendingNative.get(payload.requestId);
+        if (!pending || pending.playerId !== playerId(player) || pending.operation !== payload.operation) return;
+        if (pending.talentId && payload.talentId !== undefined && payload.talentId !== pending.talentId) return;
+        pendingNative.delete(payload.requestId);
         clearTimer(pending.timer);
         pending.resolve(payload);
     }
@@ -225,24 +251,61 @@ function createProgressionService(dependencies: ProgressionDependencies): Progre
         return result;
     }
 
+    async function assertSpellUnlocked(player: Player, talent: NonNullable<ReturnType<typeof talentDefinition>>): Promise<void> {
+        const lock = talent.lockId;
+        if (!lock.startsWith("Spell_")) return;
+        const spells = dependencies.spells?.() ?? null;
+        if (!spells?.policy || typeof spells.policy.resolve !== "function") return;
+        const resolved = await spells.policy.resolve(player);
+        const unlocked = resolved?.policy?.unlockSpells;
+        const expected = lock.toLowerCase();
+        if (!Array.isArray(unlocked) || !unlocked.some((entry) => String(entry).toLowerCase() === expected)) {
+            throw new Error(`Talent '${talent.id}' requires spell '${lock}'`);
+        }
+    }
+
     async function purchaseTalent(player: Player, rawTalentId: string, options: HmpTalentMutationOptions<Player>) {
         await start();
+        const pid = playerId(player);
         const mutation = talentMutation(player, rawTalentId, 1, "owned", "purchase", options);
+        const definition = talentDefinition(mutation.talentId);
+        if (definition) mutation.talentId = definition.id;
+        await repository.payLevels(mutation.characterId, config.maximumTalentPoints);
         const existing = await repository.talent(mutation.characterId, mutation.talentId);
         if (existing?.status === "owned") return existing;
         const current = await repository.profile(mutation.characterId);
+        if (definition && current.level < definition.levelRequirement) {
+            throw new Error(`Talent '${definition.id}' requires level ${definition.levelRequirement} (character is level ${current.level})`);
+        }
         if (current.talentPoints < 1) throw new Error("No Foundations talent points are available");
+        if (definition) await assertSpellUnlocked(player, definition);
         const native = await requestNative(player, "purchase", { talentId: mutation.talentId });
-        if (native.ok !== true) throw new Error(String(native.detail || "The game refused the talent purchase"));
+        if (native.ok !== true) {
+            const detail = typeof native.detail === "string" && native.detail.trim() ? native.detail.trim() : "The game refused the talent purchase";
+            throw new Error(detail);
+        }
+        let result;
         try {
-            const result = await repository.purchaseTalent(mutation);
-            await sync(player);
-            emit("hmp:progression:talentChanged", { player: onlinePlayer(mutation.characterId), talent: result, purchased: true });
-            return result;
+            if (core.characters.active(pid)?.id !== mutation.characterId) {
+                throw new Error("Active character changed during talent purchase");
+            }
+            if (definition) await assertSpellUnlocked(player, definition);
+            result = await repository.purchaseTalent(mutation, definition?.levelRequirement);
         } catch (error) {
-            player.emit!("hmp-progression:request", JSON.stringify({ requestId: "rollback", operation: "remove", talentId: mutation.talentId }));
+            try {
+                player.emit!("hmp-progression:request", JSON.stringify({ requestId: "rollback", operation: "remove", talentId: mutation.talentId }));
+            } catch { /* Preserve the original error if the player is no longer reachable. */ }
             throw error;
         }
+        let online: Player | null = null;
+        try {
+            online = await syncOnline(mutation.characterId);
+        } catch (error) {
+            logger.warn(`Talent '${result.talentId}' was purchased for character ${mutation.characterId}, but synchronization failed: ${messageOf(error)}`);
+            try { online = onlinePlayer(mutation.characterId); } catch { online = null; }
+        }
+        emit("hmp:progression:talentChanged", { player: online, talent: result, purchased: true });
+        return result;
     }
 
     async function revokeTalent(target: Player | number, rawTalentId: string, options: HmpTalentMutationOptions<Player>) {
@@ -290,7 +353,8 @@ function createProgressionService(dependencies: ProgressionDependencies): Progre
     }
 
     async function characterLoaded(player: Player): Promise<void> {
-        try { await sync(player); } catch (error) { logger.warn(`Could not synchronize #${player.id}: ${messageOf(error)}`); }
+        const id = player.id;
+        try { await sync(player); } catch (error) { logger.warn(`Could not synchronize #${id}: ${messageOf(error)}`); }
     }
     async function worldReady(player: Player): Promise<void> { await characterLoaded(player); }
     function disconnect(player: Player): boolean {

@@ -14,6 +14,24 @@ const core = {
     groups: { effective: async () => [], has: async () => true, staff: async () => true },
     metadata: { getCharacter: async () => [], setCharacter: async (_id, _key, value) => value },
 };
+let clock = 1000;
+function createTestRateLimiter({ limit, windowMs }) {
+    const buckets = new Map();
+    return {
+        allow(key) {
+            let bucket = buckets.get(key);
+            if (!bucket || clock >= bucket.resetAt) {
+                bucket = { used: 0, resetAt: clock + windowMs };
+                buckets.set(key, bucket);
+            }
+            if (bucket.used >= limit) return false;
+            bucket.used += 1;
+            return true;
+        },
+        reset(key) { return buckets.delete(key); },
+        clear() { buckets.clear(); },
+    };
+}
 global.Exports = { register: (name, value) => serverExports.set(name, value) };
 global.Imports = { get: (name) => {
     if (name === "hmp-lib") return {
@@ -22,6 +40,7 @@ global.Imports = { get: (name) => {
             load: (_path, options) => ({ ...options.defaults, heldGates: { BP_Smoke_Gate: { open: true } }, rules: [...options.defaults.rules, lockRule] }),
             env: { boolean: (_value, fallback) => fallback },
         },
+        rateLimit: { create: createTestRateLimiter },
         player: { find: () => player },
     };
     if (name === "hmp-core") return core;
@@ -48,6 +67,23 @@ void (async () => {
     assert.deepStrictEqual([...serverExports.keys()], ["policy", "grants", "status"]);
     assert.ok(serverHandlers.has("client:hmp-doors:ready"));
     assert.ok(serverHandlers.has("hmp:groups:changed"));
+    // The host throws on any use of a player who left while their policy was read. A rejection nothing handles ends
+    // this test, as it stops the resource on the host.
+    const known = warnings.length;
+    const staff = core.groups.staff;
+    core.groups.staff = async () => { throw new Error("the player left"); };
+    let left = false;
+    const gone = () => { if (left) throw new Error("Entity handle '4' is not valid!"); };
+    const leaver = { get id() { gone(); return 4; }, get nickname() { gone(); return "Left"; }, emit() { gone(); }, sendChat() { gone(); } };
+    const effective = core.groups.effective;
+    core.groups.effective = async () => { throw new Error("the player left"); };
+    serverHandlers.get("client:hmp-doors:ready")(leaver);
+    serverHandlers.get("chatCommand")(leaver, "", "doors", []);
+    left = true;
+    await new Promise((resolve) => setImmediate(resolve));
+    core.groups.staff = staff;
+    core.groups.effective = effective;
+    assert.strictEqual(warnings.splice(known).length, 2, "both failures are logged");
     const synced = [];
     const owner = { id: 2, nickname: "Owner", emit: (name) => { if (name === "hmp-doors:policy") synced.push(2); } };
     const other = { id: 3, nickname: "Other", emit: (name) => { if (name === "hmp-doors:policy") synced.push(3); } };
@@ -64,6 +100,36 @@ void (async () => {
     assert.ok(serverHandlers.has("doorUnlockRequest"));
     assert.strictEqual(warnings.length, 3);
     assert.match(await command("gateset", "open", "BP_Smoke_Gate"), /needs a HogwartsMP host with the server Gates builtin/);
+
+    // Bursting hmp-doors:ready is rate-limited per player, reset on disconnect, and bypassed by server invalidations.
+    let effCalls = 0;
+    const origEffective = core.groups.effective;
+    core.groups.effective = async () => { effCalls += 1; return []; };
+    const guest1 = { id: 51, nickname: "Burst1", emit() {}, sendChat() {} };
+    const guest2 = { id: 52, nickname: "Burst2", emit() {}, sendChat() {} };
+    clock += 20_000;
+    for (let i = 0; i < 8; i += 1) {
+        serverHandlers.get("client:hmp-doors:ready")(guest1);
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.strictEqual(effCalls, 3, "sequential hmp-doors:ready burst is bounded to 3 per window");
+    serverHandlers.get("client:hmp-doors:ready")(guest2);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(effCalls, 4, "another player has an independent ready budget");
+    // Server-side invalidation still runs even while client ready budget is exhausted.
+    serverHandlers.get("hmp:character:loaded")({ session: { player: guest1 } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(effCalls, 5, "server-side character load bypasses client ready limiter");
+    // Disconnect resets the ready bucket so reconnect sync succeeds immediately.
+    assert.ok(serverHandlers.has("playerDisconnect"), "hmp-doors handles playerDisconnect to reset limiters");
+    const beforeDisconnect = serverExports.get("status")().syncedPlayers;
+    serverHandlers.get("playerDisconnect")(guest1);
+    assert.strictEqual(serverExports.get("status")().syncedPlayers, beforeDisconnect - 1);
+    serverHandlers.get("client:hmp-doors:ready")(guest1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(effCalls, 6, "playerDisconnect resets the ready limiter");
+    core.groups.effective = origEffective;
 
     // A newer host gets the rule's level and lock, unlocks kept private and the held gate at start, each given back at stop.
     const held = [];

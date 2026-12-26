@@ -7,7 +7,7 @@ import schemaModule = require("./schema");
 import serviceModule = require("./service");
 import levelsModule = require("../shared/levels");
 import normalizeModule = require("../shared/normalize");
-import type { Player } from "./internal";
+import type { Player, SpellPolicyReader } from "./internal";
 
 const { loadConfig } = configModule;
 const { createFieldGuideSync } = fieldGuideModule;
@@ -26,7 +26,10 @@ const core = Imports.get("hmp-core");
 const logger = Hmp.logger.create("hmp-progression");
 const config = loadConfig(Hmp);
 const repository = createRepository(database);
-const service = createProgressionService({ repository, core, events: Events, logger, config, migrations });
+function optionalSpells(): SpellPolicyReader | null {
+    try { return Imports.get("hmp-spells") as SpellPolicyReader; } catch { return null; }
+}
+const service = createProgressionService({ repository, core, events: Events, logger, config, migrations, spells: optionalSpells });
 const flames = createFlooFlames({ repository, core, logger, enabled: config.flooFlames, ready: service.start });
 const fieldGuide = createFieldGuideSync({ repository, core, logger, enabled: config.fieldGuide, ready: service.start });
 const gameSave = createGameSave({ repository, core, logger, enabled: config.gameSave, limit: config.gameSaveLimit, ready: service.start });
@@ -64,12 +67,16 @@ Events.on("worldReady", (player: Player) => {
 Events.on("playerDisconnect", (player: Player) => { service.disconnect(player); flames.disconnect(player); fieldGuide.disconnect(player); gameSave.disconnect(player); });
 Events.onClient("hmp-progression:field-guide-result", (player: Player, payload: unknown) => { fieldGuide.result(player, payload); });
 Events.onClient("hmp-progression:field-guide-save", (player: Player, payload: unknown) => { fieldGuide.save(player, payload); });
-Events.on("playerFastTravelUnlocked", (player: Player, unlock: unknown) => { void flames.unlocked(player, unlock).catch((error) => logger.warn(`Could not save #${player.id}'s Floo flame: ${messageOf(error)}`)); });
+Events.on("playerFastTravelUnlocked", (player: Player, unlock: unknown) => { const id = player.id; void flames.unlocked(player, unlock).catch((error) => logger.warn(`Could not save #${id}'s Floo flame: ${messageOf(error)}`)); });
 // ArcaneMP 1.18 or newer; an older host never raises them.
 Events.on("playerSaveDataWritten", (player: Player, owner: unknown, name: unknown, value: unknown) => { gameSave.saveDataWritten(player, owner, name, value); });
 Events.on("playerBeaconCompleted", (player: Player, name: unknown) => { gameSave.beaconCompleted(player, name); });
 Events.onClient("hmp-progression:native-report", (player: Player, payload: unknown) => { void service.nativeReport(player, payload).catch((error) => logger.warn(`Native report rejected: ${messageOf(error)}`)); });
-Events.onClient("hmp-progression:native-result", (player: Player, payload: unknown) => { void service.nativeResult(player, payload); });
+Events.onClient("hmp-progression:native-result", (player: Player, payload: unknown) => {
+    void Promise.resolve()
+        .then(() => service.nativeResult(player, payload))
+        .catch((error) => logger.warn(`Native result rejected: ${messageOf(error)}`));
+});
 Events.on("resourceStop", (name?: string) => { if (!name || name === "hmp-progression") void service.stop().catch((error) => logger.error(`Shutdown failed: ${messageOf(error)}`)); });
 
 async function isAdmin(player: Player): Promise<boolean> {
@@ -82,7 +89,7 @@ const commandReference = (suffix: string) => `progression:command:${suffix}:${Da
 if (config.enableCommands) Events.on("chatCommand", (player: Player, _message: string, rawCommand: string, rawArgs: string[]) => {
     if (String(rawCommand || "").toLowerCase() !== config.command) return;
     const args = Array.isArray(rawArgs) ? rawArgs.map(String) : [];
-    const reply = (message: string) => player.sendChat?.(`[progression] ${message}`);
+    const reply = (message: string) => { try { player.sendChat?.(`[progression] ${message}`); } catch (_) { /* left */ } };
     let xpReference: string | undefined;
     void (async () => {
         const subcommand = String(args.shift() || "status").toLowerCase();

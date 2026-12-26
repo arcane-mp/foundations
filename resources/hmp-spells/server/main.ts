@@ -1,12 +1,14 @@
 import configModule = require("./config");
+import loadoutSavesModule = require("./loadout-saves");
 import serviceModule = require("./service");
 import targetsModule = require("./targets");
-import type { HmpCore } from "../../hmp-core/types";
+import type { HmpCore, HmpCoreCharacter } from "../../hmp-core/types";
 import type { HmpLibServer } from "../../hmp-lib/types";
 import type { HmpSpellCastRefusal, HmpSpellCastRefusedReport, HmpSpellCastReport, HmpSpellIncantationReport, HmpSpellLoadoutAssignments, HmpSpellPlayer } from "../types";
 import type { TargetEntity, TargetLookup, TargetPlayer } from "./internal";
 
 const { loadConfig } = configModule;
+const { createLoadoutSaves } = loadoutSavesModule;
 const { createSpellService, ASSIGNMENTS_METADATA_KEY, METADATA_KEY } = serviceModule;
 const { checkCastTarget } = targetsModule;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -14,7 +16,8 @@ const Hmp = Imports.get<HmpLibServer<HmpSpellPlayer>>("hmp-lib");
 const core = Imports.get<HmpCore<HmpSpellPlayer>>("hmp-core");
 const logger = Hmp.logger.create("hmp-spells");
 function emitEvent(name: string, ...args: unknown[]): void {
-    void Promise.resolve(Events.emit(name, ...args)).catch((error: unknown) => { logger.warn(`A ${name} listener failed: ${messageOf(error)}`); });
+    // Async, so a payload naming a player who has just left fails here too, not in the caller.
+    (async () => Events.emit(name, ...args))().catch((error: unknown) => { logger.warn(`A ${name} listener failed: ${messageOf(error)}`); });
 }
 const config = loadConfig(Hmp);
 // The server's Spells global arrived with Spells.define; an older host has no defined spells at all.
@@ -37,6 +40,7 @@ function newerDefinitionFields(): boolean {
 const spells = createSpellService<HmpSpellPlayer>({
     core, config, definitions, players: () => PlayerManager.getAll(), emit: (name, ...args) => emitEvent(name, ...args),
     warn: (message) => logger.warn(message), newerDefinitionFields, downed: (player) => downed.has(Number(player.id)),
+    flushClientLoadouts: (playerId) => loadoutSaves.flush(playerId),
 });
 
 // The host checks the base, stats, parts and texts; one it refuses leaves the others defined.
@@ -67,11 +71,13 @@ function playerFromCharacterPayload(payload: unknown): HmpSpellPlayer | null {
 }
 
 function safeSync(player: HmpSpellPlayer): void {
-    spells.policy.sync(player).catch((error) => logger.warn(`Could not sync spell policy for #${player.id}: ${messageOf(error)}`));
+    const id = player.id;
+    spells.policy.sync(player).catch((error) => logger.warn(`Could not sync spell policy for #${id}: ${messageOf(error)}`));
 }
 
 function syncCooldowns(player: HmpSpellPlayer): void {
-    spells.syncCooldowns(player).catch((error) => logger.warn(`Could not sync spell cooldowns for #${player.id}: ${messageOf(error)}`));
+    const id = player.id;
+    spells.syncCooldowns(player).catch((error) => logger.warn(`Could not sync spell cooldowns for #${id}: ${messageOf(error)}`));
 }
 
 // A restarted hmp-spells reads the stored cooldowns of whoever is already here.
@@ -86,6 +92,7 @@ Events.on("playerConnect", safeSync);
 Events.on("playerDisconnect", (player: HmpSpellPlayer) => {
     castWindows.delete(Number(player.id));
     speechWindows.delete(Number(player.id));
+    loadoutSaves.forget(Number(player.id));
     downed.delete(Number(player.id));
     spells.forgetPlayer(player);
 });
@@ -138,6 +145,7 @@ Events.on("hmp:groups:changed", (change: unknown) => {
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-spells") {
         if (holdScan) clearInterval(holdScan);
+        loadoutSaves.flushAll();
         spells.stop();
     }
     else {
@@ -184,22 +192,30 @@ function parsePayload(raw: unknown): Record<string, unknown> {
 Events.onClient("hmp-spells:assignments", (player: HmpSpellPlayer, raw: unknown) => {
     const payload = parsePayload(raw);
     const character = core.characters.active(player);
-    if (!character || Number(payload.characterId) !== character.id) return;
-    void spells.acceptClientAssignments(player, payload.assignments as HmpSpellLoadoutAssignments, {
-        resource: "hmp-spells:client",
-        actor: player,
-        reason: "Foundations spell loadout changed",
-    }).then((changed) => {
-        logger.debug(`Assignments ${changed ? "persisted" : "already stored"} for character ${character.id}`);
-        player.emit("hmp-spells:assignments-saved", JSON.stringify({
-            characterId: character.id,
-            assignments: payload.assignments,
-        }));
-    }).catch((error) => logger.warn(`Could not persist spell assignments for #${player.id}: ${messageOf(error)}`));
+    if (character && Number(payload.characterId) === character.id) loadoutSaves.accept(player, character, payload.assignments, Number(payload.revision) || 0);
 });
+const loadoutSaves = createLoadoutSaves<HmpSpellPlayer, HmpCoreCharacter>({
+    save({ player, character, assignments, revision }) {
+        spells.acceptClientAssignments(player, character, assignments as HmpSpellLoadoutAssignments, {
+            resource: "hmp-spells:client",
+            actor: player,
+            reason: "Foundations spell loadout changed",
+        }, revision).then((changed) => {
+            logger.debug(`Assignments ${changed ? "persisted" : "already stored"} for character ${character.id}`);
+            try { player.emit("hmp-spells:assignments-saved", JSON.stringify({ characterId: character.id, assignments })); }
+            catch (_) { /* left; the loadouts are saved */ }
+        }).catch((error) => logger.warn(`Could not persist the spell assignments of character ${character.id}: ${messageOf(error)}`));
+    },
+    now: Date.now,
+    after: setTimeout,
+    cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    minIntervalMs: 1000,
+});
+Events.on("hmp:character:unloading", (payload: unknown) => { const player = playerFromCharacterPayload(payload); if (player) loadoutSaves.flush(Number(player.id)); });
 
 Events.onClient("hmp-spells:lesson-finished", (player: HmpSpellPlayer, raw: unknown) => {
-    void spells.acceptLessonResult(player, parsePayload(raw)).catch((error) => logger.warn(`Could not settle a spell lesson for #${player.id}: ${messageOf(error)}`));
+    const id = player.id;
+    void spells.acceptLessonResult(player, parsePayload(raw)).catch((error) => logger.warn(`Could not settle a spell lesson for #${id}: ${messageOf(error)}`));
 });
 
 // Each kind of target the host can report, found by network id; null where this host has no such manager.
@@ -338,6 +354,7 @@ Events.onClient("hmp-spells:incantation", (player: HmpSpellPlayer, raw: unknown)
     const spell = spells.catalog.list().find((entry) => entry.name.toLowerCase() === id.toLowerCase());
     if (!spell) return;
     // The server tells the client to cast here, so the policy is read afresh rather than taken as last resolved.
+    const playerId = player.id;
     void spells.policy.resolve(player).then((resolution) => {
         if (!resolution.character || !resolution.policy.unlockSpells.includes(spell.lockId)) {
             logger.debug(`Ignored incantation ${id} from #${player.id}: not unlocked`);
@@ -350,7 +367,7 @@ Events.onClient("hmp-spells:incantation", (player: HmpSpellPlayer, raw: unknown)
         emitEvent("hmp:spells:incantation", report);
         // A player under a casting lock is never told to cast; Spells.cast on their client need not honour the hold.
         if (config.speech.cast && !spells.casting.isLocked(player)) player.emit("hmp-spells:speech-cast", JSON.stringify({ id }));
-    }).catch((error) => logger.debug(`Ignored incantation from #${player.id}: ${messageOf(error)}`));
+    }).catch((error) => logger.debug(`Ignored incantation from #${playerId}: ${messageOf(error)}`));
 });
 
 async function isAdmin(player: HmpSpellPlayer): Promise<boolean> {
@@ -360,7 +377,7 @@ async function isAdmin(player: HmpSpellPlayer): Promise<boolean> {
 if (config.enableCommands) Events.on("chatCommand", (player: HmpSpellPlayer, _message: unknown, rawCommand: unknown, rawArgs: unknown) => {
     if (String(rawCommand || "").toLowerCase() !== config.command) return;
     const args = Array.isArray(rawArgs) ? rawArgs.map(String) : [];
-    const reply = (message: string) => player.sendChat?.(`[spells] ${message}`);
+    const reply = (message: string) => { try { player.sendChat?.(`[spells] ${message}`); } catch (_) { /* left */ } };
     void (async () => {
         const action = (args.shift() || "status").toLowerCase();
         if (action === "status") {
