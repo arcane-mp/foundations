@@ -5,6 +5,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Changed
+
+- `hmp-admin` tells the server which players may use no-clip, on an ArcaneMP newer
+  than `1.20.1` (`AntiCheat.grantClaims`). Older servers are not told and work as before.
+
 ### Fixed
 
 - `hmp-characters` checks the saved player ID after a creation timeout so the session lookup
