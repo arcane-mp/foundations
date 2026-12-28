@@ -23,6 +23,8 @@ holds no gates (`heldGates`) and leaves portcullises on each client's clock (`ga
 crowd density and exclusion, native-encounter, player-collision, fast-travel, travel-health, and
 jump/sprint policy applied to every client, and leaves the Room of Requirement's stations to the game
 (`sanctuaryStations`, ArcaneMP `1.16` or newer).
+`hmp-queue` includes every join-queue setting at its default and puts `admin` ahead of the line. It is off; turning it on
+also takes `pending-connections` in the host's `server.json`, see the resource README.
 `hmp-express` includes the game's own Hogwarts Express timetable with a two-minute stop at Hogsmeade station.
 `hmp-worldstate` includes the `/worldstate` admin groups, the repairable-object report limit, and the
 common-room entrance holds (`commonRooms`, ArcaneMP `1.16` or newer).

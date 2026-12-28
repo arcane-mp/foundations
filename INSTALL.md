@@ -1,7 +1,7 @@
 # Install HMP Foundations
 
 This guide is for a server owner installing the complete Foundations pack. Foundations is one versioned
-unit: install all thirty `hmp-*` resources from the same release and upgrade them together.
+unit: install all thirty-one `hmp-*` resources from the same release and upgrade them together.
 
 ## Before you begin
 
@@ -58,7 +58,7 @@ The result must look like this:
 ```
 
 Do not leave an extra nesting level such as
-`<server-root>/resources/hmp-foundations/resources/hmp-core`. There should be exactly thirty
+`<server-root>/resources/hmp-foundations/resources/hmp-core`. There should be exactly thirty-one
 top-level `hmp-*` directories from the core pack, plus any [gamemodes](#6-optional-gamemodes) you add.
 
 On Linux, resource and configuration names are case-sensitive. Preserve names such as `hmp-core`
@@ -205,33 +205,34 @@ the supported order:
 3. `hmp-audio`
 4. `hmp-ui`
 5. `hmp-core`
-6. `hmp-pvp`
-7. `hmp-houses`
-8. `hmp-characters`
-9. `hmp-spawn`
-10. `hmp-inventory`
-11. `hmp-blips`
-12. `hmp-banking`
-13. `hmp-interact`
-14. `hmp-activities`
-15. `hmp-doors`
-16. `hmp-world`
-17. `hmp-express`
-18. `hmp-worldstate`
-19. `hmp-loot`
-20. `hmp-beasts`
-21. `hmp-npcs`
-22. `hmp-emotes`
-23. `hmp-shops`
-24. `hmp-progression`
-25. `hmp-spells`
-26. `hmp-duels`
-27. `hmp-jobs`
-28. `hmp-business`
-29. `hmp-admin`
-30. `hmp-webhooks`
+6. `hmp-queue`
+7. `hmp-pvp`
+8. `hmp-houses`
+9. `hmp-characters`
+10. `hmp-spawn`
+11. `hmp-inventory`
+12. `hmp-blips`
+13. `hmp-banking`
+14. `hmp-interact`
+15. `hmp-activities`
+16. `hmp-doors`
+17. `hmp-world`
+18. `hmp-express`
+19. `hmp-worldstate`
+20. `hmp-loot`
+21. `hmp-beasts`
+22. `hmp-npcs`
+23. `hmp-emotes`
+24. `hmp-shops`
+25. `hmp-progression`
+26. `hmp-spells`
+27. `hmp-duels`
+28. `hmp-jobs`
+29. `hmp-business`
+30. `hmp-admin`
+31. `hmp-webhooks`
 
-If a server wrapper has a manual resource allowlist, include all thirty names and preserve this
+If a server wrapper has a manual resource allowlist, include all thirty-one names and preserve this
 order. `hmp-banking` and `hmp-interact` are independent peers at the same priority; their relative
 order is not significant.
 
@@ -316,7 +317,7 @@ Never post passwords, connection URLs, bootstrap secrets, player IPs, or identit
 1. Stop the server and prevent player connections.
 2. Back up the Foundations database and `<server-root>/data/hmp-*.json`.
 3. Read [CHANGELOG.md](CHANGELOG.md) and compare the new `examples/config` files with local settings.
-4. Replace all thirty `hmp-*` directories together, plus any gamemodes from the same release; do
+4. Replace all thirty-one `hmp-*` directories together, plus any gamemodes from the same release; do
    not merge old and new `dist` directories.
 5. Start the server and let every migration and resource reach ready state before admitting players.
 6. Restart clients after changing client-bearing resources.

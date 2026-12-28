@@ -5,6 +5,17 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Added
+
+- `hmp-queue`, an optional join queue. Players who find the server full wait on their connecting screen
+  with their place in line and get in as slots free up, by priority and then first come, first served. It
+  has reserved slots, `hmp-core` group priorities, a grace period for reconnects, a pace for admissions,
+  pause and maintenance, a `/queue` staff and console command, and an API for priorities, conditions and
+  held slots. `stateFile` keeps the line over a restart. It is off by default and then registers no join handler. The host holds 32 waiting joins
+  unless `pending-connections` in `server.json` says otherwise.
+- `hmp-core` `accounts.getByIdentity(provider, subject)` finds the account an identity is linked to
+  without a session, such as a player's in `playerConnecting`.
+
 ### Fixed
 
 - `hmp-characters` checks the saved player ID after a creation timeout so the session lookup
