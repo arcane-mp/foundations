@@ -17,6 +17,7 @@ const routes = {
     gauntlet: { enabled: true, destination: "discord", only: [] },
     activities: { enabled: true, destination: "discord", only: ["duel:standard"] },
     spells: { enabled: true, destination: "discord", only: ["Crucio"] },
+    queue: { enabled: true, destination: "discord", only: ["pause", "remove"] },
 };
 
 function destination(overrides: Partial<WebhookDestinationConfig> = {}): WebhookDestinationConfig {
@@ -168,6 +169,10 @@ async function run(): Promise<void> {
     assert.match(routed[0].message.fields?.[2].value || "", /Harry \(Smoke\)/);
     assert.match(routed[1].message.footer || "", /advisory/);
     assert.strictEqual(routed[2].message.title, "🏆 Gauntlet cleared");
+    handlers.get("hmp:queue:admin")?.({ action: "remove", by: "Minerva (#7)", accountId: "abc", detail: "Too many owls" });
+    handlers.get("hmp:queue:admin")?.({ action: "resume", by: "Minerva (#7)", accountId: "", detail: "" });
+    assert.strictEqual(routed.length, 7);
+    assert.deepStrictEqual(routed[6].message.fields?.map((field) => field.value), ["remove", "Minerva (#7)", "abc", "Too many owls"]);
 
     const fakeHmp = {
         config: {

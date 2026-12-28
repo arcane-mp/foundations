@@ -6,7 +6,7 @@ type RawRoute = Partial<WebhookRouteConfig> & Record<string, unknown>;
 interface RawConfig extends Record<string, unknown> {
     enabled: boolean;
     destinations: Record<string, RawDestination>;
-    routes: { gauntlet: RawRoute; activities: RawRoute; spells: RawRoute };
+    routes: { gauntlet: RawRoute; activities: RawRoute; spells: RawRoute; queue: RawRoute };
 }
 
 const boundedInteger = (value: unknown, fallback: number, minimum: number, maximum: number): number => {
@@ -51,6 +51,7 @@ function loadConfig(
             gauntlet: { enabled: true, destination: "discord", only: [] },
             activities: { enabled: true, destination: "discord", only: ["duel:standard"] },
             spells: { enabled: true, destination: "discord", only: ["AvadaKedavra", "Crucio", "Imperio"] },
+            queue: { enabled: false, destination: "discord", only: [] },
         },
     };
     const loaded = Hmp.config.load<RawConfig>(env.HMP_WEBHOOKS_CONFIG || "data/hmp-webhooks.json", {
@@ -98,6 +99,7 @@ function loadConfig(
             gauntlet: normalizeRoute(rawRoutes.gauntlet, defaults.routes.gauntlet as WebhookRouteConfig),
             activities: normalizeRoute(rawRoutes.activities, defaults.routes.activities as WebhookRouteConfig),
             spells: normalizeRoute(rawRoutes.spells, defaults.routes.spells as WebhookRouteConfig),
+            queue: normalizeRoute(rawRoutes.queue, defaults.routes.queue as WebhookRouteConfig),
         },
     };
 }

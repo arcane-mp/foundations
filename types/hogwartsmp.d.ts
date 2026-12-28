@@ -719,6 +719,10 @@ declare global {
         readonly ip: string;
         /** Turns the player away before they take a slot. */
         reject(reason?: string): void;
+        /** Shows the waiting player one line, up to 256 bytes, and restarts the host's 30-second wait for an answer. */
+        update?(message: string): void;
+        /** False once the join was decided or the player gave up; the host raises no event for that. */
+        isPending?(): boolean;
     }
 
     interface HogwartsMpEvents {

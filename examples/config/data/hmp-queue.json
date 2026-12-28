@@ -1,0 +1,43 @@
+{
+  "enabled": false,
+  "maxPlayers": 0,
+  "maxQueue": 1000,
+  "reservedSlots": {
+    "slots": 0,
+    "minimumPriority": 100
+  },
+  "accountPriorities": {},
+  "groupPriorities": [
+    {
+      "key": "admin",
+      "minimumGrade": 1,
+      "priority": 100
+    }
+  ],
+  "agingSeconds": 0,
+  "reconnect": {
+    "graceSeconds": 120,
+    "priority": 50
+  },
+  "admissions": {
+    "perSecond": 5,
+    "burst": 10
+  },
+  "joinTimeoutSeconds": 300,
+  "stateFile": "data/hmp-queue-state.json",
+  "updateSeconds": 5,
+  "lookupTimeoutSeconds": 5,
+  "maintenance": {
+    "enabled": false,
+    "minimumPriority": 100
+  },
+  "enableCommands": true,
+  "command": "queue",
+  "adminGroups": [
+    {
+      "key": "admin",
+      "minimumGrade": 1
+    }
+  ],
+  "messages": {}
+}

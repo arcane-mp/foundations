@@ -25,6 +25,7 @@ COPY resources/hmp-mysql/package.json resources/hmp-mysql/package.json
 COPY resources/hmp-npcs/package.json resources/hmp-npcs/package.json
 COPY resources/hmp-progression/package.json resources/hmp-progression/package.json
 COPY resources/hmp-pvp/package.json resources/hmp-pvp/package.json
+COPY resources/hmp-queue/package.json resources/hmp-queue/package.json
 COPY resources/hmp-shops/package.json resources/hmp-shops/package.json
 COPY resources/hmp-spawn/package.json resources/hmp-spawn/package.json
 COPY resources/hmp-spells/package.json resources/hmp-spells/package.json

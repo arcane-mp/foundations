@@ -1,6 +1,6 @@
 # HMP Foundations
 
-HMP Foundations is a set of thirty server resources for [ArcaneMP](https://arcane.mp), the multiplayer mod for
+HMP Foundations is a set of thirty-one server resources for [ArcaneMP](https://arcane.mp), the multiplayer mod for
 Hogwarts Legacy. It gives a server accounts, characters, inventory, money, jobs, houses, spells, administration
 and more, so you can build your own gameplay on top instead of starting from zero.
 
@@ -40,6 +40,7 @@ Release archives are already built, so a server does not need Node.js, npm or th
 | [`hmp-core`](resources/hmp-core) | Persistent accounts, identity links, characters, groups and metadata. |
 | [`hmp-ui`](resources/hmp-ui) | Notifications, dialogs, context menus, input and progress. |
 | [`hmp-audio`](resources/hmp-audio) | Game sound playback with aliases, audience helpers and shared soundbanks. |
+| [`hmp-queue`](resources/hmp-queue) | An optional join queue for full servers, with priorities, reserved slots and reconnects. |
 | [`hmp-webhooks`](resources/hmp-webhooks) | Named webhook destinations with queued delivery, retries and optional gameplay events. |
 
 ### Players and characters

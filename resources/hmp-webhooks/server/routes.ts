@@ -108,6 +108,23 @@ function registerRoutes(options: RouteOptions): void {
             timestamp: text(payload.receivedAt, new Date().toISOString()),
         });
     });
+
+    if (routes.queue.enabled) events.on("hmp:queue:admin", (raw: unknown) => {
+        if (!raw || typeof raw !== "object") return;
+        const payload = raw as Record<string, unknown>;
+        if (!allowed(routes.queue, payload.action)) return;
+        send(routes.queue.destination, {
+            title: "Join queue changed",
+            color: 0xf0b232,
+            fields: [
+                { name: "Action", value: text(payload.action), inline: true },
+                { name: "By", value: text(payload.by), inline: true },
+                { name: "Account", value: text(payload.accountId), inline: true },
+                { name: "Detail", value: text(payload.detail) },
+            ],
+            timestamp: new Date().toISOString(),
+        });
+    });
 }
 
 export = { registerRoutes, nameList, safeJson };

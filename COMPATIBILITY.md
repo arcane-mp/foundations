@@ -5,7 +5,7 @@ target.
 
 | Component | Supported baseline | Status | Notes |
 |---|---|---|---|
-| HMP Foundations | `0.18.0` pack and resources | Supported | All thirty resources must use the same version. |
+| HMP Foundations | `0.18.0` pack and resources | Supported | All thirty-one resources must use the same version. |
 | HMP Gamemodes | `0.18.0` | Supported | Optional; each gamemode must match the core pack's version. |
 | ArcaneMP scripting host, minimum | `1.11` or newer | Supported | Provides the scripting capabilities listed below. ArcaneMP was called HogwartsMP in older releases. |
 | ArcaneMP scripting host, recommended | `1.18` (`@hogwartsmp/types` `1.18.0`) | Supported | Every call Foundations makes is in the `1.18.0` contract and feature-detected, so `1.16` and `1.17` hosts keep their behaviour. `1.16` removed `World.suppressLoot`; see [ArcaneMP 1.16](#arcanemp-116) and [ArcaneMP 1.17 and 1.18](#arcanemp-117-and-118) for what changes and what an older host still gets. |
@@ -30,6 +30,8 @@ preserve them:
   asset selection, and resource-container streaming and mounting;
 - the `fw://resources/<resource>/<file>` local resource scheme, and client asset streaming of the
   pages, fonts, and icons that resource web views load from it;
+- server `playerConnecting` with a proven `accountId`, `update` and `isPending`, used by the optional `hmp-queue`;
+  a host without them lets players in as if the queue were off;
 - server and client events, player connect/disconnect, UI messaging, and correlated teleport completion;
 - `Player.location()` and `playerLocationChanged` for coordinate-space-safe spawns, interactions, and administrative teleports;
 - player appearance capture/apply completion for character switching;

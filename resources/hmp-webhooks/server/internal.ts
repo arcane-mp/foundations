@@ -35,6 +35,7 @@ export interface WebhooksConfig {
         gauntlet: WebhookRouteConfig;
         activities: WebhookRouteConfig;
         spells: WebhookRouteConfig;
+        queue: WebhookRouteConfig;
     };
 }
 

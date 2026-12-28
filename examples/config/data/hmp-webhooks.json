@@ -29,6 +29,11 @@
       "enabled": true,
       "destination": "discord",
       "only": ["AvadaKedavra", "Crucio", "Imperio"]
+    },
+    "queue": {
+      "enabled": false,
+      "destination": "discord",
+      "only": []
     }
   }
 }
