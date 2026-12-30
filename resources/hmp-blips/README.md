@@ -187,6 +187,29 @@ unless a resource asks.
 Waypoints need ArcaneMP `1.10` or newer for `Blips.waypoint`. On an older host clients report none, so
 `waypoints.get()` is null and a share shows nothing.
 
+## Routes
+
+`routes` draws the game's own gold route on a player's map and minimap, to a marker or circle your resource
+owns and that player is shown. With `guide` their Charmed Compass shows the way as well:
+
+```ts
+await Blips.markers.upsert({ resource: "my-quest", id: "goal", kind: "marker", position: goal, label: "The old mill", audience: [player] });
+
+Blips.routes.set(player, "goal", "my-quest", { guide: 60 });
+Blips.routes.get(player);          // { resource, id, key, label } or null
+Blips.routes.clear(player, "my-quest");
+```
+
+- A player has one route at a time, so a new one replaces the last, another resource's included. `clear` ends
+  only a route to your own marker.
+- `label` names the route, at most 120 characters; it is the marker's own label when left out.
+- `guide` is `true` for 30 seconds or a number from 1 to 300. The game takes up to 10 seconds to find a path,
+  and may find none. It needs ArcaneMP `1.19.2` or newer; an older host draws the route alone.
+- `set` is false when the player left or is not shown that marker. The route ends when the marker is removed or
+  expires, or when the player is no longer in its audience. A refresh of their markers keeps it.
+- While a player has a waypoint of their own on the map, the minimap shows the way to that one.
+- A waypoint share is a marker of the resource and id you shared it under, so `set` leads to it too.
+
 ## The game's own map icons
 
 `nativeIcons` in the config hides the game's own icons (shops, Floo Flames, collectibles, quests...) on the
@@ -237,17 +260,20 @@ The bundled command only creates private markers at the caller's current locatio
 /blips pulse
 /blips remove
 /blips waypoint
+/blips route [seconds]
 ```
 
 `/blips marker` labels the marker with the words after `ttl` (`Foundations test` without them), to check
 how a label reads on the map. `/blips waypoint` replies with the caller's map waypoint as the server has it.
+`/blips route` draws a route to the caller's test marker, with the Charmed Compass for `seconds` (30 without
+it, `0` for none).
 
 Style dumps, memory probes, global recoloring, and other `blips-dev` commands are deliberately absent.
 
 ## Client ownership
 
 The client bundle is intentionally a mirror rather than a public write API. It applies full replay,
-incremental set/remove, pulse, player visibility, and color messages to the native `Blips` builtin and
+incremental set/remove, pulse, the player's route, player visibility, and color messages to the native `Blips` builtin and
 the `nativeIcons` config to `MapIcons`, and reports the player's own map waypoint back.
 On shutdown it clears script markers, drops its native icon rules and labels, and restores normal
 all-player tracking, house tint, scale, and base-icon visibility so hot reload cannot strand stale UI state.

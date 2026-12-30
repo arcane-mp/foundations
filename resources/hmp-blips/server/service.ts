@@ -8,6 +8,8 @@ import type {
     HmpBlipPlayerGroupDefinition,
     HmpBlipPlayerGroupInfo,
     HmpBlipPlayerReference,
+    HmpBlipRouteInfo,
+    HmpBlipRouteOptions,
     HmpBlipSelector,
     HmpBlipsServer,
     HmpBlipWaypoint,
@@ -81,6 +83,8 @@ interface BlipWork {
     sync?: number;
 }
 
+/** How long the Charmed Compass guides along a route when `guide` is true. */
+const ROUTE_GUIDE_SECONDS = 30;
 const WAYPOINT_ICON = "UI_T_MiniMap_Waypoint";
 /** How long a burst of events is gathered into one pass. */
 const REFRESH_DELAY_MS = 200;
@@ -119,6 +123,8 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
     const answerTimers = new Set<ReturnType<typeof setTimeout>>();
     const waypoints = new Map<number, HmpBlipWaypoint>();
     const waypointShares = new Map<string, WaypointShareRecord<P>>();
+    /** Player id -> the route they were given; it goes when they are no longer shown its marker. */
+    const routes = new Map<number, HmpBlipRouteInfo>();
     let pending: { views: boolean; markers: boolean; markerPlayers: Set<number>; syncs: Set<number> } | null = null;
     let pendingTimer: ReturnType<typeof setTimeout> | null = null;
     let flushing: Promise<void> = Promise.resolve();
@@ -349,6 +355,7 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
         const live = connectedById();
         for (const oldId of record.viewers) if (!next.has(oldId)) {
             const player = live.get(oldId);
+            if (routes.get(oldId)?.key === record.definition.key) routes.delete(oldId);
             if (player) emit(player, "hmp-blips:remove", { key: record.definition.key });
         }
         const payload = JSON.stringify(wireMarker(record));
@@ -369,6 +376,7 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
         if (!record) return false;
         markers.delete(identity.key);
         disarm(record);
+        for (const [playerId, route] of routes) if (route.key === identity.key) routes.delete(playerId);
         events.emitAllClients("hmp-blips:remove", JSON.stringify({ key: identity.key }));
         return true;
     }
@@ -614,7 +622,9 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
             });
             // The client drops what a replay leaves out, so a marker shown to it since the snapshot goes along.
             for (const record of markers.values()) if (!snapshot.has(record) && record.published && record.viewers.has(id)) visible.push(wireMarker(record));
-            emit(target, "hmp-blips:replay", { blips: visible });
+            let route = routes.get(id);
+            if (route && !markers.get(route.key)?.viewers.has(id)) { routes.delete(id); route = undefined; }
+            emit(target, "hmp-blips:replay", { blips: visible, ...(route ? { route: { key: route.key, label: route.label } } : {}) });
             replayed.set(id, visible.length);
         }
         return replayed;
@@ -795,8 +805,41 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
             .sort((left, right) => left.key.localeCompare(right.key));
     }
 
+    function setRoute(target: HmpBlipPlayerReference<P>, rawId: string, rawResource: string, options: HmpBlipRouteOptions = {}): boolean {
+        if (stopped) throw new Error("hmp-blips is stopped");
+        const identity = normalizeOwner({ id: rawId, resource: rawResource });
+        if (!options || typeof options !== "object") throw new TypeError("blip route options must be an object");
+        const { label, guide = false } = options;
+        if (label !== undefined && (typeof label !== "string" || label.length > 120)) throw new TypeError("blip route label must be text of at most 120 characters");
+        if (typeof guide !== "boolean" && !(typeof guide === "number" && guide >= 1 && guide <= 300)) throw new TypeError("blip route guide must be a boolean or 1 to 300 seconds");
+        const id = Number(typeof target === "object" ? target?.id : target);
+        const player = playerById(id);
+        const record = markers.get(identity.key);
+        if (!player || !record || !record.viewers.has(id)) return false;
+        const route: HmpBlipRouteInfo = { resource: identity.resource, id: identity.id, key: identity.key, label: label ?? record.definition.label };
+        if (!emit(player, "hmp-blips:route", { key: route.key, label: route.label, guide: guide === true ? ROUTE_GUIDE_SECONDS : Number(guide) })) return false;
+        routes.set(id, route);
+        return true;
+    }
+
+    function clearRoute(target: HmpBlipPlayerReference<P>, rawResource: string): boolean {
+        const { resource } = normalizeOwner({ id: "route", resource: rawResource });
+        const id = Number(typeof target === "object" ? target?.id : target);
+        if (routes.get(id)?.resource !== resource) return false;
+        routes.delete(id);
+        const player = playerById(id);
+        if (player) emit(player, "hmp-blips:route", { key: "" });
+        return true;
+    }
+
+    function getRoute(target: HmpBlipPlayerReference<P>): HmpBlipRouteInfo | null {
+        const route = routes.get(Number(typeof target === "object" ? target?.id : target));
+        return route ? { ...route } : null;
+    }
+
     function disconnect(player: P): void {
         const id = Number(player.id);
+        routes.delete(id);
         waypoints.delete(id);
         for (const share of [...waypointShares.values()]) if (share.playerId === id) unshareWaypoint(share.id, share.resource);
         sentViews.delete(id);
@@ -825,6 +868,7 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
         playerGroups.clear();
         waypoints.clear();
         waypointShares.clear();
+        routes.clear();
         sentViews.clear();
         memberships.clear();
         events.emitAllClients("hmp-blips:clear", "{}");
@@ -835,10 +879,12 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
     const markerApi = Object.freeze({ upsert: upsertMarker, remove: removeMarker, clear: clearMarkers, get: getMarker, list: listMarkers, pulse: pulseMarker, sync: syncMarkers });
     const playerApi = Object.freeze({ track: trackPlayers, untrack: untrackPlayers, clear: clearPlayerGroups, get: getPlayerGroup, list: listPlayerGroups, refresh: refreshPlayers });
     const waypointApi = Object.freeze({ get: getWaypoint, share: shareWaypoint, unshare: unshareWaypoint, clear: clearWaypointShares, list: listWaypointShares });
+    const routeApi = Object.freeze({ set: setRoute, clear: clearRoute, get: getRoute });
     return {
         markers: markerApi,
         players: playerApi,
         waypoints: waypointApi,
+        routes: routeApi,
         status: () => ({
             state: stopped ? "stopped" : "ready",
             markers: markers.size,
@@ -846,6 +892,7 @@ function createBlipsService<P extends HmpBlipPlayer>(dependencies: ServiceDepend
             expiringMarkers: [...markers.values()].filter((record) => record.expiresAt !== null).length,
             waypoints: waypoints.size,
             waypointShares: waypointShares.size,
+            routes: routes.size,
             showAllPlayers: config.showAllPlayers,
             uptimeMs: Math.max(0, now() - startedAt),
         }),

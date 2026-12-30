@@ -12,7 +12,7 @@ const logger = Hmp.logger.create("hmp-blips");
 const config = loadConfig(Hmp);
 const blips = createBlipsService({ core, config, players: () => PlayerManager.getAll(), events: Events, logger });
 
-for (const name of ["markers", "players", "waypoints", "status"] as const) Exports.register(name, blips[name]);
+for (const name of ["markers", "players", "waypoints", "routes", "status"] as const) Exports.register(name, blips[name]);
 
 function messageOf(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 function safe(task: Promise<unknown>, label: string): void { task.catch((error) => logger.warn(`${label}: ${messageOf(error)}`)); }
@@ -74,7 +74,7 @@ Events.on("resourceStop", (name?: string) => {
 if (config.enableCommands) {
     const commands = Hmp.command.createRouter({ prefix: "[blips]", logger });
     commands.register(config.command, {
-        usage: `/${config.command} <status|list|marker [ttl] [label]|circle [radius] [ttl]|pulse|remove|waypoint>`,
+        usage: `/${config.command} <status|list|marker [ttl] [label]|circle [radius] [ttl]|pulse|remove|waypoint|route [seconds]>`,
         description: "Inspect and privately test Foundations markers.",
     }, async ({ player, args, reply, usage }) => {
         const action = String(args.shift() || "status").toLowerCase();
@@ -119,6 +119,13 @@ if (config.enableCommands) {
         if (action === "remove") {
             const removed = Number(blips.markers.remove(`test-marker-${player.id}`, "hmp-blips")) + Number(blips.markers.remove(`test-circle-${player.id}`, "hmp-blips"));
             reply(`Removed ${removed} test marker(s).`);
+            return;
+        }
+        if (action === "route") {
+            const seconds = Number(args[0] ?? 30);
+            if (!Number.isFinite(seconds) || seconds < 0 || seconds > 300) { reply(usage); return; }
+            const drawn = blips.routes.set(player, `test-marker-${player.id}`, "hmp-blips", { guide: seconds >= 1 ? seconds : false });
+            reply(drawn ? `Routing to your test marker${seconds >= 1 ? `, with the Charmed Compass for ${seconds}s` : ""}. Remove the marker to end it.` : "Create a test marker first.");
             return;
         }
         if (action === "waypoint") {

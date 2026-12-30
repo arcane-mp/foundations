@@ -21,6 +21,7 @@ Events.on("hmp-blips:remove", client.remove);
 Events.on("hmp-blips:replay", client.replay);
 Events.on("hmp-blips:clear", client.clear);
 Events.on("hmp-blips:pulse", client.pulse);
+Events.on("hmp-blips:route", client.route);
 Events.on("hmp-blips:players", client.setPlayers);
 Events.on("hmp-blips:native-icons", client.nativeIcons);
 Events.on("resourceStop", (name?: string) => { if (!name || name === "hmp-blips") client.stop(); });

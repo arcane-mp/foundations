@@ -13,6 +13,12 @@ export interface NativeClientBlips {
     /** The player blip size before ArcaneMP 1.16, which deprecated it for setPlayerBlipScale. */
     setBlipScale?(scale: number): void;
     hideBaseIcon(hide?: boolean): void;
+    setRoute?(target: string, label?: string): boolean;
+    clearRoute?(): boolean;
+    /** The Charmed Compass along the route; missing on a host before ArcaneMP 1.19.2. */
+    startGuide?(options?: { duration?: number }): boolean;
+    stopGuide?(): boolean;
+    isGuideActive?(): boolean;
     /** Missing on a host without map waypoint reads. */
     waypoint?(): HogwartsMpWaypoint | null;
 }

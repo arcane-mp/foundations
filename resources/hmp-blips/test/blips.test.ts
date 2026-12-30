@@ -615,4 +615,99 @@ async function scale(): Promise<void> {
 // A pass that never settles would otherwise end the run quietly, as if it had passed.
 let finished = false;
 process.on("beforeExit", () => { if (!finished) { console.error("hmp-blips tests stopped before the end"); process.exitCode = 1; } });
-run().then(waypoints).then(nativeIcons).then(scale).then(() => { finished = true; console.log("hmp-blips tests passed"); });
+async function routes(): Promise<void> {
+    const walker = makePlayer(1);
+    const other = makePlayer(2);
+    const connected = [walker, other];
+    const service = createBlipsService<TestPlayer>({
+        core: { groups: { has: async () => false } },
+        config: { defaultTtl: 600, maxTtl: 0, maxMarkersPerResource: 4, showAllPlayers: true, houseTint: true, playerBlipScale: 1, hideBaseIcon: false, nativeIcons: { hide: [], labels: {} }, enableCommands: false, command: "blips" },
+        players: () => connected,
+        events: { emit() {}, emitAllClients() {} },
+        logger: { warn() {}, error() {} },
+    });
+    const goal = { resource: "quest", id: "goal", kind: "marker" as const, position: { x: 1, y: 2, z: 3 }, label: "The old mill", ttl: 0 };
+    await service.markers.upsert({ ...goal, audience: [walker] });
+    const sent = () => walker.messages.filter((message) => message.name === "hmp-blips:route").map((message) => message.payload);
+    assert.strictEqual(service.routes.set(walker, "goal", "quest", { guide: true }), true);
+    assert.deepStrictEqual(sent(), [{ key: "hmp:quest:goal", label: "The old mill", guide: 30 }]);
+    assert.deepStrictEqual(service.routes.get(1), { resource: "quest", id: "goal", key: "hmp:quest:goal", label: "The old mill" });
+    assert.strictEqual(service.status().routes, 1);
+    assert.strictEqual(service.routes.set(other, "goal", "quest"), false, "a player who is not shown the marker gets no route");
+    assert.strictEqual(service.routes.set(walker, "nowhere", "quest"), false);
+    assert.strictEqual(service.routes.set(9, "goal", "quest"), false);
+    assert.throws(() => service.routes.set(walker, "goal", "quest", { guide: 0 }), /guide/);
+    assert.throws(() => service.routes.set(walker, "goal", "quest", { label: "x".repeat(121) }), /label/);
+    assert.strictEqual(service.routes.clear(walker, "intruder"), false, "only the marker's owner ends its route");
+    assert.strictEqual(service.routes.clear(walker, "quest"), true);
+    assert.deepStrictEqual(sent().at(-1), { key: "" });
+    assert.strictEqual(service.routes.get(walker), null);
+
+    // A refresh of the player's markers carries the route; losing the marker ends it.
+    const replay = () => walker.messages.filter((message) => message.name === "hmp-blips:replay").at(-1)?.payload as { route?: unknown };
+    service.routes.set(walker, "goal", "quest", { label: "This way" });
+    await service.markers.sync(walker);
+    assert.deepStrictEqual(replay().route, { key: "hmp:quest:goal", label: "This way" });
+    await service.markers.upsert({ ...goal, position: { x: 9, y: 9, z: 9 }, audience: [walker] });
+    assert.ok(service.routes.get(walker), "moving the marker keeps the route");
+    await service.markers.upsert({ ...goal, audience: [other] });
+    assert.strictEqual(service.routes.get(walker), null, "a player taken out of the audience loses it");
+    await service.markers.upsert({ ...goal, audience: [walker], areaId: "Hogwarts" });
+    service.routes.set(walker, "goal", "quest");
+    walker.area = "Hogsmeade";
+    await service.markers.sync(walker);
+    assert.deepStrictEqual([service.routes.get(walker), replay().route], [null, undefined], "so does one who left the marker's area");
+    walker.area = "Hogwarts";
+    await service.markers.sync(walker);
+    service.routes.set(walker, "goal", "quest");
+    service.markers.remove("goal", "quest");
+    assert.strictEqual(service.status().routes, 0, "removing the marker ends it");
+    service.stop();
+
+    // The client draws it once the marker is up and restarts guidance a replay cut short.
+    const calls: unknown[][] = [];
+    let clock = 0, active = false;
+    const client = createBlipsClient({
+        native: {
+            ...noNative, setMarker: () => true, remove: () => true,
+            setRoute: (key, label) => { calls.push(["route", key, label]); return true; },
+            clearRoute: () => { calls.push(["clearRoute"]); return true; },
+            startGuide: (options) => { calls.push(["guide", options?.duration]); return true; },
+            stopGuide: () => { calls.push(["stopGuide"]); return true; },
+            isGuideActive: () => active,
+        },
+        logger: { info() {}, warn() {} },
+        now: () => clock,
+    });
+    const blip = { key: "goal", kind: "marker", x: 1, y: 2, z: 3 };
+    client.route({ key: "goal", label: "Mill", guide: 60 });
+    assert.deepStrictEqual(calls, [], "no route before its marker");
+    client.set(blip);
+    assert.deepStrictEqual(calls.splice(0), [["route", "goal", "Mill"], ["guide", 60]]);
+    client.set({ ...blip, x: 5 });
+    assert.deepStrictEqual(calls, [], "the game keeps a route while its marker moves");
+    clock = 20_000;
+    active = true;
+    const again = { blips: [blip], route: { key: "goal", label: "Mill" } };
+    client.replay(again);
+    assert.deepStrictEqual(calls.splice(0), [["stopGuide"], ["clearRoute"], ["route", "goal", "Mill"], ["guide", 40]]);
+    clock = 40_000;
+    active = false;
+    client.replay(again);
+    assert.deepStrictEqual(calls.splice(0), [["stopGuide"], ["clearRoute"], ["route", "goal", "Mill"]], "guidance that ended does not start again");
+    client.remove({ key: "goal" });
+    client.set(blip);
+    assert.deepStrictEqual(calls.splice(0), [["clearRoute"]], "a removed marker takes its route along");
+    client.route({ key: "goal", label: "", guide: 0 });
+    client.replay({ blips: [blip] });
+    assert.deepStrictEqual(calls.splice(0), [["route", "goal", undefined], ["clearRoute"]], "a replay without the route ends it");
+    // A host before 1.19.2 has no guidance and draws the route alone.
+    const plain: unknown[] = [];
+    const before = createBlipsClient({ native: { ...noNative, setMarker: () => true, setRoute: (key) => { plain.push(key); return true; } }, logger: { info() {}, warn() {} } });
+    before.set(blip);
+    assert.strictEqual(before.route({ key: "goal", guide: 30 }), true);
+    before.stop();
+    assert.deepStrictEqual(plain, ["goal"]);
+}
+
+run().then(waypoints).then(routes).then(nativeIcons).then(scale).then(() => { finished = true; console.log("hmp-blips tests passed"); });

@@ -24,6 +24,9 @@ interface WireMarker {
     showDistance?: boolean;
 }
 
+/** How long the game may take to find the Charmed Compass a path, during which it reports no guidance yet. */
+const GUIDE_START_MS = 10_000;
+
 function objectPayload(payload: unknown): Record<string, unknown> | null {
     try {
         const parsed = typeof payload === "string" ? JSON.parse(payload) as unknown : payload;
@@ -38,6 +41,8 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
     clear(): number;
     pulse(payload: unknown): boolean;
     setPlayers(payload: unknown): boolean;
+    /** The route the server gave this player, or none for an empty key. */
+    route(payload: unknown): boolean;
     /** A waypointChanged waypoint, or Blips.waypoint() at start: reported to the server. */
     reportWaypoint(waypoint: unknown): boolean;
     /** The server's `nativeIcons`, applied in place of whatever was applied before. */
@@ -55,6 +60,40 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
     let iconCounts = { hidden: 0, labels: 0 };
     let warnedIcons = false;
     let stopped = false;
+    /** The route the server gave; `drawn` once the game took it, which waits for its marker. */
+    let route: { key: string; label: string; drawn: boolean } | null = null;
+    /** The compass guidance asked for with it: when it was asked, and when it runs out. */
+    let guide: { askedAt: number; until: number } | null = null;
+
+    function drawRoute(): boolean {
+        if (!route || route.drawn || !markerKeys.has(route.key)) return false;
+        route.drawn = native.setRoute?.(route.key, route.label || undefined) === true;
+        if (!route.drawn) { logger.warn(`Could not draw the route to '${route.key}'`); return false; }
+        const seconds = guide ? Math.ceil((guide.until - now()) / 1000) : 0;
+        if (seconds >= 1) native.startGuide?.({ duration: seconds });
+        return true;
+    }
+
+    function dropRoute(): void {
+        if (!route) return;
+        if (guide) native.stopGuide?.();
+        if (route.drawn) native.clearRoute?.();
+        route = null;
+        guide = null;
+    }
+
+    function setRoute(payload: unknown): boolean {
+        if (stopped) return false;
+        const value = objectPayload(payload);
+        if (!value) return false;
+        dropRoute();
+        const key = String(value.key || "").trim();
+        if (!key) return true;
+        const seconds = Number(value.guide);
+        route = { key, label: typeof value.label === "string" ? value.label : "", drawn: false };
+        guide = seconds >= 1 ? { askedAt: now(), until: now() + seconds * 1000 } : null;
+        return drawRoute();
+    }
 
     // ArcaneMP 1.16 renamed the player blip size; an older host has only the deprecated name.
     function playerScale(scale: number): void {
@@ -90,7 +129,10 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
         const accepted = value.kind === "circle"
             ? Number.isFinite(value.radius) && native.setCircle(value.key, value.x, value.y, value.z, value.radius)
             : native.setMarker(value.key, value.x, value.y, value.z, value.icon || undefined, value.label || undefined, value.showOnHud, value.showDistance);
-        if (accepted) markerKeys.add(value.key);
+        if (accepted) {
+            markerKeys.add(value.key);
+            drawRoute();
+        }
         else logger.warn(`Could not apply ${value.kind} '${value.key}'`);
         return accepted;
     }
@@ -99,11 +141,13 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
         const value = objectPayload(payload);
         const key = String(value?.key || "").trim();
         if (!key) return false;
+        if (route?.key === key) dropRoute();
         markerKeys.delete(key);
         return native.remove(key);
     }
 
     function clear(): number {
+        dropRoute();
         const count = markerKeys.size;
         markerKeys.clear();
         native.clear();
@@ -113,7 +157,16 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
     function replay(payload: unknown): number {
         const value = objectPayload(payload);
         if (!value || !Array.isArray(value.blips)) return 0;
+        const kept = objectPayload(value.route);
+        // A replay takes every marker down and puts it up again. Guidance still running goes on for the time it had
+        // left; one that already ended does not start again.
+        const running = guide && (now() - guide.askedAt < GUIDE_START_MS || native.isGuideActive?.() === true) ? guide : null;
+        const same = Boolean(kept && route && kept.key === route.key);
         clear();
+        if (kept?.key) {
+            route = { key: String(kept.key), label: typeof kept.label === "string" ? kept.label : "", drawn: false };
+            guide = same ? running : null;
+        }
         let applied = 0;
         for (const entry of value.blips) if (set(entry)) applied++;
         return applied;
@@ -220,6 +273,7 @@ function createBlipsClient(dependencies: ClientDependencies): HmpBlipsClient & {
         clear,
         pulse,
         setPlayers,
+        route: setRoute,
         reportWaypoint,
         nativeIcons,
         stop,

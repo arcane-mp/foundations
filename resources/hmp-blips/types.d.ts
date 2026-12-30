@@ -163,6 +163,35 @@ export interface HmpBlipWaypointsApi<P = HmpBlipPlayer> {
     list(resource?: string): HmpBlipWaypointShareInfo[];
 }
 
+export interface HmpBlipRouteOptions {
+    /** The route's name, at most 120 characters; the marker's label when left out. */
+    label?: string;
+    /**
+     * Has the player's Charmed Compass show the way too: true for 30 seconds, or 1 to 300. It needs ArcaneMP 1.19.2 or
+     * newer; an older host draws the route alone.
+     */
+    guide?: boolean | number;
+}
+
+export interface HmpBlipRouteInfo extends HmpBlipOwner {
+    /** The marker or circle it leads to. */
+    key: string;
+    label: string;
+}
+
+/** The game's own gold route on the map and minimap. A player has one at a time. */
+export interface HmpBlipRoutesApi<P = HmpBlipPlayer> {
+    /**
+     * Draws a route to a marker or circle the resource owns, a waypoint share's included, replacing the player's last
+     * one. False when the player left or is not shown that marker. It ends with `clear`, when the marker is removed and
+     * when the player is no longer shown it.
+     */
+    set(player: HmpBlipPlayerReference<P>, id: string, resource: string, options?: HmpBlipRouteOptions): boolean;
+    /** Ends the player's route; false when they have none to a marker of this resource. */
+    clear(player: HmpBlipPlayerReference<P>, resource: string): boolean;
+    get(player: HmpBlipPlayerReference<P>): HmpBlipRouteInfo | null;
+}
+
 /** A tooltip `nativeIcons.labels` puts over one of the game's own map icons. */
 export interface HmpBlipNativeIconLabel {
     title: string;
@@ -186,6 +215,8 @@ export interface HmpBlipsStatus {
     /** Players with a map waypoint out. */
     waypoints: number;
     waypointShares: number;
+    /** Players with a route. */
+    routes: number;
     showAllPlayers: boolean;
     uptimeMs: number;
 }
@@ -194,6 +225,7 @@ export interface HmpBlipsServer<P = HmpBlipPlayer> {
     markers: HmpBlipMarkersApi<P>;
     players: HmpBlipPlayersApi<P>;
     waypoints: HmpBlipWaypointsApi<P>;
+    routes: HmpBlipRoutesApi<P>;
     status(): HmpBlipsStatus;
 }
 

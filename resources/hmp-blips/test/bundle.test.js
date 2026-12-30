@@ -41,7 +41,7 @@ global.Events = {
     emitAllClients: (name, payload) => broadcasts.push({ name, payload }),
 };
 require(path.resolve(__dirname, "..", "dist", "server.js"));
-assert.deepStrictEqual([...serverExports.keys()], ["markers", "players", "waypoints", "status"]);
+assert.deepStrictEqual([...serverExports.keys()], ["markers", "players", "waypoints", "routes", "status"]);
 assert.ok(serverHandlers.has("client:hmp-blips:ready"));
 assert.ok(serverHandlers.has("client:hmp-blips:waypoint"));
 assert.ok(serverHandlers.has("playerLocationChanged"));
