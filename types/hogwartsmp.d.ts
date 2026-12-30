@@ -544,6 +544,8 @@ declare global {
          * contract declares it static; it is called on the NPC).
          */
         setOwner?(playerId: number | null): boolean;
+        /** ArcaneMP 1.19.2 or newer. */
+        setAutoExecuteEnabled?(enabled: boolean): void;
         /** The virtual world scripts put it in; outside Overland it replicates combined with its map. */
         readonly virtualWorld: number;
         /** Moves it into a world within `map` (a `location().areaId`; left out, its current map). An older host ignores `map`. */

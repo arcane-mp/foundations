@@ -38,6 +38,7 @@ Exports.register("status", service.status);
 Exports.register("movement", service.movement);
 Exports.register("setVirtualWorld", service.setVirtualWorld);
 Exports.register("setOwner", service.setOwner);
+Exports.register("setAutoExecute", service.setAutoExecute);
 Exports.register("verifyClaim", service.verifyClaim);
 
 Events.on("npcDied", (id: number) => service.died(id));

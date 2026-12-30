@@ -337,6 +337,25 @@ owned.length = 4;
 assert.throws(() => combat.setOwner(troll.id, "gauntlet", -1), /owner id/);
 assert.strictEqual(older.setOwner(still.id, "patrols", 1), false, "a host before 1.18 keeps its own owner");
 
+// ArcaneMP 1.19.2: an NPC the game does not finish off near death, set at spawn or later.
+const spared: Array<[number, boolean]> = [];
+const sparing = createNpcsService({ config: { maximumManagedNpcs: 8, maximumPerResource: 8 }, native: { create(enemyId: string) {
+    const npc = native.create(enemyId, 0, 0, 0);
+    return Object.assign(npc, { setAutoExecuteEnabled(enabled: boolean) { spared.push([npc.id, enabled]); } });
+} } });
+const origin = { x: 0, y: 0, z: 0 };
+const escort = sparing.spawn({ resource: "quest", enemyId: "Wolf", position: origin, autoExecute: false });
+sparing.spawn({ resource: "quest", enemyId: "Wolf", position: origin });
+assert.deepStrictEqual(spared, [[escort.id, false]], "an NPC spawned without the option keeps the game's own rule");
+assert.strictEqual(sparing.setAutoExecute(escort.id, "quest", true), true);
+assert.deepStrictEqual(spared.at(-1), [escort.id, true]);
+assert.strictEqual(sparing.setAutoExecute(escort.id, "intruder", false), false, "another resource cannot change it");
+assert.strictEqual(sparing.setAutoExecute(9999, "quest", false), false);
+assert.throws(() => sparing.setAutoExecute(escort.id, "quest", "no" as never), /autoExecute must be a boolean/);
+assert.throws(() => sparing.spawn({ resource: "quest", enemyId: "Wolf", position: origin, autoExecute: 0 as never }), /autoExecute must be a boolean/);
+assert.deepStrictEqual([spared.length, sparing.status().managed], [2, 2], "a refused input changes and spawns nothing");
+assert.strictEqual(older.setAutoExecute(still.id, "patrols", false), false, "a host before 1.19.2 keeps the game's rule");
+
 assert.strictEqual(combat.verifyClaim(troll.id, 1)?.id, troll.id);
 assert.strictEqual(combat.verifyClaim(troll.id, 2), null, "too far from the player");
 assert.strictEqual(combat.verifyClaim(troll.id, 3), null, "another virtual world");

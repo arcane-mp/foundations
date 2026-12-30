@@ -26,7 +26,7 @@ global.NPC = { create: (enemyId, at) => (spawns.push(at), {
 }) };
 
 require(path.resolve(__dirname, "..", "dist", "server.js"));
-assert.deepStrictEqual([...exportsMap.keys()], ["catalog", "spawn", "destroy", "clear", "get", "list", "status", "movement", "setVirtualWorld", "setOwner", "verifyClaim"]);
+assert.deepStrictEqual([...exportsMap.keys()], ["catalog", "spawn", "destroy", "clear", "get", "list", "status", "movement", "setVirtualWorld", "setOwner", "setAutoExecute", "verifyClaim"]);
 assert.strictEqual(exportsMap.get("catalog").list().length, 40);
 assert.deepStrictEqual(exportsMap.get("catalog").get(GHOUL), { id: GHOUL, label: "BP_Ghoul", modded: true });
 assert.strictEqual(exportsMap.get("status")().moddedEnemies, 1);

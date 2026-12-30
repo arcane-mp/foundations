@@ -61,6 +61,7 @@ npcs.catalog.list();
 npcs.get(enemy.id);
 npcs.setVirtualWorld(enemy.id, "my-gamemode", instance, player.location().areaId);
 npcs.setOwner(enemy.id, "my-gamemode", player);
+npcs.setAutoExecute(enemy.id, "my-gamemode", false);
 npcs.destroy(enemy.id, "my-gamemode");
 npcs.clear("my-gamemode");
 ```
@@ -96,6 +97,11 @@ A hand-off keeps the NPC's current health. Whether the new owner's client refill
 `maxHealth` is not documented, so after a hand-off `hmp-npcs` compares its health with what it had, at
 once and 1 and 3 seconds later, and sets any more back with `setHealth`. Damage dealt within those
 seconds of a refill is lost with it. An NPC whose health no owner has reported yet (0) is left as it is.
+
+The game finishes an NPC off at 12% health or when it kneels near death. `setAutoExecute(id, resource,
+false)`, or `autoExecute: false` at spawn, turns that off for one NPC, such as an escort or a boss with its
+own ending: it kneels and recovers, and still dies to damage that takes all its health. It needs ArcaneMP
+`1.19.2` or newer. On an older host `setAutoExecute` is false and `spawn` ignores the option.
 
 Wave composition, encounter behavior, rewards, and boss rules belong to the consuming gamemode.
 The catalog documents inert or encounter-dependent entries but does not hide them.

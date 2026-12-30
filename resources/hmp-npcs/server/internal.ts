@@ -49,6 +49,8 @@ export interface NativeNpc {
     follow?(target: { id: number }, options?: HmpNpcFollowOptions): boolean;
     /** Pins its AI to a player's client; false when dead or the player is not in its world within 300 m. ArcaneMP 1.18 or newer (the contract declares it static). */
     setOwner?(playerId: number | null): boolean | void;
+    /** Whether its owner finishes it near death; on by default. ArcaneMP 1.19.2 or newer. */
+    setAutoExecuteEnabled?(enabled: boolean): void;
 }
 
 /** `NPC.create`'s options form; a host before it throws a TypeError for it. */

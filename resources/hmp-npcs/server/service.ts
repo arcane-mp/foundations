@@ -282,6 +282,17 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         return true;
     }
 
+    function setAutoExecute(id: number, resource: string, enabled: boolean): boolean {
+        ensureReady();
+        const owner = resourceName(resource);
+        const key = integer(id, "NPC id", 0);
+        if (typeof enabled !== "boolean") throw new TypeError("NPC autoExecute must be a boolean");
+        const entry = managed.get(key);
+        if (!entry || entry.resource !== owner || !entry.npc.alive || typeof entry.npc.setAutoExecuteEnabled !== "function") return false;
+        entry.npc.setAutoExecuteEnabled(enabled);
+        return true;
+    }
+
     /** Sets an NPC back to the health its latest hand-off started from, when it has more and is still alive. */
     function keepHealth(entry: ManagedNpc, guard: { health: number }): void {
         if (state === "stopped" || entry.handOff !== guard || managed.get(entry.npc.id) !== entry) return;
@@ -464,6 +475,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
             const maxHealth = input.maxHealth === undefined ? undefined : finite(input.maxHealth, "NPC maxHealth", 1, 100_000_000);
             const health = input.health === undefined ? undefined : finite(input.health, "NPC health", 1, 100_000_000);
             const scale = input.scale === undefined ? undefined : finite(input.scale, "NPC scale", 0.05, 100);
+            if (input.autoExecute !== undefined && typeof input.autoExecute !== "boolean") throw new TypeError("NPC autoExecute must be a boolean");
             const at: NativeNpcSpawnOptions = { x, y, z, disposition };
             if (yaw !== undefined) at.yaw = yaw;
             if (ownerId !== undefined) at.preferredOwnerId = ownerId;
@@ -478,6 +490,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
                 // Before ArcaneMP 1.18 setHealth is lost on an NPC nobody is near, which then spawns at full.
                 if (health !== undefined || maxHealth !== undefined) npc.setHealth(health ?? maxHealth!);
                 if (scale !== undefined) npc.setScale(scale);
+                if (input.autoExecute !== undefined) npc.setAutoExecuteEnabled?.(input.autoExecute);
             } catch (error) {
                 try { npc.destroy(); } catch { /* Best effort rollback. */ }
                 throw error;
@@ -521,6 +534,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         },
         setVirtualWorld,
         setOwner,
+        setAutoExecute,
         verifyClaim(npcId: number, playerId: number) {
             const entry = claimed(npcId, playerId);
             return entry ? snapshot(entry) : null;

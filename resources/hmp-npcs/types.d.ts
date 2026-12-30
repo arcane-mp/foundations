@@ -30,6 +30,8 @@ export interface HmpNpcSpawnInput {
      */
     health?: number;
     scale?: number;
+    /** False keeps the game from finishing it off near death, as `setAutoExecute`. An older host than ArcaneMP 1.19.2 ignores it. */
+    autoExecute?: boolean;
 }
 
 export interface HmpNpcSnapshot {
@@ -189,6 +191,12 @@ export interface HmpNpcs {
      * hand-off is set back, at once and over the next 3 seconds.
      */
     setOwner(id: number, resource: string, player: { id: number } | number | null): boolean;
+    /**
+     * Whether the client that runs an NPC the resource spawned finishes it at 12% health or on a near-death kneel, as
+     * the game does by default. Off, it kneels and recovers, and still dies to damage that takes all its health. False
+     * for an NPC another resource owns, a dead NPC, and on a host before ArcaneMP 1.19.2.
+     */
+    setAutoExecute(id: number, resource: string, enabled: boolean): boolean;
     /**
      * The managed NPC a client's combat claim names (a `killerNpcId`, a `playerDamaged` or `npcSpellHit` NPC), when it
      * is alive and stands in the connected player's virtual world and map within 150 m of them; null otherwise. An NPC
