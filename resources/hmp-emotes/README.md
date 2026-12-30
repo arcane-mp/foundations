@@ -30,6 +30,24 @@ an object containing `path`, `kind`, and `channel`:
 }
 ```
 
+A pose with `"channel": "PartialBody"` plays on the upper body only, so the player can wave or hold something
+up while they walk, sprint, aim or fly a broom. It goes on until `/emote stop`, another emote, a spell or
+death; walking does not end it, as it does a whole-body pose. It needs ArcaneMP `1.20` or newer, whose
+`playClip` takes `upperBody` and refuses a clip made for another skeleton. An older host plays the pose on
+the whole body, as before. A pose placed in the world always takes the whole body.
+
+```json
+{
+  "aliases": {
+    "greet": {
+      "path": "/Game/Animation/Human/Hu_Gesture_Walk_HandWave_LftHnd_anm.Hu_Gesture_Walk_HandWave_LftHnd_anm",
+      "kind": "pose",
+      "channel": "PartialBody"
+    }
+  }
+}
+```
+
 Normal players see only server-allowed rows by default. Members of an `editorGroups` entry see the
 complete 11,361-entry candidate catalog and can check or uncheck the server-allowed box beside each
 favorite star. Allowing a row generates a stable command alias; right-click remains available when an

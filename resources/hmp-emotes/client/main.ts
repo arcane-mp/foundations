@@ -36,7 +36,7 @@ interface PreviewState {
 
 declare const LocalPlayer: {
     stopEmote(): boolean;
-    playClip(path?: string, options?: { loop?: boolean; hold?: boolean; rate?: number }): boolean;
+    playClip(path?: string, options?: { loop?: boolean; hold?: boolean; rate?: number; upperBody?: boolean }): boolean;
     playAbility(path: string, channel?: string): boolean;
     stopPlayerInput(): boolean | null;
     restorePlayerInput(): boolean | null;
@@ -71,6 +71,8 @@ let hintedWheel = false;
 // A host before HogwartsMP 1.11 has no player activities, so the menu offers none.
 const canStartActivities = typeof LocalPlayer.startActivity === "function";
 let activities: Array<{ id: string; variants: string[] }> = [];
+/** Paths of the poses the server keeps to the upper body; the page reads a row's channel from its directory alone. */
+let upperBodyPoses = new Set<string>();
 
 function parse(raw: unknown): Record<string, unknown> {
     if (typeof raw === "string") { try { return JSON.parse(raw) as Record<string, unknown>; } catch (_) { return {}; } }
@@ -89,6 +91,12 @@ function rowOf(raw: unknown): EmoteRow | null {
         loop: value.loop !== false,
         hold: value.hold !== false,
     };
+}
+
+/** A row of the menu page, on the channel its server alias has. */
+function pageRow(raw: unknown): EmoteRow | null {
+    const row = rowOf(raw);
+    return row && row.kind === "pose" && upperBodyPoses.has(row.path) ? { ...row, channel: "PartialBody" } : row;
 }
 
 function server(name: string, payload: unknown = {}): void {
@@ -118,7 +126,11 @@ function stopEmote(): void {
 
 function play(row: EmoteRow): boolean {
     if (row.kind === "ability") return LocalPlayer.playAbility(row.path, row.channel);
-    return LocalPlayer.playClip(row.path, { loop: row.loop !== false, hold: row.hold !== false });
+    return LocalPlayer.playClip(row.path, {
+        loop: row.loop !== false, hold: row.hold !== false,
+        // ArcaneMP 1.20 or newer; an older host ignores it and plays the whole body.
+        ...(row.channel === "PartialBody" ? { upperBody: true } : {}),
+    });
 }
 
 function activitiesOf(raw: unknown): Array<{ id: string; variants: string[] }> {
@@ -155,7 +167,7 @@ function wire(): void {
         if (visible) Web.emit(view, "em:focus", {});
     });
     Web.on(view, "play", (raw: unknown) => {
-        const row = rowOf(raw);
+        const row = pageRow(raw);
         if (!row) return;
         if (!play(row)) reply(row.kind === "ability" ? `ability failed (${row.channel}): ${row.path}` : `posed but not animating: ${row.path}`);
     });
@@ -180,12 +192,12 @@ function wire(): void {
     Web.on(view, "place", (raw: unknown) => { const row = rowOf(raw); if (row) placeStart(row); });
     Web.on(view, "favToggle", (raw: unknown) => { const path = String(parse(raw).path || ""); if (path) server("hmp-emotes:favorite-toggle", { path }); });
     Web.on(view, "allowToggle", (raw: unknown) => {
-        const row = rowOf(raw);
+        const row = pageRow(raw);
         if (!row) return;
         server("hmp-emotes:allow-toggle", { ...row, allowed: parse(raw).allowed === true });
     });
     Web.on(view, "aliasSet", (raw: unknown) => {
-        const row = rowOf(raw);
+        const row = pageRow(raw);
         if (!row) return;
         server("hmp-emotes:alias-set", { ...row, alias: String(parse(raw).alias || "").trim().toLowerCase() });
     });
@@ -255,7 +267,8 @@ function placeStop(commit: boolean): void {
     preview({ mode: "screen", show: false });
     releaseInputWhenKeysUp();
     if (commit && state?.committed) {
-        play({ ...row, loop: true, hold: true });
+        // Placed somewhere to sit or lean, so the whole body takes the pose.
+        play({ ...row, ...(row.kind === "pose" ? { channel: "FullBody" as const } : {}), loop: true, hold: true });
         Game.notify("[emotes] Use /e stop to get up.");
     } else if (commit) Game.notify("[emotes] Couldn't place you there.");
 }
@@ -382,6 +395,7 @@ Events.on("hmp-emotes:play", (raw: unknown) => { const row = rowOf(raw); if (row
 Events.on("hmp-emotes:favorites", (raw: unknown) => { if (view >= 0) Web.emit(view, "em:favs", { paths: parse(raw).paths || [] }); });
 Events.on("hmp-emotes:aliases", (raw: unknown) => {
     const value = parse(raw);
+    upperBodyPoses = new Set(Object.values(parse(value.aliases)).map(rowOf).filter((row) => row?.kind === "pose" && row.channel === "PartialBody").map((row) => row!.path));
     if (view >= 0) Web.emit(view, "em:aliases", {
         aliases: value.aliases || {},
         ...(typeof value.canEdit === "boolean" ? { canEdit: value.canEdit } : {}),

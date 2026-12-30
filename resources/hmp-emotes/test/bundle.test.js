@@ -190,6 +190,23 @@ clientHandlers.get("hmp-emotes:keys")(JSON.stringify({ menu: "o" }));
 const menuKey = shortcuts.at(-1);
 assert.deepStrictEqual([menuKey.id, menuKey.key, menuKey.label, menuKey.category], ["menu", "o", "Open the emote menu", "Emotes"]);
 assert.strictEqual(menuKey.when(), false, "the menu is open already");
+// A pose on the PartialBody channel plays over walking (ArcaneMP 1.20); any other keeps the call it had.
+const clips = [];
+global.LocalPlayer.playClip = (...args) => { clips.push(args); return true; };
+const wavePath = "/Game/Wave.Wave", sitPath = "/Game/Sit.Sit";
+clientHandlers.get("hmp-emotes:play")(JSON.stringify({ name: "greet", path: wavePath, kind: "pose", channel: "PartialBody" }));
+clientHandlers.get("hmp-emotes:play")(JSON.stringify({ name: "sit", path: sitPath, kind: "pose", channel: "FullBody" }));
+assert.deepStrictEqual(clips.splice(0), [[wavePath, { loop: true, hold: true, upperBody: true }], [sitPath, { loop: true, hold: true }]]);
+// The menu page knows a row's directory, not its alias: the alias decides, and renaming it keeps its channel.
+clientHandlers.get("hmp-emotes:aliases")(JSON.stringify({ aliases: {
+    greet: { name: "greet", path: wavePath, kind: "pose", channel: "PartialBody" }, sit: { name: "sit", path: sitPath, kind: "pose", channel: "FullBody" },
+} }));
+webHandlers.get("play")(JSON.stringify({ path: wavePath, kind: "pose", channel: "FullBody", loop: false, hold: false }));
+webHandlers.get("play")(JSON.stringify({ path: sitPath, kind: "pose", channel: "FullBody" }));
+assert.deepStrictEqual(clips.splice(0), [[wavePath, { loop: false, hold: false, upperBody: true }], [sitPath, { loop: true, hold: true }]]);
+webHandlers.get("aliasSet")(JSON.stringify({ path: wavePath, kind: "pose", channel: "FullBody", alias: "hello" }));
+assert.strictEqual(JSON.parse(clientEmits.at(-1).payload).channel, "PartialBody");
+global.LocalPlayer.playClip = () => true;
 const previews = [];
 const emotePreview = global.LocalPlayer.emotePreview;
 global.LocalPlayer.emotePreview = (options) => { previews.push(options); return emotePreview(options); };

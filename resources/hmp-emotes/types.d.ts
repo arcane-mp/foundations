@@ -1,4 +1,8 @@
 export type HmpEmoteKind = "pose" | "ability";
+/**
+ * What the emote moves. A `PartialBody` pose plays on the upper body while the player walks, sprints or flies a broom on
+ * ArcaneMP 1.20 or newer; an older host plays it on the whole body.
+ */
 export type HmpEmoteChannel = "FullBody" | "PartialBody";
 /** The game's own pastimes the host plays on a player, each with a companion it animates (`player.startActivity`). */
 export type HmpEmoteActivityId = "kite" | "fireworks" | "raincloud" | "snitch" | "band" | "howler" | "livingbook" | "cards";
