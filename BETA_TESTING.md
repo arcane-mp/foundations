@@ -160,6 +160,9 @@ created test transaction after its state has been inspected.
 - With `showAllPlayers: false`, register an on-duty job group and confirm presence is the union of
   matching groups, color goes to the highest priority, and same-area members disappear across travel.
 - Connect after markers already exist and confirm replay includes only live, authorized markers.
+- With the test marker up, run `/blips route 60` and confirm the gold route on the map and minimap, and the
+  Charmed Compass on ArcaneMP `1.19.2` or newer. Walk into another area: the route must stay. Remove the
+  marker and confirm both end.
 - Drop a waypoint on the game's map and run `/blips waypoint`: it must report the spot, and the icon's
   name when dropped on one. Lift it and confirm it reports none.
 - From a test resource, share one player's map waypoint with a second player; drop, move and lift it on
@@ -171,6 +174,8 @@ created test transaction after its state has been inspected.
 
 - Open `/emotemenu` as a normal player and confirm only named server aliases are visible.
 - Play `/e popcorn`, stop it with `/e c`, and confirm another player sees both playback and release.
+- On ArcaneMP `1.20` or newer, configure a pose with the `PartialBody` channel, play it and walk, sprint and
+  mount a broom: the arms must keep moving on your screen and on another player's until `/emote stop`.
 - Favorite an emote, reconnect, switch characters, and confirm the account preference remains.
 - As a configured editor, confirm the full asset catalog appears and right-click a row to name it.
 - Restart the server and confirm the live alias edit persists; clear it and confirm a configured alias

@@ -8,7 +8,7 @@ target.
 | HMP Foundations | `0.18.0` pack and resources | Supported | All thirty resources must use the same version. |
 | HMP Gamemodes | `0.18.0` | Supported | Optional; each gamemode must match the core pack's version. |
 | ArcaneMP scripting host, minimum | `1.11` or newer | Supported | Provides the scripting capabilities listed below. ArcaneMP was called HogwartsMP in older releases. |
-| ArcaneMP scripting host, recommended | `1.18` (`@hogwartsmp/types` `1.18.0`) | Supported | Every call Foundations makes is in the `1.18.0` contract and feature-detected, so `1.16` and `1.17` hosts keep their behaviour. `1.16` removed `World.suppressLoot`; see [ArcaneMP 1.16](#arcanemp-116) and [ArcaneMP 1.17 and 1.18](#arcanemp-117-and-118) for what changes and what an older host still gets. |
+| ArcaneMP scripting host, recommended | `1.20` (`@hogwartsmp/types` `1.20.3`) | Supported | Every call Foundations makes is in the `1.20.3` contract, except `AntiCheat.grantClaims`, and feature-detected, so `1.16` to `1.19` hosts keep their behaviour. `1.16` removed `World.suppressLoot`; see [ArcaneMP 1.16](#arcanemp-116), [ArcaneMP 1.17 and 1.18](#arcanemp-117-and-118) and [ArcaneMP 1.19 and 1.20](#arcanemp-119-and-120) for what changes and what an older host still gets. |
 | MafiaHub Framework | `16.2.0` or newer | Supported | Required for the `fw://` local resource scheme. On `16.1.x` and older every resource-served page, font, and icon fails to load. |
 | Hogwarts Legacy client data | Steam build ID `20773316` | Supported baseline | The native inventory catalog declares this game-data build. Other builds require revalidation. |
 | Hogwarts Legacy, Epic Games copy | Epic Games account ID | Experimental | `hmp-core` picks the account by the host's proven `player.accountId` (`host-account`, verified) where the host supplies it, and links the client-reported Epic Games account ID (`client-epic`) below `hardwareId`. Whether a client runs on an Epic Games copy is up to the ArcaneMP launcher, and its game data needs the same revalidation as any other build. |
@@ -228,6 +228,30 @@ them override `pvpHit` or `pvpDefeat`, and never grants a reward on them. `setSp
 ArcaneMP `1.18` no longer loads paks from `Paks/~mods` or `LogicMods`. Mod content a resource relies on,
 such as the enemy classes in `hmp-npcs` `moddedEnemies` or a spell `record`, ships through CurseForge or a
 resource's `paks` folder.
+
+## ArcaneMP 1.19 and 1.20
+
+Foundations is checked against the ArcaneMP `1.20.3` contract, which removes nothing Foundations uses from
+`1.18`. Every call new in `1.19` or `1.20` is feature-detected, so an older host runs the same pack and keeps
+the behaviour it had. Game clients and servers have to be updated to `1.20` together: the two refuse to
+connect to an older version of each other.
+
+- `hmp-emotes`: a pose with the `PartialBody` channel plays with `playClip`'s `upperBody` (`1.20`), over
+  walking, sprinting, aiming and a broom, until it is stopped. An older host ignores the option and plays the
+  whole body. Abilities are unchanged.
+- `hmp-npcs`: `setAutoExecute(id, resource, enabled)` and the `autoExecute` spawn option keep the game from
+  finishing one NPC off near death (`npc.setAutoExecuteEnabled`, `1.19.2`). On an older host the call is
+  `false` and the option does nothing.
+- `hmp-blips`: `routes` draws the game's route to a marker for one player, on every supported host. Its `guide`
+  option lights the Charmed Compass (`Blips.startGuide`, `1.19.2`); an older host draws the route alone.
+
+What the server owner should know about `1.20.3`:
+
+- The server stops a resource that runs for 10 seconds without a break or uses more than 1024 MB of script
+  memory (`max-script-ms` and `max-script-heap-mb` in `server.json`; `0` turns one off).
+- The server disconnects a game that floods it with messages. Foundations clients send on a key press, a menu
+  action or a change in the game, never every frame.
+- `maxplayers` goes up to 1024 from `1.20.1`.
 
 ## Identity compatibility
 

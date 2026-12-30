@@ -16,15 +16,25 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 - `hmp-racing` saves a racer's personal best even if the track record cannot be saved.
 - `hmp-expeditions` checks every fighter's distance when the last enemy falls, so moving away while
   a teammate's XP is being saved no longer costs a fighter their reward.
+
 ### Added
 
+- `hmp-emotes` plays a pose with the `PartialBody` channel on the upper body while the player walks, sprints,
+  aims or flies a broom, on ArcaneMP `1.20` or newer. An older host plays the whole body, as before.
+- `hmp-blips` `routes` draws the game's route to a marker for one player and can light their Charmed Compass
+  along it, the compass on ArcaneMP `1.19.2` or newer. `/blips route [seconds]` tests it.
+- `hmp-npcs` `setAutoExecute` and the `autoExecute` spawn option keep the game from finishing an NPC off near
+  death, on ArcaneMP `1.19.2` or newer.
 - `hmp-webhooks` can post finished house battles (`routes.housewars`), House Cup point changes
   (`routes.housePoints`), recorded duels (`routes.duels`), and `hmp-admin` moderation actions
   (`routes.moderation`). All four routes are off by default.
 - `hmp-core` `accounts.getByIdentity(provider, subject)` finds the account an identity is linked to
   without a session, such as a player's in `playerConnecting`.
+
 ### Changed
 
+- The recommended ArcaneMP version is `1.20`, checked against the `1.20.3` contract. Older supported versions
+  keep working.
 - `hmp-admin` tells the server which players may use no-clip, on an ArcaneMP newer
   than `1.20.1` (`AntiCheat.grantClaims`). Older servers are not told and work as before.
 
