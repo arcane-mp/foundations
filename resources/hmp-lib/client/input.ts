@@ -199,7 +199,8 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
         const value = owner(raw);
         if (controlOwners.has(value.key)) throw new Error(`control owner '${value.key}' already holds a lease`);
         if (!controlOwners.size) { game.lockControls(true); nativeControlLock = true; }
-        controlOwners.set(value.key, { resource: value.resource, id: value.id });
+        const lease = { resource: value.resource, id: value.id };
+        controlOwners.set(value.key, lease);
         let released = false;
         return Object.freeze({
             resource: value.resource,
@@ -207,7 +208,7 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
             release() {
                 if (released) return false;
                 released = true;
-                return release(value);
+                return controlOwners.get(value.key) === lease && release(value);
             },
         });
     }
@@ -237,7 +238,7 @@ function createInputApi(options: { key: KeyApi; game: GameApi; console?: Console
         return () => {
             if (!active) return false;
             active = false;
-            return unregister(value.id, value.resource);
+            return shortcuts.get(value.key) === record && unregister(value.id, value.resource);
         };
     }
 

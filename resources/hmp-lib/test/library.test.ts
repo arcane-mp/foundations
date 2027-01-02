@@ -351,12 +351,68 @@ function keybindContract() {
     legacy.stop();
 }
 
+function lookupAndCleanupContract() {
+    const players = [{ id: 0, nickname: "Zero" }, { id: 2, nickname: "Two" }];
+    const playerApi = createPlayerApi(() => players);
+    assert.strictEqual(playerApi.byId(0)?.id, 0);
+    assert.strictEqual(playerApi.byId(""), null);
+    assert.strictEqual(playerApi.byId("   "), null);
+    assert.strictEqual(playerApi.byId(null as unknown as string), null);
+    assert.strictEqual(playerApi.byId(" 2 ")?.id, 2);
+    assert.strictEqual(playerApi.byId("0x2"), null);
+    assert.strictEqual(playerApi.byId("+2"), null);
+    assert.strictEqual(playerApi.byId("2e0"), null);
+    assert.strictEqual(playerApi.byId("2.0"), null);
+    assert.strictEqual(playerApi.find("#"), null);
+    assert.strictEqual(playerApi.find("# "), null);
+    assert.strictEqual(playerApi.find("#0")?.id, 0);
+
+    let clock = 0;
+    const limiter = rateLimit.create<string>({ limit: 2, windowMs: 1000, now: () => clock });
+    assert.strictEqual(limiter.check("unseen").remaining, 2);
+    assert.strictEqual(limiter.status().buckets, 0);
+    assert.strictEqual(limiter.allow("idle"), true);
+    clock = 500;
+    assert.strictEqual(limiter.check("idle").used, 1);
+    clock = 1500;
+    assert.strictEqual(limiter.check("idle").used, 0);
+    clock = 2000;
+    assert.strictEqual(limiter.sweep(), 1);
+    assert.strictEqual(limiter.status().buckets, 0);
+
+    const router = createCommandApi({ player: playerApi }).createRouter({ prefix: "[test]" });
+    const removeOld = router.register("ping", () => {});
+    assert.strictEqual(router.unregister("ping"), true);
+    router.register("ping", () => {});
+    assert.strictEqual(removeOld(), false);
+    assert.strictEqual(router.list().length, 1);
+
+    const input = createInputApi({
+        key: { bind: () => true, unbind: () => true, isDown: () => false },
+        game: { lockControls() {}, areControlsLocked: () => false },
+        events: { on() {} },
+    });
+    const oldShortcut = input.shortcuts.register({ resource: "res", id: "use", key: "e", handler: () => {} });
+    assert.strictEqual(input.shortcuts.unregister("use", "res"), true);
+    input.shortcuts.register({ resource: "res", id: "use", key: "e", handler: () => {} });
+    assert.strictEqual(oldShortcut(), false);
+    assert.strictEqual(input.shortcuts.list("res").length, 1);
+
+    const oldLease = input.controls.acquire({ resource: "res", id: "lock" });
+    assert.strictEqual(input.controls.release({ resource: "res", id: "lock" }), true);
+    input.controls.acquire({ resource: "res", id: "lock" });
+    assert.strictEqual(oldLease.release(), false);
+    assert.strictEqual(input.status().controlOwners, 1);
+    input.stop();
+}
+
 (async () => {
     sharedContracts();
     configContract();
     inputContract();
     keybindContract();
     await playerAndCommandContract();
+    lookupAndCleanupContract();
     console.log("hmp-lib source contract passed");
 })().catch((error: unknown) => {
     console.error(error);

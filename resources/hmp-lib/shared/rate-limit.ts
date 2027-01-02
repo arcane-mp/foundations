@@ -66,7 +66,10 @@ function create<K = string>(options: {
 
     function check(key: K = "global" as K): HmpRateLimitResult<K> {
         const time = now();
-        const bucket = bucketFor(key, time);
+        const bucket = buckets.get(key);
+        if (!bucket || time >= bucket.resetAt) {
+            return { key, allowed: true, limit, used: 0, remaining: limit, dropped: 0, resetAt: time + windowMs };
+        }
         return snapshot(key, bucket, bucket.used < limit);
     }
 

@@ -7,6 +7,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-lib` accepts only whole-number decimal IDs in `player.byId()` and `player.find("#")` so
+  empty values no longer match player `#0`. `rateLimit.check()` no longer creates entries or resets
+  their idle time, so old entries can still be cleaned up. Command, shortcut, and control-lease
+  disposers no longer remove newer replacements.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 

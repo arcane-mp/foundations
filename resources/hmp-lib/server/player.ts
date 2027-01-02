@@ -18,6 +18,7 @@ function createPlayerApi<P extends HmpPlayerLike>(getPlayers: () => P[]): HmpPla
     }
 
     function byId(id: number | string): P | null {
+        if (typeof id !== "number" && (typeof id !== "string" || !/^\d+$/.test(id.trim()))) return null;
         const wanted = Number(id);
         if (!Number.isSafeInteger(wanted) || wanted < 0) return null;
         return all().find((player) => Number(player.id) === wanted) || null;

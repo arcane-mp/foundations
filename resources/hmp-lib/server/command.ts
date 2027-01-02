@@ -81,7 +81,7 @@ function createCommandApi<P extends HmpPlayerLike>(options: {
             commands.set(canonical, entry);
             for (const alias of names) aliases.set(alias, canonical);
 
-            return () => unregister(canonical);
+            return () => commands.get(canonical) === entry && unregister(canonical);
         }
 
         function unregister(name: string): boolean {
