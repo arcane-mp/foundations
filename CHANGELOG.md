@@ -7,6 +7,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-audio` no longer sends a saved voice volume after the player's account changes. One failed
+  send no longer stops catalog broadcasts to other players. `hmp-audio:ready` is limited to 3
+  requests per 10 seconds per player. Voice volumes stay queued when storage is unavailable, and
+  shutdown still stops remaining sounds, banks, dialogue, and voice saves if one `stopSound()`
+  throws. Join and voice events are ignored after the resource stops.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 

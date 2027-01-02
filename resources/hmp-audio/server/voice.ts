@@ -13,6 +13,7 @@ export interface VoiceVolumeStoreOptions {
     store(): VoiceVolumeStore | null;
     now(): number;
     after(handler: () => void, ms: number): unknown;
+    cancel?(handle: unknown): void;
     /** At most one write per account in this many milliseconds; later changes wait and only the last is kept. */
     minIntervalMs: number;
     warn(message: string): void;
@@ -28,7 +29,8 @@ export function createVoiceVolumeStore(options: VoiceVolumeStoreOptions) {
     const reading = new Map<number, Promise<number | null>>();
     const lastWrite = new Map<number, number>();
     const pending = new Map<number, number>();
-    const timers = new Set<number>();
+    const timers = new Map<number, unknown>();
+    let stopped = false;
 
     async function read(accountId: number): Promise<number | null> {
         if (known.has(accountId)) return known.get(accountId) ?? null;
@@ -47,12 +49,18 @@ export function createVoiceVolumeStore(options: VoiceVolumeStoreOptions) {
         return promise;
     }
 
-    function flush(accountId: number): void {
+    function cancelTimer(accountId: number): void {
+        const handle = timers.get(accountId);
+        if (handle !== undefined) options.cancel?.(handle);
         timers.delete(accountId);
+    }
+
+    function flush(accountId: number): void {
+        cancelTimer(accountId);
         const volume = pending.get(accountId);
-        pending.delete(accountId);
         const store = options.store();
         if (volume === undefined || !store) return;
+        pending.delete(accountId);
         lastWrite.set(accountId, options.now());
         store.set(accountId, volume).catch((error: unknown) => {
             if (!pending.has(accountId) && known.get(accountId) === volume) pending.set(accountId, volume);
@@ -62,6 +70,7 @@ export function createVoiceVolumeStore(options: VoiceVolumeStoreOptions) {
 
     /** Takes a volume from a client; returns false for a value that is not a volume. */
     function save(accountId: number, value: unknown): boolean {
+        if (stopped) return false;
         const volume = roundVoiceVolume(value);
         if (volume === null) return false;
         const waiting = pending.has(accountId);
@@ -73,8 +82,8 @@ export function createVoiceVolumeStore(options: VoiceVolumeStoreOptions) {
         if (wait <= 0) {
             flush(accountId);
         } else {
-            timers.add(accountId);
-            options.after(() => flush(accountId), wait);
+            const handle = options.after(() => flush(accountId), wait);
+            timers.set(accountId, handle);
         }
         return true;
     }
@@ -86,5 +95,10 @@ export function createVoiceVolumeStore(options: VoiceVolumeStoreOptions) {
         return waiting.length;
     }
 
-    return { read, save, flush: flushAll };
+    function stop(): number {
+        stopped = true;
+        return flushAll();
+    }
+
+    return { read, save, flush: flushAll, stop };
 }

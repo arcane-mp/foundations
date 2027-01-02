@@ -75,8 +75,12 @@ function createAudioService<P extends HmpAudioPlayer>(dependencies: ServiceDepen
         if (playbacks.get(record.handle) !== record) return false;
         playbacks.delete(record.handle);
         if (record.timer) clearTimer(record.timer);
-        if (stopNative) for (const nativeId of record.nativeIds) native.stopSound(nativeId);
-        dependencies.events?.emit("hmp:audio:stopped", { playback: publicPlayback(record), explicit: stopNative });
+        if (stopNative) {
+            for (const nativeId of record.nativeIds) {
+                try { native.stopSound(nativeId); } catch (_) {}
+            }
+        }
+        try { dependencies.events?.emit("hmp:audio:stopped", { playback: publicPlayback(record), explicit: stopNative }); } catch (_) {}
         return true;
     }
 
@@ -210,9 +214,12 @@ function createAudioService<P extends HmpAudioPlayer>(dependencies: ServiceDepen
     function stopService(): void {
         if (stopped) return;
         stopped = true;
-        for (const record of [...playbacks.values()]) finalize(record, true);
-        bankRegistry.stop();
-        dialogueRegistry.stop();
+        try {
+            for (const record of [...playbacks.values()]) finalize(record, true);
+        } finally {
+            try { bankRegistry.stop(); }
+            finally { dialogueRegistry.stop(); }
+        }
     }
 
     const sounds = Object.freeze({ playAt, playOnPlayer, playForPlayer, playForPlayers, playForAll, stop, release, cleanup: cleanupSounds, get, list });

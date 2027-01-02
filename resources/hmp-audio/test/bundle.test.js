@@ -38,6 +38,21 @@ const libApi = {
     logger: { create: () => logger },
     text: { clean: (value) => String(value).trim() },
     config: { load: (_path, options) => ({ ...options.defaults, ...configured }), env: { boolean: (_value, fallback) => fallback } },
+    rateLimit: {
+        create: ({ limit }) => {
+            const counts = new Map();
+            return {
+                allow(key) {
+                    const count = counts.get(key) || 0;
+                    if (count >= limit) return false;
+                    counts.set(key, count + 1);
+                    return true;
+                },
+                reset(key) { counts.delete(key); },
+                clear() { counts.clear(); },
+            };
+        },
+    },
     command: { createRouter: () => router },
 };
 let coreApi = null;
@@ -236,6 +251,34 @@ serverHandlers.get("client:hmp-audio:voice-volume")({ id: 3, emit() {} }, { volu
 serverHandlers.get("client:hmp-audio:voice-volume")({ id: 4, emit() {} }, JSON.stringify({ volume: 0.75 }));
 serverHandlers.get("client:hmp-audio:voice-volume")({ id: 5, emit() {} }, "not json");
 assert.deepStrictEqual(savedVolumes, [[30, "hmp-audio.voiceVolume", 1.5], [40, "hmp-audio.voiceVolume", 0.75]], "a parsed and a string payload are both saved, a broken one is not");
+
+const failingPlayer = { id: 8, emit() { throw new Error("stale player"); } };
+const healthyEvents = [];
+const healthyPlayer = { id: 9, emit(name) { healthyEvents.push(name); } };
+const originalGetAll = global.PlayerManager.getAll;
+global.PlayerManager.getAll = () => [failingPlayer, healthyPlayer];
+serverExports.get("catalog").register({ resource: "smoke-cat" }, { ping: "UI_Menu_Select" });
+assert.deepStrictEqual(healthyEvents, ["hmp-audio:catalog"]);
+global.PlayerManager.getAll = originalGetAll;
+
+healthyEvents.length = 0;
+for (let index = 0; index < 4; index++) serverHandlers.get("client:hmp-audio:ready")(healthyPlayer);
+assert.strictEqual(healthyEvents.filter((name) => name === "hmp-audio:catalog").length, 3);
+serverHandlers.get("playerDisconnect")(healthyPlayer);
+serverHandlers.get("client:hmp-audio:ready")(healthyPlayer);
+assert.strictEqual(healthyEvents.filter((name) => name === "hmp-audio:catalog").length, 4);
+
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 3, emit() {} }, { volume: 1.8 });
+const savedBeforeStop = savedVolumes.length;
+const healthyBeforeStop = healthyEvents.length;
+serverHandlers.get("resourceStop")("hmp-audio");
+assert.strictEqual(savedVolumes.length, savedBeforeStop + 1);
+assert.deepStrictEqual(savedVolumes.at(-1), [30, "hmp-audio.voiceVolume", 1.8]);
+const savedAfterStop = savedVolumes.length;
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 6, emit() {} }, { volume: 2.0 });
+serverHandlers.get("client:hmp-audio:ready")(healthyPlayer);
+assert.strictEqual(savedVolumes.length, savedAfterStop);
+assert.strictEqual(healthyEvents.length, healthyBeforeStop);
 global.Imports = libImports;
 
 const clientExports = new Map();
@@ -358,7 +401,99 @@ clientHandlers.get("hmp-audio:voice-keys")(JSON.stringify({ upKey: "num8", downK
 assert.deepStrictEqual([...rows.keys()], ["num8", "num2"], "new defaults replace the old rows");
 clientHandlers.get("resourceStop")("hmp-audio");
 delete global.Keybinds;
-console.log("hmp-audio bundle contract passed");
+
+let accountForSwap = 110;
+let releaseSwapRead;
+let releaseSameRead;
+let releaseStopRead;
+const swapEvents = [];
+const sameEvents = [];
+const stopReadEvents = [];
+const shutdownSaves = [];
+const swapPlayer = { id: 11, emit(name, payload) { swapEvents.push([name, payload]); } };
+const samePlayer = { id: 12, emit(name, payload) { sameEvents.push([name, payload]); } };
+const stopReadPlayer = { id: 13, emit(name, payload) { stopReadEvents.push([name, payload]); } };
+const originalAudio = global.Audio;
+global.Audio = {
+    playSoundAt: () => 99,
+    playSoundOnPlayer: () => 99,
+    playSoundForPlayer: () => 99,
+    playSoundForAll: () => 99,
+    stopSound: () => true,
+    stopEventFor: () => "",
+    bankFor: () => "",
+    loadBank() {},
+    unloadBank() {},
+};
+global.Events = {
+    on: (name, handler) => serverHandlers.set(name, handler),
+    onClient: (name, handler) => serverHandlers.set(`client:${name}`, handler),
+    emit() {},
+};
+global.Exports = { register: (name, value) => serverExports.set(name, value) };
+global.Imports = { get: (name) => name === "hmp-core"
+    ? {
+        accounts: { getByPlayer: (target) => ({ id: target.id === 11 ? accountForSwap : target.id * 10 }) },
+        metadata: {
+            getAccount: (accountId) => new Promise((resolve) => {
+                if (accountId === 110) releaseSwapRead = () => resolve(2.2);
+                else if (accountId === 120) releaseSameRead = () => resolve(1.75);
+                else if (accountId === 130) releaseStopRead = () => resolve(2.5);
+                else resolve(null);
+            }),
+            setAccount: async (accountId, key, value) => { shutdownSaves.push([accountId, key, value]); },
+        },
+    }
+    : libImports.get(name) };
+delete require.cache[serverBundle];
+require(serverBundle);
+serverHandlers.get("hmp:character:loaded")({ session: { player: swapPlayer } });
+serverHandlers.get("hmp:character:loaded")({ session: { player: samePlayer } });
+serverHandlers.get("hmp:character:loaded")({ session: { player: stopReadPlayer } });
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 14, emit() {} }, { volume: 1.0 });
+serverHandlers.get("client:hmp-audio:voice-volume")({ id: 14, emit() {} }, { volume: 1.9 });
+accountForSwap = 120;
+releaseSwapRead();
+releaseSameRead();
+return new Promise((resolve, reject) => setImmediate(() => {
+    try {
+        assert.strictEqual(swapEvents.some(([name]) => name === "hmp-audio:voice-volume"), false);
+        assert.deepStrictEqual(sameEvents.find(([name]) => name === "hmp-audio:voice-volume"), ["hmp-audio:voice-volume", JSON.stringify({ volume: 1.75 })]);
+        const throwingStop = global.Audio.stopSound;
+        const stoppedIds = [];
+        serverExports.get("sounds").playForAll({ resource: "smoke-stop" }, "UI_Menu_Select");
+        serverExports.get("sounds").playForAll({ resource: "smoke-stop" }, "UI_Menu_Select");
+        global.Audio.stopSound = (id) => {
+            stoppedIds.push(id);
+            if (stoppedIds.length === 1) throw new Error("stopSound boom");
+            return true;
+        };
+        try {
+            serverHandlers.get("resourceStop")("hmp-audio");
+        } finally {
+            global.Audio.stopSound = throwingStop;
+        }
+        assert.strictEqual(stoppedIds.length, 2);
+        assert.deepStrictEqual(shutdownSaves, [[140, "hmp-audio.voiceVolume", 1.0], [140, "hmp-audio.voiceVolume", 1.9]]);
+        releaseStopRead();
+        const connectEvents = [];
+        serverHandlers.get("playerConnect")({ id: 15, emit(name) { connectEvents.push(name); } });
+        assert.deepStrictEqual(connectEvents, []);
+        setImmediate(() => {
+            try {
+                assert.strictEqual(stopReadEvents.some(([name]) => name === "hmp-audio:voice-volume"), false);
+                global.Audio = originalAudio;
+                global.Imports = libImports;
+                console.log("hmp-audio bundle contract passed");
+                resolve();
+            } catch (error) {
+                reject(error);
+            }
+        });
+    } catch (error) {
+        reject(error);
+    }
+}));
 }).catch((error) => {
     console.error(error);
     process.exit(1);

@@ -15,17 +15,27 @@ const Hmp = Imports.get<HmpLibServer<HmpAudioPlayer>>("hmp-lib");
 const logger = Hmp.logger.create("hmp-audio");
 const config = loadConfig(Hmp);
 let audio: ReturnType<typeof createAudioService<HmpAudioPlayer>>;
+const readyLimit = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 10_000 });
+let stopped = false;
 
 function catalogPayload(): string {
     return JSON.stringify({ aliases: Object.fromEntries(audio.catalog.list().map((entry) => [entry.alias, entry.event])) });
 }
 
-function syncCatalog(player: HmpAudioPlayer): void {
-    if (typeof player?.emit === "function") player.emit("hmp-audio:catalog", catalogPayload());
+function safeEmit(player: HmpAudioPlayer, eventName: string, payload: string): boolean {
+    if (typeof player?.emit !== "function") return false;
+    try { player.emit(eventName, payload); return true; }
+    catch { return false; }
+}
+
+function syncCatalog(player: HmpAudioPlayer, payload = catalogPayload()): void {
+    safeEmit(player, "hmp-audio:catalog", payload);
 }
 
 function broadcastCatalog(): void {
-    for (const player of PlayerManager.getAll()) syncCatalog(player);
+    if (stopped) return;
+    const payload = catalogPayload();
+    for (const player of PlayerManager.getAll()) syncCatalog(player, payload);
 }
 
 audio = createAudioService({ native: Audio, config, events: Events, onCatalogChange: broadcastCatalog });
@@ -60,19 +70,21 @@ const voiceVolumes = createVoiceVolumeStore({
     },
     now: () => Date.now(),
     after: (handler, ms) => setTimeout(handler, ms),
+    cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
     minIntervalMs: VOICE_SAVE_INTERVAL_MS,
     warn: (message) => logger.warn(message),
 });
 
 async function sendVoiceVolume(player: HmpAudioPlayer): Promise<void> {
     const accountId = accountIdOf(player);
-    if (accountId === null || typeof player?.emit !== "function") return;
+    if (stopped || accountId === null || typeof player?.emit !== "function") return;
     const volume = await voiceVolumes.read(accountId);
-    if (volume !== null) player.emit("hmp-audio:voice-volume", JSON.stringify({ volume }));
+    if (stopped || volume === null || accountIdOf(player) !== accountId) return;
+    safeEmit(player, "hmp-audio:voice-volume", JSON.stringify({ volume }));
 }
 
 Events.onClient("hmp-audio:voice-volume", (player: HmpAudioPlayer, raw: unknown) => {
-    if (!config.voiceVolume.enabled) return;
+    if (stopped || !config.voiceVolume.enabled) return;
     let payload: unknown = raw;
     if (typeof raw === "string") { try { payload = JSON.parse(raw) as unknown; } catch { payload = null; } }
     const volume = payload && typeof payload === "object" ? (payload as { volume?: unknown }).volume : null;
@@ -84,8 +96,8 @@ Events.onClient("hmp-audio:voice-volume", (player: HmpAudioPlayer, raw: unknown)
 // the player can be sent anything. The client skips keys it already has, and the volume is read from the
 // metadata once per account and kept. With voiceVolume.enabled false nothing goes out, so no key is bound.
 function sendVoice(player: HmpAudioPlayer): void {
-    if (!config.voiceVolume.enabled || typeof player?.emit !== "function") return;
-    player.emit("hmp-audio:voice-keys", JSON.stringify(config.voiceVolume));
+    if (stopped || !config.voiceVolume.enabled || typeof player?.emit !== "function") return;
+    if (!safeEmit(player, "hmp-audio:voice-keys", JSON.stringify(config.voiceVolume))) return;
     sendVoiceVolume(player).catch((error: unknown) => logger.warn(`Could not read a voice volume: ${error instanceof Error ? error.message : String(error)}`));
 }
 
@@ -95,6 +107,7 @@ Events.on("hmp:character:loaded", (payload: { session?: { player?: HmpAudioPlaye
 Events.on("loadingFinished", sendVoice);
 
 Events.onClient("hmp-audio:ready", (player: HmpAudioPlayer) => {
+    if (stopped || !readyLimit.allow(Number(player.id))) return;
     syncCatalog(player);
     sendVoice(player);
 });
@@ -118,13 +131,19 @@ function resolveCommandEvent(event: string): string | null {
     try { return audio.catalog.resolve(event); } catch { return null; }
 }
 
-Events.on("playerConnect", syncCatalog);
-Events.on("playerDisconnect", (player: HmpAudioPlayer) => audio.sounds.release({ resource: "hmp-audio", id: `command-${player.id}` }));
+Events.on("playerConnect", (player: HmpAudioPlayer) => {
+    if (!stopped) syncCatalog(player);
+});
+Events.on("playerDisconnect", (player: HmpAudioPlayer) => {
+    readyLimit.reset(Number(player.id));
+    audio.sounds.release({ resource: "hmp-audio", id: `command-${player.id}` });
+});
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === "hmp-audio") {
-        audio.stop();
-        // A volume still waiting out its save interval is written now rather than lost.
-        voiceVolumes.flush();
+        stopped = true;
+        readyLimit.clear();
+        try { audio.stop(); }
+        finally { voiceVolumes.stop(); }
     } else audio.cleanup(name);
 });
 

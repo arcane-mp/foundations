@@ -256,6 +256,44 @@ async function failedVoiceVolume(): Promise<void> {
     assert.deepStrictEqual(writes, [1.5, 1.5, 0.75, 0.75]);
 }
 
+async function pendingVoiceSaves(): Promise<void> {
+    let available = false;
+    const writes: number[] = [];
+    const store = createVoiceVolumeStore({
+        store: () => available ? { get: async () => undefined, set: async (_id, volume) => { writes.push(volume); } } : null,
+        now: () => 0,
+        after: () => 1,
+        minIntervalMs: 5_000,
+        warn: () => {},
+    });
+    assert.strictEqual(store.save(7, 1.2), true);
+    assert.strictEqual(store.flush(), 1);
+    assert.deepStrictEqual(writes, []);
+    available = true;
+    assert.strictEqual(store.flush(), 1);
+    assert.deepStrictEqual(writes, [1.2]);
+}
+
+async function voiceShutdown(): Promise<void> {
+    const writes: number[] = [];
+    const cancelled: unknown[] = [];
+    let nextTimer = 1;
+    const store = createVoiceVolumeStore({
+        store: () => ({ get: async () => undefined, set: async (_id, volume) => { writes.push(volume); } }),
+        now: () => 0,
+        after: () => nextTimer++,
+        cancel: (handle) => cancelled.push(handle),
+        minIntervalMs: 5_000,
+        warn: () => {},
+    });
+    assert.strictEqual(store.save(7, 1.2), true);
+    assert.strictEqual(store.save(7, 1.8), true);
+    assert.strictEqual(store.stop(), 1);
+    assert.deepStrictEqual(cancelled, [1]);
+    assert.deepStrictEqual(writes, [1.2, 1.8]);
+    assert.strictEqual(store.save(7, 2.0), false);
+}
+
 function configChecks(): void {
     const load = (overrides: Record<string, unknown> = {}) => loadConfig({
         text: { clean: (value: unknown) => String(value ?? "").trim() },
@@ -277,7 +315,7 @@ function configChecks(): void {
 
 run();
 configChecks();
-voiceVolumes().then(failedVoiceVolume).then(() => console.log("hmp-audio tests passed"), (error) => {
+voiceVolumes().then(failedVoiceVolume).then(pendingVoiceSaves).then(voiceShutdown).then(() => console.log("hmp-audio tests passed"), (error) => {
     console.error(error);
     process.exit(1);
 });
