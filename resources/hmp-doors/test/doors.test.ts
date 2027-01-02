@@ -738,4 +738,198 @@ async function run(): Promise<void> {
     assert.strictEqual(labelClient.diagnostic({ action: "label-off" }), false);
 }
 
-run().then(() => console.log("hmp-doors tests passed"));
+async function failedPolicySync(): Promise<void> {
+    const warnings: string[] = [];
+    const players = [
+        { id: 1, nickname: "EmitFail", emit() { throw new Error("disconnected"); } },
+        { id: 2, nickname: "LookupFail", emit() {} },
+        { id: 3, nickname: "Healthy", emit() {} },
+    ];
+    const service = createDoorService({
+        config: {
+            rules: [],
+            heldGates: {},
+            arithmancy: { share: "off" },
+            shareUnlocks: false,
+            gateSchedule: "local",
+            command: "doors",
+            enableCommands: false,
+            adminGroups: [],
+        },
+        core: {
+            sessions: {
+                get: (player: { id: number }) => ({ sessionId: `s${player.id}` }),
+                isReady: () => true,
+            },
+            characters: { active: (player: { id: number }) => ({ id: player.id * 10, accountId: player.id * 100 }) },
+            groups: {
+                effective: async (player: { id: number }) => {
+                    if (player.id === 2) throw new Error("group lookup failed");
+                    return [];
+                },
+            },
+            metadata: { getCharacter: async () => [], setCharacter: async () => {} },
+        } as never,
+        players: () => players,
+        logger: { warn: (message: unknown) => { warnings.push(String(message)); return true; }, info: () => true },
+    });
+
+    assert.strictEqual(await service.policy.sync(players[0]), null);
+    assert.strictEqual(service.status().syncedPlayers, 0);
+    assert.ok(warnings.some((message) => message.includes("disconnected")));
+
+    warnings.length = 0;
+    assert.strictEqual(await service.policy.syncAll(), 1);
+    assert.strictEqual(service.status().syncedPlayers, 1);
+    assert.ok(warnings.some((message) => message.includes("group lookup failed")));
+
+    warnings.length = 0;
+    assert.strictEqual(await service.grants.grant(players[1], "Library"), true);
+    assert.ok(warnings.some((message) => message.includes("group lookup failed")));
+    service.stop();
+}
+
+async function refusedGateShare(): Promise<void> {
+    const held = new Map<string, { locked: boolean | null; open: boolean | null }>();
+    const gateCalls: Array<[string, Record<string, boolean | null>]> = [];
+    const warnings: string[] = [];
+    let refuseUndo = false;
+    const gates = {
+        set(selector: string, state: { locked?: boolean | null; open?: boolean | null }) {
+            gateCalls.push([selector, state]);
+            if (selector.includes("RefusedSolve")) return false;
+            if (refuseUndo && selector.includes("RefusedUndo") && state.open === null) return false;
+            const prev = held.get(selector) || { locked: null, open: null };
+            const next = {
+                locked: state.locked === undefined ? prev.locked : state.locked,
+                open: state.open === undefined ? prev.open : state.open,
+            };
+            if (next.locked === null && next.open === null) held.delete(selector);
+            else held.set(selector, next);
+            return true;
+        },
+        get(selector: string) {
+            if (selector.includes("ThrowGet") || (refuseUndo && selector.includes("RefusedUndo"))) throw new Error("read failed");
+            if (selector.includes("NotOpen")) return { selector, locked: null, open: false };
+            return held.get(selector) || null;
+        },
+        list() { return [...held.entries()].map(([selector, state]) => ({ selector, ...state })); },
+    };
+    let clock = 0;
+    const service = createDoorService({
+        config: {
+            rules: [],
+            heldGates: {},
+            arithmancy: { share: "session" },
+            shareUnlocks: false,
+            gateSchedule: "local",
+            command: "doors",
+            enableCommands: false,
+            adminGroups: [],
+        },
+        core: {
+            sessions: {
+                get: (player: { id: number }) => ({ sessionId: `s${player.id}` }),
+                isReady: () => true,
+            },
+            characters: { active: (player: { id: number }) => ({ id: player.id * 10, accountId: player.id * 100 }) },
+            groups: { effective: async () => [] },
+            metadata: { getCharacter: async () => [], setCharacter: async () => {} },
+        } as never,
+        players: () => [] as Array<{ id: number; nickname: string; emit(): void }>,
+        gates: gates as never,
+        logger: { warn: (message: unknown) => { warnings.push(String(message)); return true; }, info: () => true },
+        now: () => clock,
+    });
+
+    for (let index = 0; index < 64; index++) {
+        clock += 11_000;
+        const solver = { id: 100 + index, nickname: `S${index}`, emit() {} };
+        const path = `/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_${index}`;
+        assert.strictEqual(service.gateSolved(solver, { name: `BP_Arithmancy_Door_${index}`, path }), true);
+    }
+    clock += 11_000;
+    const firstPath = "/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_0";
+    assert.strictEqual(service.gateSolved({ id: 900, nickname: "Fail", emit() {} }, { name: "BP_Arithmancy_Door_RefusedSolve", path: "/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_RefusedSolve" }), false);
+    assert.strictEqual(held.get(firstPath)?.open, true);
+
+    clock += 11_000;
+    const throwPath = "/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_ThrowGet";
+    assert.strictEqual(service.gateSolved({ id: 901, nickname: "Throw", emit() {} }, { name: "BP_Arithmancy_Door_ThrowGet", path: throwPath }), false);
+    assert.strictEqual(held.has(throwPath), false);
+    assert.strictEqual(gateCalls.some(([selector, state]) => selector === throwPath && state.open === null), true);
+    clock += 11_000;
+    const notOpenPath = "/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_NotOpen";
+    assert.strictEqual(service.gateSolved({ id: 902, nickname: "NotOpen", emit() {} }, { name: "BP_Arithmancy_Door_NotOpen", path: notOpenPath }), false);
+    assert.strictEqual(held.has(notOpenPath), false);
+    assert.strictEqual(gateCalls.some(([selector, state]) => selector === notOpenPath && state.open === null), true);
+    assert.strictEqual(held.get(firstPath)?.open, true);
+
+    clock += 11_000;
+    refuseUndo = true;
+    const refusedUndoPath = "/Game/M/M.M:PersistentLevel.BP_Arithmancy_Door_RefusedUndo";
+    assert.strictEqual(service.gateSolved({ id: 903, nickname: "RefusedUndo", emit() {} }, { name: "BP_Arithmancy_Door_RefusedUndo", path: refusedUndoPath }), false);
+    assert.strictEqual(held.get(refusedUndoPath)?.open, true);
+    assert.ok(warnings.some((message) => message.includes("refused the release")));
+    refuseUndo = false;
+    service.stop();
+    assert.strictEqual(held.has(refusedUndoPath), false);
+}
+
+async function gateCleanup(): Promise<void> {
+    const held = new Map<string, { locked: boolean | null; open: boolean | null }>();
+    const gateCalls: Array<[string, Record<string, boolean | null>]> = [];
+    const warnings: string[] = [];
+    const gates = {
+        set(selector: string, state: { locked?: boolean | null; open?: boolean | null }) {
+            gateCalls.push([selector, state]);
+            if (selector === "RefusedGate") return false;
+            const prev = held.get(selector) || { locked: null, open: null };
+            const next = {
+                locked: state.locked === undefined ? prev.locked : state.locked,
+                open: state.open === undefined ? prev.open : state.open,
+            };
+            if (next.locked === null && next.open === null) held.delete(selector);
+            else held.set(selector, next);
+            return true;
+        },
+        get(selector: string) { return held.get(selector) || null; },
+        list() { return [...held.entries()].map(([selector, state]) => ({ selector, ...state })); },
+    };
+    const service = createDoorService({
+        config: {
+            rules: [],
+            heldGates: { RefusedGate: { open: true }, AcceptedGate: { open: true } },
+            arithmancy: { share: "off" },
+            shareUnlocks: true,
+            gateSchedule: "local",
+            command: "doors",
+            enableCommands: false,
+            adminGroups: [],
+        },
+        core: {
+            sessions: { get: () => null, isReady: () => false },
+            characters: { active: () => null },
+            groups: { effective: async () => [] },
+            metadata: { getCharacter: async () => [], setCharacter: async () => {} },
+        } as never,
+        players: () => [],
+        doors: {
+            set: () => true,
+            getShareUnlocks: () => false,
+            setShareUnlocks: (value: boolean) => { if (!value) throw new Error("restore failed"); },
+        } as never,
+        gates: gates as never,
+        logger: { warn: (message: unknown) => { warnings.push(String(message)); return true; }, info: () => true },
+    });
+
+    gateCalls.length = 0;
+    service.stop();
+    assert.strictEqual(service.status().state, "stopped");
+    assert.strictEqual(gateCalls.some(([selector]) => selector === "RefusedGate"), false);
+    assert.strictEqual(gateCalls.some(([selector, state]) => selector === "AcceptedGate" && state.open === null), true);
+    assert.strictEqual(held.size, 0);
+    assert.ok(warnings.some((message) => message.includes("restore failed")));
+}
+
+run().then(failedPolicySync).then(refusedGateShare).then(gateCleanup).then(() => console.log("hmp-doors tests passed"));

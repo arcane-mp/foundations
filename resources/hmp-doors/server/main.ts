@@ -73,8 +73,14 @@ function groupChangePlayers(change: unknown): HmpDoorPlayer[] | undefined {
 }
 Events.on("hmp:groups:changed", (change: unknown) => {
     const players = groupChangePlayers(change);
-    (players ? Promise.all(players.map((player) => doors.policy.sync(player))) : doors.policy.syncAll())
-        .catch((error) => logger.warn(`Could not refresh door policies: ${messageOf(error)}`));
+    const refresh = players
+        ? Promise.allSettled(players.map((player) => doors.policy.sync(player))).then((results) => {
+            for (const result of results) {
+                if (result.status === "rejected") logger.warn(`Could not refresh door policies: ${messageOf(result.reason)}`);
+            }
+        })
+        : doors.policy.syncAll();
+    refresh.catch((error) => logger.warn(`Could not refresh door policies: ${messageOf(error)}`));
 });
 Events.on("doorUnlockRequest", (player: HmpDoorPlayer, door: DoorUnlockRequest) => {
     const id = player.id;

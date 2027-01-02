@@ -101,7 +101,7 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         if (entries.length && !native) logger?.warn("heldGates needs a HogwartsMP host with the server Gates builtin; no gate is held");
         if (!native) return [];
         return entries.filter(([selector, state]) => {
-            try { native.set(selector, state); return true; }
+            try { return native.set(selector, state) === true; }
             catch (error) { logger?.warn(`Could not hold gate '${selector}': ${messageOf(error)}`); return false; }
         });
     }
@@ -191,13 +191,29 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         if (keptShut(name, key)) return false;
         const covers = (selector: string) => selector.toLowerCase() === key || selector.toLowerCase() === name;
         if (native.list().some((held) => covers(held.selector) && (held.locked === true || held.open !== null))) return false;
-        if (sharedGates.size >= SHARE_LIMIT) evictOldest();
+        let applied = false;
+        const rollback = () => {
+            try {
+                if (native.set(path, { open: null })) return;
+                logger?.warn(`Could not undo the solved gate '${path}': host refused the release`);
+            } catch (rollbackError) {
+                logger?.warn(`Could not undo the solved gate '${path}': ${messageOf(rollbackError)}`);
+            }
+            sharedGates.set(key, { path, reporters: new Set([accountId]) });
+        };
         try {
-            if (!native.set(path, { open: true }) || native.get(path)?.open !== true) return false;
+            if (!native.set(path, { open: true })) return false;
+            applied = true;
+            if (native.get(path)?.open !== true) {
+                rollback();
+                return false;
+            }
         } catch (error) {
+            if (applied) rollback();
             logger?.warn(`Could not share the solved gate '${path}': ${messageOf(error)}`);
             return false;
         }
+        if (sharedGates.size >= SHARE_LIMIT) evictOldest();
         sharedGates.set(key, { path, reporters: new Set([accountId]) });
         sharesBy.set(accountId, (sharesBy.get(accountId) || 0) + 1);
         logger?.info?.(`${printable(player.nickname) || `#${player.id}`} (account ${accountId}) solved '${path}'; it is held open for everyone`);
@@ -282,7 +298,11 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         try {
             const resolution = await resolve(player);
             if (syncing.get(id) !== current || !current()) return null;
-            player.emit("hmp-doors:policy", JSON.stringify(resolution.policy));
+            try { player.emit("hmp-doors:policy", JSON.stringify(resolution.policy)); }
+            catch (error) {
+                logger?.warn(`Could not sync door policy to #${id}: ${messageOf(error)}`);
+                return null;
+            }
             synced.add(id);
             return resolution.policy;
         } finally {
@@ -291,8 +311,13 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
     }
 
     async function syncAll(): Promise<number> {
-        const results = await Promise.all(dependencies.players().map(sync));
-        return results.filter(Boolean).length;
+        const results = await Promise.allSettled(dependencies.players().map(sync));
+        let count = 0;
+        for (const result of results) {
+            if (result.status === "fulfilled" && result.value) count++;
+            else if (result.status === "rejected") logger?.warn(`Could not sync door policy: ${messageOf(result.reason)}`);
+        }
+        return count;
     }
 
     // A character's grants are one value read, changed and written whole, so its changes run one after another.
@@ -303,7 +328,10 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
             if (id === undefined) throw new Error("No character is active");
             if (!current()) throw new Error("The character changed before its grants were saved");
             await core.metadata.setCharacter(id, METADATA_KEY, [...new Set(values)].sort());
-            if (current()) await sync(player);
+            if (current()) {
+                try { await sync(player); }
+                catch (error) { logger?.warn(`Could not refresh door policy after saving grants for #${player.id}: ${messageOf(error)}`); }
+            }
         }
         if (id === undefined) return work(save);
         const result = (changes.get(id) || Promise.resolve()).then(() => {
@@ -359,8 +387,12 @@ function createDoorService<P extends HmpDoorPlayer>(dependencies: DoorDependenci
         forgetShared,
         status: () => ({ state: stopped ? "stopped" as const : "ready" as const, rules: config.rules.length, syncedPlayers: synced.size, uptimeMs: now() - startedAt }),
         stop: () => {
-            if (!stopped && typeof hostShareUnlocks === "boolean") dependencies.doors?.setShareUnlocks?.(hostShareUnlocks);
+            if (stopped) return;
             stopped = true;
+            if (typeof hostShareUnlocks === "boolean") {
+                try { dependencies.doors?.setShareUnlocks?.(hostShareUnlocks); }
+                catch (error) { logger?.warn(`Could not restore shareUnlocks: ${messageOf(error)}`); }
+            }
             syncing.clear();
             synced.clear();
             releaseLockLevels();

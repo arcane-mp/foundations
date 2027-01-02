@@ -86,7 +86,7 @@ export interface HmpDoorResolution<P = HmpDoorPlayer> {
 
 export interface HmpDoorPolicyApi<P = HmpDoorPlayer> {
     resolve(player: P): Promise<HmpDoorResolution<P>>;
-    // null when the player has no hmp-core session yet; hmp:session:ready syncs them.
+    // null when the player has no hmp-core session yet or sending fails; hmp:session:ready syncs them.
     sync(player: P): Promise<HmpResolvedDoorPolicy | null>;
     syncAll(): Promise<number>;
 }

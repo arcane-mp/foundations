@@ -7,6 +7,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-doors` keeps the oldest shared Arithmancy door open if a new one fails to open, and
+  releases a new hold if verifying it fails (keeping it tracked for stop cleanup if the release
+  fails). Stopping no longer releases a `heldGates` entry the host refused to hold. `policy.sync()`
+  logs a warning and returns `null` when sending fails, `policy.syncAll()` no longer rejects the
+  whole call or loses the count when one player fails, and grant updates still succeed if the
+  follow-up policy refresh fails. Locks and gates are still released if restoring `shareUnlocks`
+  fails.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 
