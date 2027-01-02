@@ -5,7 +5,7 @@ import repositoryModule = require("../server/repository");
 import permissionsModule = require("../server/permissions");
 import serviceModule = require("../server/service");
 import uiModule = require("../server/ui");
-import type { HmpAdminAuditEntry, HmpAdminBan, HmpAdminWarning } from "../types";
+import type { HmpAdminAuditEntry, HmpAdminBan, HmpAdminModerationEvent, HmpAdminWarning } from "../types";
 import type { AdminConfig, AdminRepository, Player } from "../server/internal";
 
 const { loadConfig } = configModule;
@@ -76,7 +76,7 @@ test("builds searchable transmog choices with friendly labels and exact native i
 });
 
 // host.muting: an ArcaneMP 1.16 host's Audio.setMutedEvents; left out, the host has none, as before 1.16.
-function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMpServerAudioMuting | null; noclipGrant?: boolean } = {}) {
+function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMpServerAudioMuting | null; noclipGrant?: boolean; onEmit?: (eventName: string, payload: HmpAdminModerationEvent) => unknown } = {}) {
     let nextAudit = 1;
     let nextWarning = 1;
     let nextBan = 1;
@@ -93,6 +93,8 @@ function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMp
     const transmogMutations: unknown[][] = [];
     const environmentMutations: unknown[][] = [];
     const audioMutations: string[] = [];
+    const warnLogs: string[] = [];
+    const moderationEvents: Array<{ eventName: string; payload: HmpAdminModerationEvent }> = [];
     const personalSpells = new Map<number, Set<string>>();
     const characterTransmogs = new Map<number, string>();
     const kicked = new Map<number, string>();
@@ -296,10 +298,14 @@ function setup(overrides: Partial<AdminConfig> = {}, host: { muting?: HogwartsMp
         world: world as never,
         audio: { stopAll() { audioMutations.push("stopAll"); }, muting: () => host.muting ?? null },
         noclipGrant: host.noclipGrant === false ? null : (player, granted) => { noclipGrants.push([player.id, granted]); },
-        config, logger: { debug: () => true, info: () => true, warn: () => true, error: () => true }, migrations: [],
+        config, logger: { debug: () => true, info: () => true, warn: (message: string) => { warnLogs.push(message); return true; }, error: () => true }, migrations: [],
         listPlayers: () => players, getPlayer: (id) => players.find((entry) => entry.id === id) || null,
+        emit: (eventName, payload) => {
+            moderationEvents.push({ eventName, payload });
+            return host.onEmit?.(eventName, payload);
+        },
     });
-    return { service, permissions, config, connect, sessions, verifiedAdmin, assertedAdmin, verifiedTarget, assertedTarget, audit, warnings, bans, banInputs, kicked, holds, emitted, visibility, noclipGrants, groupRows, inventoryMutations, groupMutations, jobMutations, bankMutations, spellMutations, transmogMutations, environmentMutations, audioMutations };
+    return { service, repository, permissions, config, connect, sessions, verifiedAdmin, assertedAdmin, verifiedTarget, assertedTarget, audit, warnings, bans, banInputs, kicked, holds, emitted, visibility, noclipGrants, groupRows, inventoryMutations, groupMutations, jobMutations, bankMutations, spellMutations, transmogMutations, environmentMutations, audioMutations, warnLogs, moderationEvents };
 }
 
 test("requires verified staff identity but supports session-only closed-test bootstrap", async () => {
@@ -1059,4 +1065,126 @@ test("pages the player list so every connected player can be chosen", () => {
     }
     assert.strictEqual(playerPages(32), 1);
     assert.deepStrictEqual(playerOptions([]).map((option) => option.id), ["empty"]);
+});
+
+test("emits hmp:admin:moderation after warn, kick, ban, and unban succeed", async () => {
+    const auditStatusesAtEmit: string[] = [];
+    const state = setup({}, {
+        onEmit: () => {
+            auditStatusesAtEmit.push(state.audit[state.audit.length - 1]?.status ?? "missing");
+        },
+    });
+    await state.service.ready();
+    const { service, repository, sessions, verifiedAdmin, assertedAdmin, verifiedTarget, assertedTarget, moderationEvents } = state;
+    const isoUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+    (sessions.get(verifiedTarget.id)! as { character: object | null }).character = null;
+    const warning = await service.moderation.warn(verifiedAdmin, verifiedTarget, "Spam");
+    assert.strictEqual(moderationEvents.length, 1);
+    assert.strictEqual(moderationEvents[0].eventName, "hmp:admin:moderation");
+    assert.strictEqual(moderationEvents[0].payload.action, "warn");
+    assert.strictEqual(moderationEvents[0].payload.warningId, warning.id);
+    assert.strictEqual(moderationEvents[0].payload.reason, "Spam");
+    assert.strictEqual(moderationEvents[0].payload.actorAccountId, 10);
+    assert.strictEqual(moderationEvents[0].payload.actorName, "Minerva");
+    assert.strictEqual(moderationEvents[0].payload.targetAccountId, 30);
+    assert.strictEqual(moderationEvents[0].payload.targetName, "Harry");
+    assert.match(moderationEvents[0].payload.at, isoUtc);
+
+    await service.actions.kick(verifiedAdmin, verifiedTarget, "AFK");
+    assert.strictEqual(moderationEvents.length, 2);
+    assert.strictEqual(moderationEvents[1].eventName, "hmp:admin:moderation");
+    assert.strictEqual(moderationEvents[1].payload.action, "kick");
+    assert.strictEqual(moderationEvents[1].payload.actorName, "Minerva");
+    assert.strictEqual(moderationEvents[1].payload.targetName, "Harry");
+    assert.strictEqual(moderationEvents[1].payload.reason, "AFK");
+    assert.match(moderationEvents[1].payload.at, isoUtc);
+
+    const ban = await service.moderation.ban(verifiedAdmin, verifiedTarget, "Griefing", 2);
+    assert.strictEqual(moderationEvents.length, 3);
+    assert.strictEqual(moderationEvents[2].eventName, "hmp:admin:moderation");
+    assert.strictEqual(moderationEvents[2].payload.action, "ban");
+    assert.strictEqual(moderationEvents[2].payload.banId, ban.id);
+    assert.strictEqual(moderationEvents[2].payload.actorName, "Minerva");
+    assert.strictEqual(moderationEvents[2].payload.targetName, "Harry");
+    assert.strictEqual(moderationEvents[2].payload.hours, 2);
+    assert.match(moderationEvents[2].payload.expiresAt || "", isoUtc);
+    assert.match(moderationEvents[2].payload.at, isoUtc);
+
+    const permanentBan = await service.moderation.ban(verifiedAdmin, verifiedTarget, "Permanent");
+    assert.strictEqual(moderationEvents.length, 4);
+    assert.strictEqual(moderationEvents[3].payload.banId, permanentBan.id);
+    assert.strictEqual(moderationEvents[3].payload.hours, 0);
+    assert.strictEqual(moderationEvents[3].payload.expiresAt, null);
+
+    const originalAddBan = repository.addBan;
+    repository.addBan = async (input) => ({ ...(await originalAddBan(input)), expiresAt: "2026-12-29 14:00:00" });
+    await service.moderation.ban(verifiedAdmin, verifiedTarget, "MySQL UTC", 1);
+    assert.strictEqual(moderationEvents[4].payload.expiresAt, "2026-12-29T14:00:00.000Z");
+
+    repository.addBan = async (input) => ({ ...(await originalAddBan(input)), expiresAt: new Date(NaN) });
+    await service.moderation.ban(verifiedAdmin, verifiedTarget, "Invalid date", 1);
+    assert.strictEqual(moderationEvents[5].payload.expiresAt, null);
+    repository.addBan = originalAddBan;
+
+    assert.strictEqual(await service.moderation.unban(verifiedAdmin, ban.id, "Appeal accepted"), true);
+    assert.strictEqual(moderationEvents.length, 7);
+    assert.strictEqual(moderationEvents[6].eventName, "hmp:admin:moderation");
+    assert.strictEqual(moderationEvents[6].payload.action, "unban");
+    assert.strictEqual(moderationEvents[6].payload.banId, ban.id);
+    assert.strictEqual(moderationEvents[6].payload.actorAccountId, 10);
+    assert.strictEqual(moderationEvents[6].payload.actorName, "Minerva");
+    assert.strictEqual(moderationEvents[6].payload.targetAccountId, null);
+    assert.strictEqual(moderationEvents[6].payload.targetName, null);
+    assert.strictEqual(moderationEvents[6].payload.reason, "Appeal accepted");
+    assert.match(moderationEvents[6].payload.at, isoUtc);
+    assert.deepStrictEqual(auditStatusesAtEmit, Array(7).fill("completed"));
+
+    assert.strictEqual(await service.moderation.unban(verifiedAdmin, 999, "Missing"), false);
+    assert.strictEqual(moderationEvents.length, 7);
+
+    const noSessionActor = { id: 99, nickname: "Stranger", connected: true } as Player;
+    await assert.rejects(() => service.actions.kick(noSessionActor, verifiedTarget, "Nope"), { code: "HMP_ADMIN_FORBIDDEN" });
+    await assert.rejects(() => service.moderation.warn(assertedAdmin, verifiedTarget, "Nope"), { code: "HMP_ADMIN_FORBIDDEN" });
+    await assert.rejects(() => service.actions.kick(verifiedAdmin, verifiedAdmin, "Self"), { code: "HMP_ADMIN_SELF_TARGET" });
+    await assert.rejects(() => service.moderation.ban(verifiedAdmin, verifiedAdmin, "Self", 1), { code: "HMP_ADMIN_SELF_TARGET" });
+    await assert.rejects(() => service.moderation.ban(verifiedAdmin, assertedTarget, "Unverified", 1), { code: "HMP_ADMIN_UNVERIFIED_BAN" });
+    const originalKick = verifiedTarget.kick;
+    verifiedTarget.kick = () => { throw new Error("kick failed"); };
+    await assert.rejects(() => service.actions.kick(verifiedAdmin, verifiedTarget, "Fail"), /kick failed/);
+    assert.strictEqual(moderationEvents.length, 7);
+
+    await service.moderation.ban(verifiedAdmin, verifiedTarget, "Kick throws on ban", 1);
+    assert.strictEqual(moderationEvents.length, 8);
+    assert.strictEqual(moderationEvents[7].payload.action, "ban");
+    assert.strictEqual(state.warnLogs.length, 1);
+    assert.match(state.warnLogs[0], /Could not kick banned player #3: kick failed/);
+    verifiedTarget.kick = originalKick;
+
+    const originalEmit = verifiedTarget.emit;
+    verifiedTarget.emit = () => { throw new Error("emit failed"); };
+    await service.moderation.warn(verifiedAdmin, verifiedTarget, "Emit throws on warn");
+    assert.strictEqual(moderationEvents.length, 9);
+    assert.strictEqual(moderationEvents[8].payload.action, "warn");
+    verifiedTarget.emit = originalEmit;
+});
+
+test("logs and ignores failing hmp:admin:moderation listeners", async () => {
+    const syncState = setup({}, {
+        onEmit: () => { throw new Error("sync boom"); },
+    });
+    await syncState.service.ready();
+    await syncState.service.actions.kick(syncState.verifiedAdmin, syncState.verifiedTarget, "AFK");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(syncState.warnLogs.length, 1);
+    assert.match(syncState.warnLogs[0], /sync boom/);
+
+    const asyncState = setup({}, {
+        onEmit: () => Promise.reject(new Error("async boom")),
+    });
+    await asyncState.service.ready();
+    await asyncState.service.actions.kick(asyncState.verifiedAdmin, asyncState.verifiedTarget, "AFK");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(asyncState.warnLogs.length, 1);
+    assert.match(asyncState.warnLogs[0], /async boom/);
 });

@@ -242,3 +242,12 @@ or situation where the menu lost context after a player disconnected.
   connected player, so other resources can react without tracking it themselves.
 - `ui`
 - `status`
+
+## Events
+
+- `hmp:admin:moderation`: `hmp-admin` emits this server event after a kick, warning, ban, or revoked
+  ban succeeds. The payload matches `HmpAdminModerationEvent` with `action` (`"kick"`, `"warn"`,
+  `"ban"`, or `"unban"`), `actorAccountId`, `actorName`, `targetAccountId`, `targetName`, `reason`,
+  `at`, and action-specific fields (`warningId` for `"warn"`; `banId`, `hours`, and UTC ISO 8601
+  `expiresAt` for `"ban"`; `banId` for `"unban"`). For `"unban"`, `targetAccountId` and `targetName`
+  are `null`.

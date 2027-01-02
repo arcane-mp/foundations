@@ -5,6 +5,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ## [Unreleased]
 
+### Added
+
+- `hmp-admin` emits `hmp:admin:moderation` for kicks, warnings, bans, and revoked bans.
+
 ### Fixed
 
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point

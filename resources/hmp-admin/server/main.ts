@@ -48,6 +48,7 @@ const admin = createAdminService({
     noclipGrant: typeof AntiCheat !== "undefined" && typeof AntiCheat.grantClaims === "function" ? (player, granted) => AntiCheat.grantClaims!(player, granted) : null,
     listPlayers: () => PlayerManager.getAll(),
     getPlayer: (id) => PlayerManager.getById(id) || PlayerManager.getAll().find((player) => player.id === id) || null,
+    emit: (eventName, payload) => Events.emit(eventName, payload),
 });
 const adminUi = createAdminUi({ admin, ui, banking, inventory, spells });
 

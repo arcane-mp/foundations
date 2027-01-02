@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { HmpAdminCapability, HmpAdminPlayerSummary, HmpAdminSilenceResult, HmpAdminSilenceScope, HmpAdminTravelDestination } from "../types";
+import type { HmpAdminCapability, HmpAdminModerationEvent, HmpAdminPlayerSummary, HmpAdminSilenceResult, HmpAdminSilenceScope, HmpAdminTravelDestination } from "../types";
 import type {
     AdminAudio,
     AdminConfig,
@@ -46,6 +46,22 @@ function adminError(code: string, message: string): Error & { code: string } {
     return Object.assign(new Error(message), { code });
 }
 
+function displayName(player: Player, current: HmpCoreSession): string {
+    return current.character?.name || player.nickname;
+}
+
+function isoTimestamp(value: string | Date | null | undefined): string | null {
+    if (value === null || value === undefined) return null;
+    if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString() : null;
+    const trimmed = String(value).trim();
+    if (!trimmed) return null;
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)
+        ? `${trimmed.replace(" ", "T")}Z`
+        : trimmed;
+    const parsed = Date.parse(normalized);
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+}
+
 function createAdminService(options: {
     repository: AdminRepository;
     permissions: AdminPermissions;
@@ -63,8 +79,15 @@ function createAdminService(options: {
     migrations: Parameters<AdminRepository["start"]>[0];
     listPlayers: () => Player[];
     getPlayer: (id: number) => Player | null;
+    emit?: (eventName: string, payload: HmpAdminModerationEvent) => unknown;
 }) {
-    const { repository, permissions, core, inventory, banking, characters, jobs, spells, world, audio, noclipGrant, config, logger, migrations, listPlayers, getPlayer } = options;
+    const { repository, permissions, core, inventory, banking, characters, jobs, spells, world, audio, noclipGrant, config, logger, migrations, listPlayers, getPlayer, emit } = options;
+    function emitModeration(payload: HmpAdminModerationEvent): void {
+        if (!emit) return;
+        void (async () => emit("hmp:admin:moderation", payload))().catch((error: unknown) => {
+            logger.warn(`A hmp:admin:moderation listener failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
+    }
     const pendingTeleports = new Map<string, TeleportWaiter>();
     const pendingMapTravels = new Map<string, TeleportWaiter<HogwartsMpMapTravelCompletion>>();
     const activeMoves = new Map<string, { actorId: number; targetId: number; mode: "to" | "follow" }>();
@@ -551,11 +574,26 @@ function createAdminService(options: {
         async kick(actor: Player, target: Player | number, reason: string) {
             const player = targetPlayer(target);
             if (player === actor) throw adminError("HMP_ADMIN_SELF_TARGET", "You cannot kick yourself.");
-            return audited(actor, "admin.kick", "player.kick", player, reason, {}, () => {
+            const kickReason = reasonOf(reason, "Removed by an administrator.");
+            const event = await audited(actor, "admin.kick", "player.kick", player, reason, {}, () => {
                 if (typeof player.kick !== "function") throw adminError("HMP_ADMIN_ACTION_UNAVAILABLE", "Player kicking is unavailable.");
-                player.kick(reasonOf(reason, "Removed by an administrator."));
-                return true;
+                const actorSession = session(actor);
+                const targetSession = session(player);
+                const actorName = displayName(actor, actorSession);
+                const targetName = displayName(player, targetSession);
+                player.kick(kickReason);
+                return {
+                    action: "kick" as const,
+                    actorAccountId: actorSession.account.id,
+                    actorName,
+                    targetAccountId: targetSession.account.id,
+                    targetName,
+                    reason: kickReason,
+                    at: new Date().toISOString(),
+                };
             });
+            emitModeration(event);
+            return true;
         },
         async goto(actor: Player, target: Player | number, reason = "Go to player") {
             const player = targetPlayer(target);
@@ -748,11 +786,29 @@ function createAdminService(options: {
     const moderation = Object.freeze({
         async warn(actor: Player, target: Player | number, reason: string) {
             const player = targetPlayer(target);
-            return audited(actor, "admin.warn", "moderation.warn", player, reason, {}, async () => {
-                const warning = await repository.addWarning(session(player).account.id, session(actor).account.id, reasonOf(reason, "Staff warning"));
-                player.emit("hmp-admin:warning", JSON.stringify({ id: warning.id, reason: warning.reason }));
-                return warning;
+            const result = await audited(actor, "admin.warn", "moderation.warn", player, reason, {}, async () => {
+                const actorSession = session(actor);
+                const targetSession = session(player);
+                const actorName = displayName(actor, actorSession);
+                const targetName = displayName(player, targetSession);
+                const warning = await repository.addWarning(targetSession.account.id, actorSession.account.id, reasonOf(reason, "Staff warning"));
+                try { player.emit("hmp-admin:warning", JSON.stringify({ id: warning.id, reason: warning.reason })); } catch (_) {}
+                return {
+                    warning,
+                    event: {
+                        action: "warn" as const,
+                        actorAccountId: actorSession.account.id,
+                        actorName,
+                        targetAccountId: targetSession.account.id,
+                        targetName,
+                        reason: warning.reason,
+                        warningId: warning.id,
+                        at: new Date().toISOString(),
+                    },
+                };
             });
+            emitModeration(result.event);
+            return result.warning;
         },
         async warnings(actor: Player, target: Player | number) {
             await permissions.require(actor, "admin.view");
@@ -766,18 +822,59 @@ function createAdminService(options: {
                 throw adminError("HMP_ADMIN_UNVERIFIED_BAN", "Permanent moderation requires a verified target identity.");
             }
             const duration = Math.max(0, Math.min(87600, Number(hours) || 0));
-            return audited(actor, "admin.ban", "moderation.ban", player, reason, { hours: duration }, async () => {
+            const result = await audited(actor, "admin.ban", "moderation.ban", player, reason, { hours: duration }, async () => {
+                const actorSession = session(actor);
+                const actorName = displayName(actor, actorSession);
+                const targetName = displayName(player, targetSession);
                 const ban = await repository.addBan({
                     accountId: targetSession.account.id, provider: targetSession.principal.provider, subject: targetSession.principal.subject,
-                    trust: targetSession.principal.trust, actorAccountId: session(actor).account.id, reason: reasonOf(reason, "Banned by an administrator"),
+                    trust: targetSession.principal.trust, actorAccountId: actorSession.account.id, reason: reasonOf(reason, "Banned by an administrator"),
                     expiresInSeconds: duration > 0 ? Math.round(duration * 3600) : null,
                 });
-                player.kick?.(`Banned: ${ban.reason}`);
-                return ban;
+                try { player.kick?.(`Banned: ${ban.reason}`); }
+                catch (error) { logger.warn(`Could not kick banned player #${player.id}: ${error instanceof Error ? error.message : String(error)}`); }
+                return {
+                    ban,
+                    event: {
+                        action: "ban" as const,
+                        actorAccountId: actorSession.account.id,
+                        actorName,
+                        targetAccountId: targetSession.account.id,
+                        targetName,
+                        reason: ban.reason,
+                        banId: ban.id,
+                        hours: duration,
+                        expiresAt: isoTimestamp(ban.expiresAt),
+                        at: new Date().toISOString(),
+                    },
+                };
             });
+            emitModeration(result.event);
+            return result.ban;
         },
         async unban(actor: Player, banId: number, reason: string) {
-            return audited(actor, "admin.ban", "moderation.unban", null, reason, { banId }, () => repository.revokeBan(Math.trunc(Number(banId)), session(actor).account.id, reasonOf(reason, "Ban revoked")));
+            const normalizedId = Math.trunc(Number(banId));
+            const revokeReason = reasonOf(reason, "Ban revoked");
+            const result = await audited(actor, "admin.ban", "moderation.unban", null, reason, { banId }, async () => {
+                const actorSession = session(actor);
+                const actorName = displayName(actor, actorSession);
+                const revoked = await repository.revokeBan(normalizedId, actorSession.account.id, revokeReason);
+                return {
+                    revoked,
+                    event: revoked ? {
+                        action: "unban" as const,
+                        actorAccountId: actorSession.account.id,
+                        actorName,
+                        targetAccountId: null,
+                        targetName: null,
+                        reason: revokeReason,
+                        banId: normalizedId,
+                        at: new Date().toISOString(),
+                    } : null,
+                };
+            });
+            if (result.event) emitModeration(result.event);
+            return result.revoked;
         },
         async bans(actor: Player, limit = config.auditPageSize) {
             await permissions.require(actor, "admin.ban");

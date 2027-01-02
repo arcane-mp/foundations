@@ -175,6 +175,22 @@ export interface HmpAdminEnvironmentActionsApi<P = HmpAdminPlayer> {
     restoreAmbience(actor: P, scope: HmpAdminSilenceScope, reason?: string): Promise<HmpAdminSilenceResult>;
 }
 
+export type HmpAdminModerationAction = "kick" | "warn" | "ban" | "unban";
+
+export interface HmpAdminModerationEvent {
+    action: HmpAdminModerationAction;
+    actorAccountId: number;
+    actorName: string;
+    targetAccountId: number | null;
+    targetName: string | null;
+    reason: string;
+    banId?: number;
+    warningId?: number;
+    hours?: number;
+    expiresAt?: string | null;
+    at: string;
+}
+
 export interface HmpAdminModerationApi<P = HmpAdminPlayer> {
     warn(actor: P, target: P | number, reason: string): Promise<HmpAdminWarning>;
     warnings(actor: P, target: P | number): Promise<HmpAdminWarning[]>;
