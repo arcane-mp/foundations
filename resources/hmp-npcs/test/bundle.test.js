@@ -5,13 +5,15 @@ const exportsMap = new Map();
 const handlers = new Map();
 let nextId = 10;
 const emitted = [];
+const warnings = [];
+let emitThrow = false;
 const walks = [];
 global.Exports = { register: (name, value) => exportsMap.set(name, value) };
 const GHOUL = "/GhoulMod/Enemies/BP_Ghoul.BP_Ghoul_C";
-global.Imports = { get: () => ({ logger: { create: () => ({ info() {}, warn() {}, error() {}, debug() {} }) }, config: { load: (_path, options) => ({ ...options.defaults, moddedEnemies: [GHOUL] }) } }) };
+global.Imports = { get: () => ({ logger: { create: () => ({ info() {}, warn: (msg) => warnings.push(String(msg)), error() {}, debug() {} }) }, config: { load: (_path, options) => ({ ...options.defaults, moddedEnemies: [GHOUL] }) } }) };
 // An ArcaneMP 1.16 host, whose NPC.create takes a mod's enemy class.
 global.ExecutionEnvironment = { modVersion: "1.16.2" };
-global.Events = { on: (name, handler) => handlers.set(name, handler), emit: (name, payload) => emitted.push({ name, payload }) };
+global.Events = { on: (name, handler) => handlers.set(name, handler), emit: (name, payload) => { emitted.push({ name, payload }); if (emitThrow) throw new Error("sync emit failed"); } };
 const spawns = [];
 const owners = [];
 // In the map the smoke NPC is moved to below, which a claim must share.
@@ -65,6 +67,17 @@ handlers.get("npcDied")(10);
 assert.strictEqual(exportsMap.get("status")().managed, 0);
 const ghoul = exportsMap.get("spawn")({ resource: "smoke", enemyId: GHOUL, position: { x: 0, y: 0, z: 0 } });
 assert.strictEqual(ghoul.enemyId, GHOUL);
+emitThrow = true;
+handlers.get("npcWaypoint")({ id: ghoul.id }, 0, 1);
+emitThrow = false;
+assert.ok(warnings.some((message) => message.includes("A hmp:npcs:waypoint listener failed")));
+handlers.get("resourceStop")("my.mod");
+assert.strictEqual(exportsMap.get("status")().managed, 1);
+handlers.get("resourceStop")("smoke");
+assert.strictEqual(exportsMap.get("status")().managed, 0);
+handlers.get("resourceStop")("hmp-npcs");
+assert.strictEqual(exportsMap.get("status")().state, "stopped");
+handlers.get("resourceStop")("other");
 require(path.resolve(__dirname, "..", "dist", "client.js"));
 
 console.log("hmp-npcs bundle contract passed");

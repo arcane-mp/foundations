@@ -480,4 +480,122 @@ assert.strictEqual(combat.playerDied(1, undefined), false);
 assert.strictEqual(combat.died(troll.id), true);
 assert.strictEqual(combat.playerDamaged(1, 5, troll.id), false, "a dead NPC leaves the registry");
 
+let guardOwnerAnswer: boolean | undefined = true;
+const guardTimers: Array<() => void> = [];
+let throwNpcId = false;
+let guardHandle: { id: number; health: number; alive: boolean };
+const guardHealths: number[] = [];
+const guardService = createNpcsService({
+    config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
+    native: {
+        create(enemyId: string) {
+            const npc = native.create(enemyId, 0, 0, 0);
+            const realId = npc.id;
+            const handle = Object.assign(npc, {
+                setHealth(value: number) { guardHealths.push(value); npc.health = value; },
+                setOwner() { return guardOwnerAnswer; },
+            });
+            Object.defineProperty(handle, "id", {
+                get() {
+                    if (throwNpcId) throw new Error("handle gone");
+                    return realId;
+                },
+            });
+            guardHandle = handle;
+            return handle;
+        },
+    },
+    later: (callback) => { guardTimers.push(callback); },
+});
+const guarded = guardService.spawn({ resource: "arena", enemyId: "Wolf", position: origin, maxHealth: 100, health: 40 });
+guardHealths.length = 0;
+assert.strictEqual(guardService.setOwner(guarded.id, "arena", 1), true);
+const firstGuardTimers = guardTimers.splice(0);
+assert.strictEqual(firstGuardTimers.length, 2);
+guardOwnerAnswer = false;
+assert.strictEqual(guardService.setOwner(guarded.id, "arena", 2), false);
+guardHandle!.health = 90;
+firstGuardTimers[0]();
+assert.deepStrictEqual(guardHealths, [40], "a refused hand-off keeps the previous guard");
+guardOwnerAnswer = true;
+guardHandle!.health = 0;
+assert.strictEqual(guardService.setOwner(guarded.id, "arena", 2), true);
+guardHandle!.health = 100;
+firstGuardTimers[1]();
+assert.deepStrictEqual(guardHealths, [40], "an accepted zero-health hand-off clears the previous guard");
+guardHandle!.health = 50;
+assert.strictEqual(guardService.setOwner(guarded.id, "arena", 1), true);
+const removedHandleTimers = guardTimers.splice(0);
+throwNpcId = true;
+removedHandleTimers.forEach((run) => run());
+throwNpcId = false;
+assert.strictEqual(guardHealths.length, 1);
+assert.strictEqual(guardService.setOwner(guarded.id, "arena", 2), true);
+const diedTimers = guardTimers.splice(0);
+assert.strictEqual(guardService.died(guarded.id), true);
+guardHandle!.health = 100;
+diedTimers.forEach((run) => run());
+assert.strictEqual(guardHealths.length, 1);
+
+let claimClock = 10_000;
+let claimNowCalls = 0;
+const claimFighters = new Map([
+    [10, { id: 10, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: overland }],
+    [11, { id: 11, position: { x: 0, y: 0, z: 0 }, virtualWorld: 0, location: overland }],
+]);
+const rateService = createNpcsService({
+    config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
+    native: arena,
+    player: (id) => claimFighters.get(id) || null,
+    now: () => { claimNowCalls++; return claimClock; },
+});
+const rateTarget = rateService.spawn({ resource: "arena", enemyId: "Wolf", position: origin });
+assert.strictEqual(rateService.spellHit(-1, rateTarget.id, "Confringo", 1), false);
+assert.strictEqual(claimNowCalls, 0);
+for (let i = 0; i < 20; i++) {
+    assert.strictEqual(rateService.spellHit(10, rateTarget.id, "Confringo", 1), true);
+    assert.strictEqual(rateService.playerDamaged(10, 1, rateTarget.id), true);
+}
+for (let i = 0; i < 3; i++) assert.strictEqual(rateService.playerDied(10, rateTarget.id), true);
+assert.strictEqual(rateService.spellHit(10, rateTarget.id, "Confringo", 1), false);
+assert.strictEqual(rateService.playerDamaged(10, 1, rateTarget.id), false);
+assert.strictEqual(rateService.playerDied(10, rateTarget.id), false);
+for (let i = 0; i < 20; i++) assert.strictEqual(rateService.spellHit(11, rateTarget.id, "Confringo", 1), true);
+assert.strictEqual(rateService.spellHit(11, rateTarget.id, "Confringo", 1), false);
+rateService.playerLeft(10);
+assert.strictEqual(rateService.spellHit(10, rateTarget.id, "Confringo", 1), true);
+assert.strictEqual(rateService.playerDamaged(10, 1, rateTarget.id), true);
+assert.strictEqual(rateService.playerDied(10, rateTarget.id), true);
+assert.strictEqual(rateService.spellHit(11, rateTarget.id, "Confringo", 1), false);
+
+const stopEvents: string[] = [];
+let reentrantService!: ReturnType<typeof createNpcsService>;
+reentrantService = createNpcsService({
+    config: { maximumManagedNpcs: 4, maximumPerResource: 4 },
+    native: {
+        create(enemyId: string) {
+            const npc = native.create(enemyId, 0, 0, 0);
+            return Object.assign(npc, {
+                destroy() {
+                    stopEvents.push(`status:${reentrantService.status().state}`);
+                    stopEvents.push(`forward:${reentrantService.moveEnded(npc.id, "stopped")}`);
+                },
+            });
+        },
+    },
+    emit: (name) => stopEvents.push(name),
+});
+reentrantService.spawn({ resource: "alpha", enemyId: "Wolf", position: origin });
+reentrantService.spawn({ resource: "beta", enemyId: "Wolf", position: origin });
+assert.strictEqual(reentrantService.cleanup("my.mod"), 0);
+assert.strictEqual(reentrantService.cleanup(null), 0);
+assert.throws(() => reentrantService.clear("my.mod"), /resource name/);
+assert.strictEqual(reentrantService.cleanup("alpha"), 1);
+stopEvents.length = 0;
+reentrantService.stop();
+assert.deepStrictEqual(stopEvents, ["status:stopped", "forward:false"]);
+assert.strictEqual(reentrantService.cleanup("beta"), 0);
+reentrantService.stop();
+assert.strictEqual(reentrantService.status().managed, 0);
+
 console.log("hmp-npcs tests passed");

@@ -24,7 +24,13 @@ const service = createNpcsService({
     config,
     native: NPC,
     moddedEnemies,
-    emit: (eventName, payload) => { void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error)); },
+    emit: (eventName, payload) => {
+        try {
+            void Promise.resolve(Events.emit(eventName, payload)).catch((error: unknown) => logger.warn(`A ${eventName} listener failed`, error));
+        } catch (error) {
+            logger.warn(`A ${eventName} listener failed`, error);
+        }
+    },
     player: (id) => PlayerManager.getById(id),
 });
 
@@ -54,7 +60,7 @@ Events.on("playerLocationChanged", (player: { id: number }) => service.located(N
 Events.on("playerDisconnect", (player: { id: number }) => service.playerLeft(Number(player?.id)));
 Events.on("resourceStop", (name?: string) => {
     if (!name || name === RESOURCE) service.stop();
-    else service.clear(name);
+    else service.cleanup(name);
 });
 
 const status = service.status();

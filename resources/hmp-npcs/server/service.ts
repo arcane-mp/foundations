@@ -48,6 +48,7 @@ interface NpcsService extends HmpNpcs {
     located(playerId: number): void;
     /** The host's playerDisconnect: a pending spawn owner's map is no longer theirs to name. */
     playerLeft(playerId: number): void;
+    cleanup(resource: unknown): number;
     stop(): void;
 }
 
@@ -55,6 +56,7 @@ const GAITS = ["walk", "jog", "sprint"] as const;
 const LOOPS = ["once", "loop", "pingpong"] as const;
 const IDLES = ["native", "stand", "wander"] as const;
 const MAXIMUM_WAYPOINTS = 64;
+const RESOURCE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 /** How far from the player a claimed NPC may stand: a ranged attacker's or a long cast's reach, with room for a knock-back. */
 const CLAIM_RANGE_CM = 15_000;
 /** Claims a player may make of each kind per window; the host sums one NPC's hits within a frame. */
@@ -66,7 +68,7 @@ const AREA_LEARN_MS = 60_000;
 const HAND_OFF_CHECKS_MS = [1000, 3000];
 
 function resourceName(value: unknown): string {
-    if (typeof value !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value)) {
+    if (typeof value !== "string" || !RESOURCE_NAME.test(value)) {
         throw new TypeError("NPC resource must be a non-empty resource name up to 64 characters");
     }
     return value;
@@ -215,6 +217,11 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         return ids.length;
     }
 
+    function cleanup(resource: unknown): number {
+        if (state === "stopped" || typeof resource !== "string" || !RESOURCE_NAME.test(resource)) return 0;
+        return clear(resource);
+    }
+
     function setVirtualWorld(id: number, resource: string, world: number, map?: string): boolean {
         ensureReady();
         const owner = resourceName(resource);
@@ -271,13 +278,14 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         // The contract answers false for a refusal. Anything else counts as taken: reading an unanswered call as a
         // refusal would have a caller try the next player, and every such call would move the AI again.
         if (npc.setOwner!(playerId || null) === false) return false;
+        entry.handOff = undefined;
         // A hand-off must not heal it: a new owner's client may refill it to its maximum, so health above what it had
         // is set back. Health reads 0 until an owner has reported it; then there is nothing to keep.
         if (Number.isFinite(before) && before > 0 && typeof npc.setHealth === "function") {
             const guard = { health: before };
             entry.handOff = guard;
-            keepHealth(entry, guard);
-            for (const ms of HAND_OFF_CHECKS_MS) later(() => keepHealth(entry, guard), ms);
+            keepHealth(key, entry, guard);
+            for (const ms of HAND_OFF_CHECKS_MS) later(() => keepHealth(key, entry, guard), ms);
         }
         return true;
     }
@@ -294,8 +302,8 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
     }
 
     /** Sets an NPC back to the health its latest hand-off started from, when it has more and is still alive. */
-    function keepHealth(entry: ManagedNpc, guard: { health: number }): void {
-        if (state === "stopped" || entry.handOff !== guard || managed.get(entry.npc.id) !== entry) return;
+    function keepHealth(npcId: number, entry: ManagedNpc, guard: { health: number }): void {
+        if (state === "stopped" || entry.handOff !== guard || managed.get(npcId) !== entry) return;
         try {
             const npc = entry.npc;
             if (npc.alive && Number(npc.health) > guard.health) npc.setHealth(guard.health);
@@ -369,7 +377,7 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
 
     /** Relays a client's combat claim about a managed NPC once it is possible and within the claimant's rate. */
     function relay(kind: keyof typeof CLAIM_RATES, playerId: number, npcId: unknown, detail: Record<string, unknown>): boolean {
-        if (state === "stopped" || !Number.isSafeInteger(playerId) || !withinRate(kind, playerId)) return false;
+        if (state === "stopped" || !Number.isSafeInteger(playerId) || playerId < 0 || !withinRate(kind, playerId)) return false;
         const entry = claimed(npcId, playerId);
         if (!entry) return false;
         emit?.(`hmp:npcs:${kind}`, { npc: snapshot(entry), ...detail });
@@ -546,6 +554,9 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         },
         playerLeft(playerId: number) {
             for (const entry of managed.values()) if (entry.pendingArea?.owner === playerId) entry.pendingArea = undefined;
+            if (Number.isSafeInteger(playerId) && playerId >= 0) {
+                for (const kind of Object.keys(CLAIM_RATES)) claimWindows.delete(`${kind}:${playerId}`);
+            }
         },
         waypoint: (id: number, index: number, lap: number) => forward(id, "hmp:npcs:waypoint", { index, lap }),
         moveEnded: (id: number, reason: HmpNpcMoveEndReason) => forward(id, "hmp:npcs:moveEnded", { reason }),
@@ -561,14 +572,16 @@ export function createNpcsService(options: NpcsServiceOptions): NpcsService {
         playerDied(playerId: number, killerNpcId: unknown) {
             return killerNpcId === null || killerNpcId === undefined ? false : relay("playerKilled", playerId, killerNpcId, { playerId });
         },
+        cleanup,
         stop() {
             if (state === "stopped") return;
-            for (const entry of managed.values()) {
-                try { entry.npc.destroy(); } catch { /* Best effort shutdown. */ }
-            }
+            const entries = [...managed.values()];
+            state = "stopped";
             managed.clear();
             claimWindows.clear();
-            state = "stopped";
+            for (const entry of entries) {
+                try { entry.npc.destroy(); } catch { /* Best effort shutdown. */ }
+            }
         },
     });
 }

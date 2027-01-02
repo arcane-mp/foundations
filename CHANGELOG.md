@@ -7,6 +7,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-npcs` clears a player's combat-claim limits when they disconnect, so a reused player ID starts
+  fresh. Other resources can stop without causing an error, whatever their name or if `hmp-npcs` has
+  already stopped. An older health check no longer lowers an NPC's health after a new owner takes
+  over or the NPC is removed, or fails if the handle is gone. Errors from event listeners are
+  logged, and no NPC events are sent during shutdown.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 
