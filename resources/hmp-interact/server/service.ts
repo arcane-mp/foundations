@@ -83,6 +83,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     const resendNearby = new Set<number>();
     /** During a scan, each followed entity as resolved once for every player; null outside a scan. */
     let scanResolved: Map<string, ReturnType<InteractEntities["resolve"]>> | null = null;
+    let scanSource: Pick<InteractEntities, "resolve"> | undefined;
     let warnedEntities = false;
     let warnedRides = false;
     let entityTimer: unknown;
@@ -145,7 +146,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         let found: ReturnType<InteractEntities["resolve"]> = null;
         if (scanResolved?.has(key)) found = scanResolved.get(key) || null;
         else {
-            try { found = dependencies.entities?.resolve(followed.kind, followed.id) || null; }
+            try { found = (scanSource || dependencies.entities)?.resolve(followed.kind, followed.id) || null; }
             catch (_) { found = null; }
             scanResolved?.set(key, found);
         }
@@ -647,8 +648,9 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         if (stopped || !entityPrompts) return 0;
         const followed = [...interactions.values()].filter((definition) => definition.entity);
         scanResolved = new Map();
+        scanSource = dependencies.entities?.snapshot?.();
         try { return scanPlayers(followed); }
-        finally { scanResolved = null; }
+        finally { scanResolved = null; scanSource = undefined; }
     }
 
     function scanPlayers(followed: HmpInteractionDefinition<P>[]): number {
@@ -658,11 +660,12 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             if (!Number.isSafeInteger(owner)) continue;
             const current = new Map<string, number>();
             const virtualWorld = Number(player.virtualWorld || 0);
+            const position = player.position;
             let location: ReturnType<typeof locationContext>;
             let locationRead = false;
             for (const definition of followed) {
                 if (definition.virtualWorld !== undefined && definition.virtualWorld !== virtualWorld) continue;
-                if (!player.position || !canRide(player, definition)) continue;
+                if (!position || !canRide(player, definition)) continue;
                 if (!locationRead) {
                     location = locationContext(player);
                     locationRead = true;
@@ -670,7 +673,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
                 if (!matchesContext(definition, location)) continue;
                 const anchor = anchorOf(player, definition);
                 if (!anchor) continue;
-                const measured = distance(player.position, anchor);
+                const measured = distance(position, anchor);
                 if (Number.isFinite(measured) && measured <= (definition.promptDistance || definition.radius || 250)) current.set(definition.id, Math.round(measured));
             }
             const previous = nearby.get(owner) || new Map<string, number>();

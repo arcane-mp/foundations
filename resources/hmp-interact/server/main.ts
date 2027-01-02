@@ -23,12 +23,30 @@ function manager(kind: Exclude<HmpInteractionEntityKind, "player">): EntityManag
     return typeof CharacterManager === "undefined" ? undefined : CharacterManager;
 }
 
+function describe(found: LiveEntity | null | undefined) {
+    return found ? { position: found.position, virtualWorld: found.virtualWorld, handle: found } : null;
+}
+
 const entities: InteractEntities = {
+    snapshot() {
+        const listed = new Map<string, Map<number, LiveEntity>>();
+        return {
+            resolve(kind, id) {
+                if (kind === "player") return entities.resolve(kind, id);
+                let byId = listed.get(kind);
+                if (!byId) {
+                    byId = new Map((manager(kind)?.getAll() || []).map((entity) => [entity.id, entity]));
+                    listed.set(kind, byId);
+                }
+                return describe(byId.get(id));
+            },
+        };
+    },
     resolve(kind, id) {
         const found: LiveEntity | null | undefined = kind === "player"
             ? (typeof PlayerManager.getById === "function" ? PlayerManager.getById(id) : PlayerManager.getAll().find((player) => player.id === id))
             : manager(kind)?.getAll().find((entity) => entity.id === id);
-        return found ? { position: found.position, virtualWorld: found.virtualWorld, handle: found } : null;
+        return describe(found);
     },
 };
 const interact = createInteractService<HmpInteractPlayer>({

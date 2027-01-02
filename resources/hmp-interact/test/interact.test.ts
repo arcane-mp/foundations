@@ -652,7 +652,7 @@ test("client sits on the server's seat, stands up on F and hands back a seat it 
 });
 
 /** A service whose moving interactions follow the entities in `live`, as the host's managers list them. */
-function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = {}) {
+function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean; snapshots?: boolean } = {}) {
     let clock = 1000;
     const live = new Map<string, { position: { x: number; y: number; z: number }; virtualWorld?: number; handle?: unknown }>();
     const make = (id: number): TestPlayer => ({
@@ -667,6 +667,8 @@ function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = 
     let ticks = 0;
     let cleared = false;
     let resolves = 0;
+    let snapshots = 0;
+    const resolve = (kind: string, id: number) => { resolves++; return live.get(`${kind}:${id}`) || null; };
     const warnings: unknown[] = [];
     const notices: unknown[] = [];
     const service = createInteractService<TestPlayer>({
@@ -675,7 +677,7 @@ function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = 
         ui: { notify: (_player: TestPlayer, value: unknown) => { notices.push(value); return true; }, context: async () => null, progress: async () => true } as never,
         players: () => [first, second],
         events: { emit() {} },
-        entities: options.resolver === false ? undefined : { resolve: (kind, id) => { resolves++; return live.get(`${kind}:${id}`) || null; } },
+        entities: options.resolver === false ? undefined : { resolve, ...(options.snapshots ? { snapshot: () => { snapshots++; return { resolve }; } } : {}) },
         entityPrompts: options.entityPrompts,
         entityScanMs: 250,
         timers: { setInterval: () => { ticks++; return 1; }, clearInterval: () => { cleared = true; } },
@@ -687,7 +689,7 @@ function movingSetup(options: { entityPrompts?: boolean; resolver?: boolean } = 
     const snapshot = (player: TestPlayer) => JSON.parse(String(player.messages.filter((message) => message.event === "hmp-interact:snapshot").at(-1)?.payload)) as { interactions: Array<Record<string, unknown>> };
     return {
         service, first, second, live, near, snapshot, warnings, notices,
-        uses: () => uses, ticks: () => ticks, cleared: () => cleared, resolves: () => resolves,
+        uses: () => uses, ticks: () => ticks, cleared: () => cleared, resolves: () => resolves, snapshots: () => snapshots,
         handler: () => { uses++; },
         advance(milliseconds: number) { clock += milliseconds; },
     };
@@ -807,6 +809,24 @@ test("a scan resolves each followed entity once, however many players it measure
     state.live.set("npc:42", { position: { x: 400, y: 0, z: 0 } });
     state.service.scanEntities();
     assert.deepStrictEqual(state.near(state.first).at(-1)?.near, [], "the next scan resolves it afresh");
+});
+
+test("a scan reads each player's position once and takes one entity snapshot", () => {
+    const state = movingSetup({ snapshots: true });
+    for (const id of [1, 2, 3]) {
+        state.live.set(`npc:${id}`, { position: { x: 100 * id, y: 0, z: 0 } });
+        state.service.register({ id: `talk.${id}`, resource: "test", label: "Talk", entity: { kind: "npc", id }, radius: 250, handler: state.handler });
+    }
+    let reads = 0;
+    const position = state.first.position;
+    Object.defineProperty(state.first, "position", { get() { reads++; return position; } });
+    state.service.scanEntities();
+    assert.deepStrictEqual(state.near(state.first).at(-1)?.near, [{ id: "talk.1", distance: 100 }, { id: "talk.2", distance: 200 }]);
+    assert.deepStrictEqual([reads, state.snapshots()], [1, 1]);
+    state.live.set("npc:3", { position: { x: 50, y: 0, z: 0 } });
+    state.service.scanEntities();
+    assert.strictEqual(state.near(state.first).at(-1)?.near.length, 3, "the next scan takes a fresh snapshot");
+    assert.deepStrictEqual([reads, state.snapshots()], [2, 2]);
 });
 
 test("moving interactions stay inert when configured off or on a host that cannot resolve entities", async () => {

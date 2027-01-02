@@ -98,6 +98,7 @@ export interface InteractCharacters {
 export interface InteractEntities {
     /** `handle` is the host's own entity, which a seat on a world object hands to `player.attachTo`. */
     resolve(kind: HmpInteractionEntityKind, id: number): { position: HmpInteractVector3; virtualWorld?: number; handle?: unknown } | null;
+    snapshot?(): Pick<InteractEntities, "resolve">;
 }
 
 export interface InteractTimers {
