@@ -9,6 +9,8 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
+- `hmp-interact` lists each entity kind once per moving-prompt scan and reads each player's position once,
+  instead of once per followed entity.
 
 ## [0.19.0] - 2026-12-30
 
