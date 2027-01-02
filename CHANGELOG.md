@@ -7,6 +7,11 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-pvp` finishes stopping when a send to a player fails, always attempts to turn lethal mode
+  off and notifies observers once when it was on. A failed mode change no longer reports success.
+  Old rule disposers and names containing `:` no longer remove another rule. `/pvp lethal` accepts
+  only `on` or `off` (defaulting to `on` when omitted), and does nothing if the player leaves,
+  reconnects or changes character during the permission check.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 
