@@ -7,6 +7,10 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-webhooks` rejects redirects and Discord webhook URLs with credentials, custom ports, or
+  extra path segments, no longer schedules backoff timers after shutdown, cancels unread response
+  bodies, clears spell-alert cooldowns on disconnect or session end, and filters gauntlet
+  completions with `routes.gauntlet.only`.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 

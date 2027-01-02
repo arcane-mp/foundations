@@ -55,7 +55,7 @@ function createWebhookService(options: ServiceOptions): WebhookService {
     const fetchRequest = options.fetch || fetch;
     // Backoff and cooldown waits; stop() wakes them so no timer outlives the resource.
     const sleeping = new Map<ReturnType<typeof setTimeout>, () => void>();
-    const sleep = options.sleep || ((milliseconds: number): Promise<void> => new Promise((resolve) => {
+    const sleep = options.sleep || ((milliseconds: number): Promise<void> => isStopped() ? Promise.resolve() : new Promise((resolve) => {
         const timer = setTimeout(() => { sleeping.delete(timer); resolve(); }, milliseconds);
         sleeping.set(timer, resolve);
     }));
@@ -101,16 +101,36 @@ function createWebhookService(options: ServiceOptions): WebhookService {
                     method: "POST",
                     headers: outgoing.headers,
                     body: outgoing.body,
+                    redirect: "error",
                     signal: controller.signal,
                 });
+                const cancelBody = () => { if (!response.bodyUsed) void response.body?.cancel().catch(() => undefined); };
                 runtime.lastStatus = response.status;
-                if (response.ok) return { ok: true, status: response.status, error: "" };
+                if (response.ok) {
+                    cancelBody();
+                    return { ok: true, status: response.status, error: "" };
+                }
                 const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
                 if (retryable && attempt < destination.maxAttempts) {
-                    const providerDelay = response.status === 429 ? await provider.retryAfter(response) : null;
-                    await sleep(providerDelay ?? backoff(destination, attempt));
+                    let delay = backoff(destination, attempt);
+                    if (response.status === 429) {
+                        let providerDelay: number | null;
+                        try {
+                            providerDelay = await provider.retryAfter(response);
+                        } finally {
+                            cancelBody();
+                        }
+                        if (isStopped()) return { ok: false, status: null, error: "resource stopped" };
+                        if (providerDelay !== null && Number.isFinite(providerDelay)) {
+                            delay = Math.max(0, providerDelay);
+                        }
+                    } else {
+                        cancelBody();
+                    }
+                    await sleep(delay);
                     continue;
                 }
+                cancelBody();
                 return { ok: false, status: response.status, error: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}` };
             } catch (error) {
                 if (isStopped()) return { ok: false, status: null, error: "resource stopped" };

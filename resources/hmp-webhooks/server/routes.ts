@@ -93,6 +93,7 @@ function registerRoutes(options: RouteOptions): void {
         if (!raw || typeof raw !== "object") return;
         const payload = raw as Record<string, unknown>;
         if (payload.cancelled) return;
+        if (!allowed(routes.gauntlet, payload.preset, true)) return;
         const won = payload.won === true;
         const waves = payload.endless ? text(payload.wave) : `${text(payload.wave, "0")}/${text(payload.waves, "0")}`;
         send(routes.gauntlet.destination, {
@@ -127,29 +128,43 @@ function registerRoutes(options: RouteOptions): void {
         send(routes.activities.destination, message);
     });
 
-    // When each caster's alert for a spell last went out. A cast report is the caster's own word, at their own pace.
-    const alerted = new Map<string, number>();
-    if (routes.spells.enabled) events.on("hmp:spells:cast", (raw: unknown) => {
-        if (!raw || typeof raw !== "object") return;
-        const payload = raw as Record<string, unknown>;
-        if (!allowed(routes.spells, payload.name, true)) return;
-        const player = payload.player && typeof payload.player === "object" ? payload.player as Record<string, unknown> : null;
-        const character = payload.character && typeof payload.character === "object" ? payload.character as Record<string, unknown> : null;
-        const at = Date.parse(String(payload.receivedAt)) || Date.now();
-        const caster = `${player?.id}:${String(payload.name).toLowerCase()}`;
-        if (at - (alerted.get(caster) ?? -SPELL_ALERT_INTERVAL_MS) < SPELL_ALERT_INTERVAL_MS) return;
-        for (const [key, last] of alerted) if (at - last >= SPELL_ALERT_INTERVAL_MS) alerted.delete(key);
-        alerted.set(caster, at);
-        const who = text(character?.name ?? player?.nickname, "someone");
-        const name = text(payload.name, "Unknown spell");
-        send(routes.spells.destination, {
-            title: `✨ ${name}`,
-            description: `${who} reportedly cast **${name}**${payload.entitled ? "" : " _(not entitled)_"}`,
-            color: 0x9b59b6,
-            footer: payload.advisory === false ? "Server event" : "Client-reported advisory event",
-            timestamp: text(payload.receivedAt, new Date().toISOString()),
+    if (routes.spells.enabled) {
+        const alerted = new Map<string, number>();
+        events.on("hmp:spells:cast", (raw: unknown) => {
+            if (!raw || typeof raw !== "object") return;
+            const payload = raw as Record<string, unknown>;
+            if (!allowed(routes.spells, payload.name, true)) return;
+            const player = payload.player && typeof payload.player === "object" ? payload.player as Record<string, unknown> : null;
+            const character = payload.character && typeof payload.character === "object" ? payload.character as Record<string, unknown> : null;
+            const at = Date.parse(String(payload.receivedAt)) || Date.now();
+            const caster = `${player?.id}:${String(payload.name).toLowerCase()}`;
+            if (at - (alerted.get(caster) ?? -SPELL_ALERT_INTERVAL_MS) < SPELL_ALERT_INTERVAL_MS) return;
+            for (const [key, last] of alerted) if (at - last >= SPELL_ALERT_INTERVAL_MS) alerted.delete(key);
+            alerted.set(caster, at);
+            const who = text(character?.name ?? player?.nickname, "someone");
+            const name = text(payload.name, "Unknown spell");
+            send(routes.spells.destination, {
+                title: `✨ ${name}`,
+                description: `${who} reportedly cast **${name}**${payload.entitled ? "" : " _(not entitled)_"}`,
+                color: 0x9b59b6,
+                footer: payload.advisory === false ? "Server event" : "Client-reported advisory event",
+                timestamp: text(payload.receivedAt, new Date().toISOString()),
+            });
         });
-    });
+        const clearCaster = (raw: unknown) => {
+            if (!raw || typeof raw !== "object") return;
+            const entry = raw as { id?: unknown; playerId?: unknown };
+            const id = entry.playerId ?? entry.id;
+            if (id === undefined || id === null) return;
+            const prefix = `${id}:`;
+            for (const key of alerted.keys()) if (key.startsWith(prefix)) alerted.delete(key);
+        };
+        events.on("playerDisconnect", clearCaster);
+        events.on("hmp:session:ended", clearCaster);
+        events.on("resourceStop", (name?: unknown) => {
+            if (!name || name === "hmp-webhooks") alerted.clear();
+        });
+    }
 
     if (routes.housewars.enabled) events.on("hmp-housewars:finished", (raw: unknown) => {
         if (!raw || typeof raw !== "object") return;

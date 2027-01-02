@@ -48,7 +48,8 @@ function validate(destination: WebhookDestinationConfig): string | null {
     try { parsed = new URL(destination.url); }
     catch (_) { return "URL is invalid"; }
     if (parsed.protocol !== "https:") return "URL must use HTTPS";
-    if (!DISCORD_HOST.test(parsed.hostname) || !/^\/api(?:\/v\d+)?\/webhooks\/[^/]+\/[^/]+/.test(parsed.pathname)) {
+    if (parsed.username || parsed.password || parsed.port) return "URL is not a Discord webhook endpoint";
+    if (!DISCORD_HOST.test(parsed.hostname) || !/^\/api(?:\/v\d+)?\/webhooks\/[^/]+\/[^/]+\/?$/.test(parsed.pathname)) {
         return "URL is not a Discord webhook endpoint";
     }
     return null;

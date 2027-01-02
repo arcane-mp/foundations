@@ -43,6 +43,10 @@ async function run(): Promise<void> {
     assert.strictEqual(provider.validate(destination()), null);
     assert.match(provider.validate(destination({ url: "http://discord.com/api/webhooks/1/token" })) || "", /HTTPS/);
     assert.match(provider.validate(destination({ url: "https://example.com/hook" })) || "", /Discord/);
+    assert.match(provider.validate(destination({ url: "https://user:pass@discord.com/api/webhooks/1/token" })) || "", /Discord/);
+    assert.match(provider.validate(destination({ url: "https://discord.com:8443/api/webhooks/1/token" })) || "", /Discord/);
+    assert.match(provider.validate(destination({ url: "https://discord.com/api/webhooks/1/token/extra" })) || "", /Discord/);
+    assert.strictEqual(provider.validate(destination({ url: "https://discord.com/api/v10/webhooks/1/token?wait=true" })), null);
     const formatted = provider.request(destination(), {
         content: "hello",
         title: "A".repeat(300),
@@ -55,12 +59,19 @@ async function run(): Promise<void> {
     assert.deepStrictEqual(discordBody.allowed_mentions, { parse: [] });
     assert.strictEqual(discordBody.embeds[0].fields[0].inline, true);
 
-    const posted: Array<{ url: string; body: HmpWebhookMessage }> = [];
+    const posted: Array<{ url: string; body: HmpWebhookMessage; redirect?: string }> = [];
+    let cancelledBodies = 0;
+    const responseWithBody = (status: number, body: string, headers?: Record<string, string>) => {
+        const response = new Response(body, { status, headers });
+        const origCancel = response.body!.cancel.bind(response.body);
+        response.body!.cancel = (reason?: unknown) => { cancelledBodies++; return origCancel(reason); };
+        return response;
+    };
     const service = createWebhookService({
         config: serviceConfig(), logger, providers: [provider], sleep: async () => undefined,
         fetch: (async (url, init) => {
-            posted.push({ url: String(url), body: JSON.parse(String(init?.body)) });
-            return new Response(null, { status: 204 });
+            posted.push({ url: String(url), body: JSON.parse(String(init?.body)), redirect: init?.redirect });
+            return responseWithBody(200, "ok");
         }) as typeof fetch,
     });
     assert.strictEqual(service.send("discord", { title: "Duel complete", description: "Smoke won" }), true);
@@ -68,8 +79,10 @@ async function run(): Promise<void> {
     assert.strictEqual(service.send("discord", {}), false);
     await service.idle();
     assert.strictEqual(posted.length, 1);
+    assert.strictEqual(posted[0].redirect, "error");
+    assert.strictEqual(cancelledBodies, 1);
     assert.strictEqual(service.status().destinations[0].delivered, 1);
-    assert.strictEqual(service.status().destinations[0].lastStatus, 204);
+    assert.strictEqual(service.status().destinations[0].lastStatus, 200);
 
     const cooldowns: number[] = [];
     const paced = createWebhookService({
@@ -97,6 +110,45 @@ async function run(): Promise<void> {
     assert.strictEqual(attempts, 2);
     assert.deepStrictEqual(delays, [250]);
     assert.strictEqual(retrying.status().destinations[0].delivered, 1);
+
+    const longRetryDelays: number[] = [];
+    let longRetryAttempts = 0;
+    const longRetry = createWebhookService({
+        config: serviceConfig(), logger, providers: [provider], sleep: async (milliseconds) => { longRetryDelays.push(milliseconds); },
+        fetch: (async () => {
+            longRetryAttempts++;
+            return longRetryAttempts === 1
+                ? responseWithBody(429, "rate limited", { "retry-after": "3600" })
+                : responseWithBody(500, "err");
+        }) as typeof fetch,
+    });
+    longRetry.send("discord", { content: "long retry" });
+    await longRetry.idle();
+    assert.deepStrictEqual(longRetryDelays, [3600000, 200]);
+    assert.strictEqual(cancelledBodies, 4);
+
+    let enteredRetryAfter = false;
+    let stopSleepCalls = 0;
+    let stopFetchAttempts = 0;
+    let releaseRetryAfter!: () => void;
+    const retryAfterGate = new Promise<void>((resolve) => { releaseRetryAfter = resolve; });
+    const delayedProvider = {
+        ...provider,
+        retryAfter: async () => { enteredRetryAfter = true; await retryAfterGate; return 60000; },
+    };
+    const stoppingDuringRetryAfter = createWebhookService({
+        config: serviceConfig(), logger, providers: [delayedProvider],
+        sleep: async () => { stopSleepCalls++; },
+        fetch: (async () => { stopFetchAttempts++; return new Response(null, { status: 429 }); }) as typeof fetch,
+    });
+    stoppingDuringRetryAfter.send("discord", { content: "stop during retryAfter" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(enteredRetryAfter, true);
+    stoppingDuringRetryAfter.stop();
+    releaseRetryAfter();
+    await stoppingDuringRetryAfter.idle();
+    assert.strictEqual(stopFetchAttempts, 1);
+    assert.strictEqual(stopSleepCalls, 0);
 
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
@@ -169,6 +221,34 @@ async function run(): Promise<void> {
     assert.strictEqual(routed.length, 5);
     cast(4, "Crucio", "2026-09-05T12:00:40.000Z");
     assert.strictEqual(routed.length, 6);
+    cast(5, "Crucio", "2026-09-05T12:00:40.000Z");
+    assert.strictEqual(routed.length, 7);
+    handlers.get("playerDisconnect")?.({ id: 4 });
+    cast(5, "Crucio", "2026-09-05T12:00:41.000Z");
+    assert.strictEqual(routed.length, 7);
+    cast(4, "Crucio", "2026-09-05T12:00:41.000Z");
+    assert.strictEqual(routed.length, 8);
+    handlers.get("hmp:session:ended")?.({ playerId: 4 });
+    cast(4, "Crucio", "2026-09-05T12:00:42.000Z");
+    assert.strictEqual(routed.length, 9);
+    handlers.get("resourceStop")?.("other-resource");
+    cast(4, "Crucio", "2026-09-05T12:00:43.000Z");
+    assert.strictEqual(routed.length, 9);
+    handlers.get("resourceStop")?.("hmp-webhooks");
+    cast(4, "Crucio", "2026-09-05T12:00:43.000Z");
+    assert.strictEqual(routed.length, 10);
+
+    const filteredRouted: HmpWebhookMessage[] = [];
+    const filteredHandlers = new Map<string, (...args: unknown[]) => unknown>();
+    registerRoutes({
+        events: { on: (name, handler) => filteredHandlers.set(name, handler) },
+        routes: { ...routes, gauntlet: { enabled: true, destination: "discord", only: ["endless"] } },
+        send: (_target, message) => { filteredRouted.push(message); return true; },
+    });
+    filteredHandlers.get("hmp-gauntlet:complete")?.({ won: true, cancelled: false, preset: "standard", wave: 3, waves: 3, score: 10 });
+    filteredHandlers.get("hmp-gauntlet:complete")?.({ won: true, cancelled: false, preset: "Endless", wave: 5, endless: true, score: 50 });
+    assert.strictEqual(filteredRouted.length, 1);
+    assert.strictEqual(filteredRouted[0].fields?.[2].value, "Endless");
     assert.match(routed[0].message.fields?.[2].value || "", /Harry \(Smoke\)/);
     assert.match(routed[1].message.footer || "", /advisory/);
     assert.strictEqual(routed[2].message.title, "🏆 Gauntlet cleared");
@@ -185,13 +265,13 @@ async function run(): Promise<void> {
         score: { slytherin: 1, gryffindor: 1 }, housePoints: {},
         finishedAt: "2026-09-05T12:01:30.000Z",
     });
-    assert.strictEqual(routed.length, 8);
-    assert.strictEqual(routed[6].message.title, "Slytherin wins house battle");
-    assert.strictEqual(routed[6].message.color, 0x2a623d);
-    assert.strictEqual(routed[6].message.timestamp, "2026-09-05T12:01:00.000Z");
-    assert.deepStrictEqual(routed[6].message.fields?.map((field) => field.value), ["Slytherin", "Slytherin 2 · Gryffindor 1", "Courtyard", "Slytherin 60 · Gryffindor 10"]);
-    assert.strictEqual(routed[7].message.title, "House battle ends level");
-    assert.strictEqual(routed[7].message.color, 0x5865f2);
+    assert.strictEqual(routed.length, 12);
+    assert.strictEqual(routed[10].message.title, "Slytherin wins house battle");
+    assert.strictEqual(routed[10].message.color, 0x2a623d);
+    assert.strictEqual(routed[10].message.timestamp, "2026-09-05T12:01:00.000Z");
+    assert.deepStrictEqual(routed[10].message.fields?.map((field) => field.value), ["Slytherin", "Slytherin 2 · Gryffindor 1", "Courtyard", "Slytherin 60 · Gryffindor 10"]);
+    assert.strictEqual(routed[11].message.title, "House battle ends level");
+    assert.strictEqual(routed[11].message.color, 0x5865f2);
 
     handlers.get("hmp:houses:points")?.({ transaction: { house: "gryffindor", amount: 50, resource: "other", reason: "skip" } });
     handlers.get("hmp:houses:points")?.({ transaction: { house: "gryffindor", amount: null, resource: "hmp-housewars", reason: "bad" } });
@@ -202,15 +282,15 @@ async function run(): Promise<void> {
     handlers.get("hmp:houses:points")?.({
         transaction: { house: "ravenclaw", amount: 25, resource: "hmp-housewars", reason: "win", balanceAfter: 120, completedAt: "2026-09-05 12:02:30" },
     });
-    assert.strictEqual(routed.length, 10);
-    assert.strictEqual(routed[8].message.title, "-15 points for Gryffindor");
-    assert.strictEqual(routed[8].message.color, 0xed4245);
-    assert.strictEqual(routed[8].message.timestamp, "2026-09-05T12:02:00.000Z");
-    assert.deepStrictEqual(routed[8].message.fields?.map((field) => field.value), ["Gryffindor", "-15", "85", "hmp-housewars", "penalty"]);
-    assert.strictEqual(routed[9].message.title, "+25 points for Ravenclaw");
-    assert.strictEqual(routed[9].message.color, 0x3ba55d);
-    assert.strictEqual(routed[9].message.timestamp, "2026-09-05T12:02:30.000Z");
-    assert.deepStrictEqual(routed[9].message.fields?.map((field) => field.value), ["Ravenclaw", "+25", "120", "hmp-housewars", "win"]);
+    assert.strictEqual(routed.length, 14);
+    assert.strictEqual(routed[12].message.title, "-15 points for Gryffindor");
+    assert.strictEqual(routed[12].message.color, 0xed4245);
+    assert.strictEqual(routed[12].message.timestamp, "2026-09-05T12:02:00.000Z");
+    assert.deepStrictEqual(routed[12].message.fields?.map((field) => field.value), ["Gryffindor", "-15", "85", "hmp-housewars", "penalty"]);
+    assert.strictEqual(routed[13].message.title, "+25 points for Ravenclaw");
+    assert.strictEqual(routed[13].message.color, 0x3ba55d);
+    assert.strictEqual(routed[13].message.timestamp, "2026-09-05T12:02:30.000Z");
+    assert.deepStrictEqual(routed[13].message.fields?.map((field) => field.value), ["Ravenclaw", "+25", "120", "hmp-housewars", "win"]);
 
     handlers.get("hmp:duels:rated")?.({ match: { rated: false, winnerName: "Harry", loserName: "Draco", reason: "ko" }, unrated: "repeat" });
     handlers.get("hmp:duels:rated")?.({
@@ -221,10 +301,10 @@ async function run(): Promise<void> {
         },
         unrated: null,
     });
-    assert.strictEqual(routed.length, 11);
-    assert.strictEqual(routed[10].message.title, "Harry won a duel");
-    assert.strictEqual(routed[10].message.timestamp, "2026-09-05T12:03:00.000Z");
-    assert.deepStrictEqual(routed[10].message.fields?.map((field) => field.value), ["Harry (1016, +16)", "Draco (984, -16)", "ko", "Yes"]);
+    assert.strictEqual(routed.length, 15);
+    assert.strictEqual(routed[14].message.title, "Harry won a duel");
+    assert.strictEqual(routed[14].message.timestamp, "2026-09-05T12:03:00.000Z");
+    assert.deepStrictEqual(routed[14].message.fields?.map((field) => field.value), ["Harry (1016, +16)", "Draco (984, -16)", "ko", "Yes"]);
 
     handlers.get("hmp:admin:moderation")?.({ action: "constructor", actorName: "Bad" });
     handlers.get("hmp:admin:moderation")?.({ action: "kick", actorName: "Minerva", targetName: "Harry", reason: "AFK" });
@@ -248,22 +328,22 @@ async function run(): Promise<void> {
         action: "unban", actorName: "Minerva", targetName: null, banId: 7,
         reason: "Appeal accepted", at: "2026-09-05T12:05:30.000Z",
     });
-    assert.strictEqual(routed.length, 16);
-    assert.strictEqual(routed[11].message.title, "Player warned");
-    assert.strictEqual(routed[11].message.color, 0xfee75c);
-    assert.strictEqual(routed[11].message.timestamp, "2026-09-05T12:05:00.000Z");
-    assert.deepStrictEqual(routed[11].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Warning ID", "4"], ["Reason", "Spam"]]);
-    assert.strictEqual(routed[12].message.title, "Player banned");
-    assert.strictEqual(routed[12].message.color, 0xed4245);
-    assert.strictEqual(routed[12].message.timestamp, "2026-09-05T12:05:10.000Z");
-    assert.deepStrictEqual(routed[12].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "7"], ["Duration", "2h"], ["Expires", "2026-09-05T14:05:00.000Z"], ["Reason", "Griefing"]]);
-    assert.strictEqual(routed[13].message.timestamp, "2026-09-05T12:05:20.000Z");
-    assert.deepStrictEqual(routed[13].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "8"], ["Duration", "Permanent"], ["Reason", "Severe"]]);
-    assert.deepStrictEqual(routed[14].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "9"], ["Duration", "—"], ["Reason", "Malformed"]]);
-    assert.strictEqual(routed[15].message.title, "Ban revoked");
-    assert.strictEqual(routed[15].message.color, 0x3ba55d);
-    assert.strictEqual(routed[15].message.timestamp, "2026-09-05T12:05:30.000Z");
-    assert.deepStrictEqual(routed[15].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Ban ID", "7"], ["Reason", "Appeal accepted"]]);
+    assert.strictEqual(routed.length, 20);
+    assert.strictEqual(routed[15].message.title, "Player warned");
+    assert.strictEqual(routed[15].message.color, 0xfee75c);
+    assert.strictEqual(routed[15].message.timestamp, "2026-09-05T12:05:00.000Z");
+    assert.deepStrictEqual(routed[15].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Warning ID", "4"], ["Reason", "Spam"]]);
+    assert.strictEqual(routed[16].message.title, "Player banned");
+    assert.strictEqual(routed[16].message.color, 0xed4245);
+    assert.strictEqual(routed[16].message.timestamp, "2026-09-05T12:05:10.000Z");
+    assert.deepStrictEqual(routed[16].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "7"], ["Duration", "2h"], ["Expires", "2026-09-05T14:05:00.000Z"], ["Reason", "Griefing"]]);
+    assert.strictEqual(routed[17].message.timestamp, "2026-09-05T12:05:20.000Z");
+    assert.deepStrictEqual(routed[17].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "8"], ["Duration", "Permanent"], ["Reason", "Severe"]]);
+    assert.deepStrictEqual(routed[18].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Target", "Harry"], ["Ban ID", "9"], ["Duration", "—"], ["Reason", "Malformed"]]);
+    assert.strictEqual(routed[19].message.title, "Ban revoked");
+    assert.strictEqual(routed[19].message.color, 0x3ba55d);
+    assert.strictEqual(routed[19].message.timestamp, "2026-09-05T12:05:30.000Z");
+    assert.deepStrictEqual(routed[19].message.fields?.map((field) => [field.name, field.value]), [["Staff", "Minerva"], ["Ban ID", "7"], ["Reason", "Appeal accepted"]]);
 
     const disabledEvents: string[] = [];
     registerRoutes({
@@ -277,7 +357,7 @@ async function run(): Promise<void> {
         },
         send: () => true,
     });
-    assert.deepStrictEqual(disabledEvents, ["hmp-gauntlet:complete", "hmp:activities:completed", "hmp:spells:cast"]);
+    assert.deepStrictEqual(disabledEvents, ["hmp-gauntlet:complete", "hmp:activities:completed", "hmp:spells:cast", "playerDisconnect", "hmp:session:ended", "resourceStop"]);
 
     const kickRouted: HmpWebhookMessage[] = [];
     const kickHandlers = new Map<string, (...args: unknown[]) => unknown>();
