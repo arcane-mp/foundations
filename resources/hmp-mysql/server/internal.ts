@@ -17,6 +17,7 @@ export interface SqlConnection extends SqlClient {
     commit(): Promise<void>;
     rollback(): Promise<void>;
     release(): void;
+    destroy?(): void;
 }
 
 export interface SqlPool extends SqlClient {

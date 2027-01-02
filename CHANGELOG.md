@@ -7,6 +7,9 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-mysql` hashes migration lock names longer than 64 characters. It also destroys connections
+  when `rollback()` fails or `RELEASE_LOCK()` fails or returns a non-`1` value, and counts
+  `getConnection()` failures in migration metrics and state.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 

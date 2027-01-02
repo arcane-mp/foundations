@@ -27,6 +27,16 @@ function requireValues(values: unknown): HmpMySQLValues {
     throw new TypeError("Query values must be an array or named-parameter object");
 }
 
+function migrationLockName(resource: string): string {
+    const name = `hmp:migrate:${resource}`;
+    return name.length <= 64 ? name : `hmp:migrate:${crypto.createHash("sha256").update(resource).digest("hex").slice(0, 52)}`;
+}
+
+function returnConnection(connection: SqlConnection, broken: boolean): void {
+    if (broken && typeof connection.destroy === "function") connection.destroy();
+    else connection.release();
+}
+
 function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Promise<void> } {
     const { createPool, config } = options;
     const logger = options.logger || console;
@@ -134,6 +144,7 @@ function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Pro
 
         metrics.transactions++;
         let connection: SqlConnection | null = null;
+        let broken = false;
         try {
             connection = await getPool().getConnection();
             await connection.beginTransaction();
@@ -161,11 +172,14 @@ function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Pro
             markFailure(error);
             if (connection) {
                 try { await connection.rollback(); }
-                catch (rollbackError) { logger.error(`[hmp-mysql] rollback failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`); }
+                catch (rollbackError) {
+                    broken = true;
+                    logger.error(`[hmp-mysql] rollback failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
+                }
             }
             throw error;
         } finally {
-            if (connection) connection.release();
+            if (connection) returnConnection(connection, broken);
         }
     }
 
@@ -208,11 +222,13 @@ function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Pro
         const timeoutSeconds = typeof requestedTimeout === "number" && Number.isSafeInteger(requestedTimeout) && requestedTimeout >= 0
             ? requestedTimeout
             : 30;
-        const lockName = `hmp:migrate:${resource}`;
-        const connection = await getPool().getConnection();
+        const lockName = migrationLockName(resource);
+        let connection: SqlConnection | null = null;
         let locked = false;
+        let broken = false;
         metrics.migrations++;
         try {
+            connection = await getPool().getConnection();
             const [lockRows] = await connection.query("SELECT GET_LOCK(?, ?) AS acquired", [lockName, timeoutSeconds]);
             const lockRow = Array.isArray(lockRows) && lockRows[0] && typeof lockRows[0] === "object" ? lockRows[0] as Record<string, unknown> : null;
             locked = Boolean(lockRow && Number(lockRow.acquired) === 1);
@@ -262,7 +278,10 @@ function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Pro
                     await connection.commit();
                 } catch (error) {
                     try { await connection.rollback(); }
-                    catch (rollbackError) { logger.error(`[hmp-mysql] migration rollback failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`); }
+                    catch (rollbackError) {
+                        broken = true;
+                        logger.error(`[hmp-mysql] migration rollback failed: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
+                    }
                     throw error;
                 }
                 result.applied.push(migration.version);
@@ -275,11 +294,22 @@ function createDatabase(options: DatabaseOptions): { api: HmpMySQL; close(): Pro
             markFailure(error);
             throw error;
         } finally {
-            if (locked) {
-                try { await connection.query("SELECT RELEASE_LOCK(?) AS released", [lockName]); }
-                catch (error) { logger.error(`[hmp-mysql] migration lock release failed: ${error instanceof Error ? error.message : String(error)}`); }
+            if (connection) {
+                if (locked && !broken) {
+                    try {
+                        const [releaseRows] = await connection.query("SELECT RELEASE_LOCK(?) AS released", [lockName]);
+                        const releaseRow = Array.isArray(releaseRows) && releaseRows[0] && typeof releaseRows[0] === "object" ? releaseRows[0] as Record<string, unknown> : null;
+                        if (!releaseRow || Number(releaseRow.released) !== 1) {
+                            broken = true;
+                            logger.error(`[hmp-mysql] migration lock release returned ${releaseRow ? String(releaseRow.released) : "no row"} for '${lockName}'`);
+                        }
+                    } catch (error) {
+                        broken = true;
+                        logger.error(`[hmp-mysql] migration lock release failed: ${error instanceof Error ? error.message : String(error)}`);
+                    }
+                }
+                returnConnection(connection, broken);
             }
-            connection.release();
         }
     }
 

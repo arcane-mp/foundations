@@ -266,10 +266,143 @@ function configurationContract() {
     }
 }
 
+function createTestDatabase(options: {
+    onLock?: (name: string) => void;
+    onReleaseLock?: (name: string) => [unknown, unknown];
+    onAction?: (action: string) => void;
+    onError?: (message: string) => void;
+    shouldFailRollback?: () => boolean;
+    shouldFailGetConnection?: () => boolean;
+    supportsDestroy?: () => boolean;
+} = {}) {
+    const connection = {
+        beginTransaction: async () => {},
+        commit: async () => {},
+        rollback: async () => { if (options.shouldFailRollback?.()) throw new Error("rollback broken"); },
+        release: () => { options.onAction?.("release"); },
+        destroy: () => { options.onAction?.("destroy"); },
+        async query(sql: string, values: HmpMySQLValues = []): Promise<[unknown, unknown]> {
+            const params = Array.isArray(values) ? values : [];
+            if (sql.startsWith("SELECT GET_LOCK")) { options.onLock?.(String(params[0])); return [[{ acquired: 1 }], []]; }
+            if (sql.startsWith("SELECT RELEASE_LOCK")) return options.onReleaseLock ? options.onReleaseLock(String(params[0])) : [[{ released: 1 }], []];
+            if (sql.includes("CREATE TABLE IF NOT EXISTS hmp_schema_migrations")) return [{ affectedRows: 0 }, []];
+            if (sql.startsWith("SELECT version, name, checksum FROM hmp_schema_migrations")) return [[], []];
+            if (sql === "FAIL") throw new Error("statement failed");
+            return [[], []];
+        },
+        execute: async () => [[], []] as [unknown, unknown],
+    };
+    return createDatabase({
+        createPool: () => ({
+            query: connection.query,
+            execute: connection.execute,
+            getConnection: async () => {
+                if (options.shouldFailGetConnection?.()) throw new Error("pool exhausted");
+                return (options.supportsDestroy?.() ?? true) ? connection : { ...connection, destroy: undefined };
+            },
+            end: async () => {},
+        }),
+        config: { enabled: true, source: "test", target: "db:3306/test", pool: {} },
+        logger: { error: (message: unknown) => { options.onError?.(String(message)); } },
+    });
+}
+
+async function migrationLockContract() {
+    const lockNames: string[] = [];
+    const releaseLockNames: string[] = [];
+    const actions: string[] = [];
+    const database = createTestDatabase({
+        onLock: (name) => lockNames.push(name),
+        onReleaseLock: (name) => { releaseLockNames.push(name); return [[{ released: 1 }], []]; },
+        onAction: (action) => actions.push(action),
+    });
+
+    const longestPlain = "a".repeat(52);
+    const longResourceA = `${"a".repeat(52)}b`;
+    const longResourceB = `${"a".repeat(52)}c`;
+    await database.api.migrate(longestPlain, [{ version: 1, name: "init", up: "CREATE T" }]);
+    await database.api.migrate(longResourceA, [{ version: 1, name: "init", up: "CREATE T" }]);
+    await database.api.migrate(longResourceB, [{ version: 1, name: "init", up: "CREATE T" }]);
+    assert.strictEqual(lockNames[0], `hmp:migrate:${longestPlain}`);
+    assert.strictEqual(lockNames[0].length, 64);
+    assert.strictEqual(lockNames[1].length, 64);
+    assert.ok(lockNames[1].startsWith("hmp:migrate:"));
+    assert.notStrictEqual(lockNames[1], lockNames[2]);
+    assert.deepStrictEqual(releaseLockNames, lockNames);
+    assert.deepStrictEqual(actions, ["release", "release", "release"]);
+}
+
+async function connectionCleanupContract() {
+    const actions: string[] = [];
+    const errors: string[] = [];
+    const releaseCalls: string[] = [];
+    let failRollback = false;
+    let releaseResponse: [unknown, unknown] = [[{ released: 1 }], []];
+    let failReleaseLock = false;
+    let failGetConnection = false;
+    let supportsDestroy = true;
+    const database = createTestDatabase({
+        onAction: (action) => actions.push(action),
+        onError: (message) => errors.push(message),
+        onReleaseLock: (name) => {
+            releaseCalls.push(name);
+            if (failReleaseLock) throw new Error("release lock broken");
+            return releaseResponse;
+        },
+        shouldFailRollback: () => failRollback,
+        shouldFailGetConnection: () => failGetConnection,
+        supportsDestroy: () => supportsDestroy,
+    });
+
+    failRollback = true;
+    await assert.rejects(database.api.transaction([{ query: "FAIL" }]), /statement failed/);
+    assert.deepStrictEqual(actions, ["destroy"]);
+
+    actions.length = 0;
+    supportsDestroy = false;
+    await assert.rejects(database.api.transaction([{ query: "FAIL" }]), /statement failed/);
+    assert.deepStrictEqual(actions, ["release"]);
+    supportsDestroy = true;
+
+    actions.length = 0;
+    releaseCalls.length = 0;
+    await assert.rejects(database.api.migrate("rollback-fail", [{ version: 1, name: "fail", up: "FAIL" }]), /statement failed/);
+    assert.deepStrictEqual(actions, ["destroy"]);
+    assert.deepStrictEqual(releaseCalls, []);
+    failRollback = false;
+
+    for (const [label, rows] of [["zero", [{ released: 0 }]], ["null", [{ released: null }]], ["empty", []]] as const) {
+        actions.length = 0;
+        errors.length = 0;
+        releaseResponse = [[...rows], []];
+        await database.api.migrate(`release-${label}`, [{ version: 1, name: "init", up: "CREATE T" }]);
+        assert.deepStrictEqual(actions, ["destroy"]);
+        assert.strictEqual(errors.length, 1);
+    }
+
+    actions.length = 0;
+    errors.length = 0;
+    failReleaseLock = true;
+    await database.api.migrate("release-fail", [{ version: 1, name: "init", up: "CREATE T" }]);
+    assert.deepStrictEqual(actions, ["destroy"]);
+    assert.strictEqual(errors.length, 1);
+    failReleaseLock = false;
+
+    const before = database.api.status().metrics;
+    failGetConnection = true;
+    await assert.rejects(database.api.migrate("conn-fail", [{ version: 1, name: "init", up: "CREATE T" }]), /pool exhausted/);
+    const after = database.api.status();
+    assert.strictEqual(after.state, "degraded");
+    assert.strictEqual(after.metrics.migrations, before.migrations + 1);
+    assert.strictEqual(after.metrics.failedMigrations, before.failedMigrations + 1);
+}
+
 (async () => {
     configurationContract();
     await databaseContract();
     await disabledContract();
+    await migrationLockContract();
+    await connectionCleanupContract();
     console.log("hmp-mysql source contract passed");
 })().catch((error: unknown) => {
     console.error(error);
