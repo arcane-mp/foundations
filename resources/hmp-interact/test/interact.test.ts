@@ -1520,3 +1520,292 @@ test("sends a snapshot again only when it would show the client something else",
     service.relocated(first);
     assert.equal(first.messages.length, 8);
 });
+
+test("skips seat, cooldown and used event when a flow ends during the handler", async () => {
+    const state = setup();
+    let calls = 0;
+    let started!: () => void;
+    const waitForHandler = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    state.service.register({
+        id: "chair", label: "Sit", resource: "test", position: { x: 0, y: 0, z: 0 },
+        cooldownMs: 5000,
+        seat: { position: { x: 0, y: 0, z: -90 } },
+        handler: () => {
+            if (++calls > 1) return;
+            started();
+            return new Promise<void>((resolve) => { finish = resolve; });
+        },
+    });
+    const pending = state.service.trigger(state.first, "chair");
+    await waitForHandler;
+    state.service.disconnect(state.first);
+    finish();
+    assert.equal(await pending, false);
+    assert.equal(state.emitted.length, 0);
+    assert.equal(state.first.messages.some((message) => message.event === "hmp-interact:seat"), false);
+    state.advance(1000);
+    assert.equal(await state.service.trigger(state.first, "chair"), true);
+});
+
+test("skips seat and used event but keeps cooldown after a character switch during the handler", async () => {
+    const state = setup();
+    let calls = 0;
+    let started!: () => void;
+    const waitForHandler = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    state.service.register({
+        id: "reward", label: "Claim", resource: "test", position: { x: 0, y: 0, z: 0 },
+        cooldownMs: 5000,
+        seat: { position: { x: 0, y: 0, z: -90 } },
+        handler: () => {
+            if (++calls > 1) return;
+            started();
+            return new Promise<void>((resolve) => { finish = resolve; });
+        },
+    });
+    const pending = state.service.trigger(state.first, "reward");
+    await waitForHandler;
+    state.switchCharacter();
+    finish();
+    assert.equal(await pending, false);
+    assert.equal(state.emitted.length, 0);
+    assert.equal(state.first.messages.some((message) => message.event === "hmp-interact:seat"), false);
+    state.advance(1000);
+    assert.equal(await state.service.trigger(state.first, "reward"), false);
+
+    const failing = setup();
+    let failStarted!: () => void;
+    const waitForFail = new Promise<void>((resolve) => { failStarted = resolve; });
+    let fail!: (error: Error) => void;
+    failing.service.register({
+        id: "reward-fail", label: "Fail", resource: "test", position: { x: 0, y: 0, z: 0 },
+        handler: () => {
+            failStarted();
+            return new Promise<void>((_resolve, reject) => { fail = reject; });
+        },
+    });
+    const failPending = failing.service.trigger(failing.first, "reward-fail");
+    await waitForFail;
+    failing.switchCharacter();
+    fail(new Error("after switch"));
+    assert.equal(await failPending, false);
+    assert.equal(failing.notifications.length, 0);
+});
+
+test("skips seat, cooldown, used event and failure notice when stopped during a handler", async () => {
+    const state = setup();
+    let started!: () => void;
+    const waitForHandler = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    state.service.register({
+        id: "stop-ok", label: "Ok", resource: "test", position: { x: 0, y: 0, z: 0 },
+        handler: () => {
+            started();
+            return new Promise<void>((resolve) => { finish = resolve; });
+        },
+    });
+    const pending = state.service.trigger(state.first, "stop-ok");
+    await waitForHandler;
+    state.service.stop();
+    finish();
+    assert.equal(await pending, false);
+    assert.equal(state.emitted.length, 0);
+
+    const failing = setup();
+    let failStarted!: () => void;
+    const waitForFail = new Promise<void>((resolve) => { failStarted = resolve; });
+    let fail!: (error: Error) => void;
+    failing.service.register({
+        id: "stop-fail", label: "Fail", resource: "test", position: { x: 0, y: 0, z: 0 },
+        handler: () => {
+            failStarted();
+            return new Promise<void>((_resolve, reject) => { fail = reject; });
+        },
+    });
+    const failPending = failing.service.trigger(failing.first, "stop-fail");
+    await waitForFail;
+    failing.service.stop();
+    fail(new Error("after stop"));
+    assert.equal(await failPending, false);
+    assert.equal(failing.notifications.length, 0);
+});
+
+test("an old call does not release a newer call's lock", async () => {
+    const state = setup();
+    let firstStarted!: () => void;
+    const waitForFirst = new Promise<void>((resolve) => { firstStarted = resolve; });
+    let finishFirst!: () => void;
+    const base = { id: "anvil", label: "Smith", resource: "test", position: { x: 0, y: 0, z: 0 }, exclusive: true, cooldownMs: 0 };
+    state.service.register({
+        ...base,
+        handler: () => {
+            firstStarted();
+            return new Promise<void>((resolve) => { finishFirst = resolve; });
+        },
+    });
+    const firstPending = state.service.trigger(state.first, "anvil");
+    await waitForFirst;
+
+    state.service.register({ ...base, label: "Smith v2", handler() {} });
+    finishFirst();
+    assert.equal(await firstPending, true);
+    assert.equal(state.service.status().lockedInteractions, 0);
+    state.advance(250);
+    assert.equal(await state.service.trigger(state.first, "anvil"), true);
+
+    let oldStarted!: () => void;
+    const waitForOld = new Promise<void>((resolve) => { oldStarted = resolve; });
+    let secondStarted!: () => void;
+    const waitForSecond = new Promise<void>((resolve) => { secondStarted = resolve; });
+    let finishOld!: () => void;
+    let finishSecond!: () => void;
+    state.service.register({
+        ...base,
+        handler: () => {
+            oldStarted();
+            return new Promise<void>((resolve) => { finishOld = resolve; });
+        },
+    });
+    state.advance(250);
+    const oldPending = state.service.trigger(state.first, "anvil");
+    await waitForOld;
+    state.service.unregister("anvil");
+    state.service.register({
+        ...base,
+        handler: () => {
+            secondStarted();
+            return new Promise<void>((resolve) => { finishSecond = resolve; });
+        },
+    });
+    const secondPending = state.service.trigger(state.second, "anvil");
+    await waitForSecond;
+    finishOld();
+    assert.equal(await oldPending, true);
+    assert.equal(state.service.status().lockedInteractions, 1);
+    state.advance(250);
+    assert.equal(await state.service.trigger(state.first, "anvil"), false);
+    finishSecond();
+    assert.equal(await secondPending, true);
+    assert.equal(state.service.status().lockedInteractions, 0);
+});
+
+test("keeps the cooldown when a slow handler outlasts another interaction", async () => {
+    const state = setup();
+    let slowStarted!: () => void;
+    const waitForSlow = new Promise<void>((resolve) => { slowStarted = resolve; });
+    let finishSlow!: () => void;
+    let slowCalls = 0;
+    state.service.register({
+        id: "slow", label: "Slow", resource: "test", position: { x: 0, y: 0, z: 0 }, cooldownMs: 60_000,
+        handler: () => {
+            if (++slowCalls > 1) return;
+            slowStarted();
+            return new Promise<void>((resolve) => { finishSlow = resolve; });
+        },
+    });
+    state.service.register({ id: "quick", label: "Quick", resource: "test", position: { x: 0, y: 0, z: 0 }, handler() {} });
+    const slowPending = state.service.trigger(state.first, "slow");
+    await waitForSlow;
+    state.advance(10_000);
+    assert.equal(await state.service.trigger(state.first, "quick"), true);
+    assert.equal(state.service.status().activePlayers, 0);
+    finishSlow();
+    assert.equal(await slowPending, true);
+    assert.equal(state.emitted.length, 2);
+    state.advance(1000);
+    assert.equal(await state.service.trigger(state.first, "slow"), false);
+});
+
+test("reports success when a handler unregisters its own interaction", async () => {
+    const state = setup();
+    state.service.register({
+        id: "pickup", label: "Take", resource: "test", position: { x: 0, y: 0, z: 0 },
+        handler() { state.service.unregister("pickup"); },
+    });
+    assert.equal(await state.service.trigger(state.first, "pickup"), true);
+    assert.equal(state.emitted.length, 1);
+});
+
+test("skips failure notification when a rejecting handler finishes after disconnect", async () => {
+    const state = setup();
+    let started!: () => void;
+    const waitStarted = new Promise<void>((resolve) => { started = resolve; });
+    let fail!: (error: Error) => void;
+    state.service.register({
+        id: "boom", label: "Boom", resource: "test", position: { x: 0, y: 0, z: 0 },
+        handler: () => {
+            started();
+            return new Promise<void>((_resolve, reject) => { fail = reject; });
+        },
+    });
+    const pending = state.service.trigger(state.first, "boom");
+    await waitStarted;
+    state.service.disconnect(state.first);
+    fail(new Error("late failure"));
+    assert.equal(await pending, false);
+    assert.equal(state.notifications.length, 0);
+});
+
+test("refuses a seat when a slow handler finishes after another interaction starts", async () => {
+    const state = setup();
+    let started!: () => void;
+    const waitStarted = new Promise<void>((resolve) => { started = resolve; });
+    let finish!: () => void;
+    state.service.register({
+        id: "slow-seat", label: "Sit", resource: "test", position: { x: 0, y: 0, z: 0 },
+        seat: { position: { x: 0, y: 0, z: -90 } },
+        handler: () => {
+            started();
+            return new Promise<void>((resolve) => { finish = resolve; });
+        },
+    });
+    state.service.register({ id: "other", label: "Other", resource: "test", position: { x: 0, y: 0, z: 0 }, handler() {} });
+    const pending = state.service.trigger(state.first, "slow-seat");
+    await waitStarted;
+    state.advance(10_000);
+    assert.equal(await state.service.trigger(state.first, "other"), true);
+    finish();
+    assert.equal(await pending, false);
+    assert.equal(state.first.messages.some((message) => message.event === "hmp-interact:seat"), false);
+});
+
+test("destroys a published world object when character setup fails", () => {
+    const state = setup();
+    assert.throws(() => state.service.register({
+        id: "shrine", label: "Shrine", resource: "test", position: { x: 0, y: 0, z: 0 },
+        object: { model: "/Game/Shrine.Shrine" },
+        character: { characterId: "Peeves" },
+        handler() {},
+    }), /refused/);
+    assert.deepEqual(state.destroyed, ["hmp-interact:shrine"]);
+});
+
+test("ignores sync, relocated, outlines and trigger after stop", async () => {
+    const state = setup();
+    state.service.register({ id: "post", label: "Post", resource: "test", position: { x: 0, y: 0, z: 0 }, handler() {} });
+    state.service.stop();
+    assert.equal(state.service.sync(state.first), false);
+    assert.equal(state.service.relocated(state.first), false);
+    assert.equal(state.service.setOutlines(state.first, true), false);
+    assert.equal(await state.service.trigger(state.first, "post"), false);
+    assert.equal(state.first.messages.length, 0);
+});
+
+test("retries a nearby update when emit fails", () => {
+    const first: TestPlayer = { id: 1, nickname: "A", position: { x: 0, y: 0, z: 0 }, messages: [], emit() { throw new Error("offline"); } };
+    const service = createInteractService<TestPlayer>({
+        core: { characters: { active: () => null }, groups: { has: async () => true } } as never,
+        inventory: { inventory: { has: async () => true } } as never,
+        ui: { notify: () => true, context: async () => null, progress: async () => true } as never,
+        players: () => [first],
+        events: { emit() {} },
+        entities: { resolve: () => ({ position: { x: 50, y: 0, z: 0 }, virtualWorld: 0, handle: {} }) },
+        logger: { info() {}, warn() {}, error() {} },
+    });
+    service.register({ id: "cart", label: "Cart", resource: "test", entity: { kind: "npc", id: 9 }, handler() {} });
+    assert.equal(service.scanEntities(), 0);
+    first.emit = (event, payload) => { first.messages.push({ event, payload }); };
+    assert.equal(service.scanEntities(), 1);
+    assert.equal(first.messages.length, 1);
+});

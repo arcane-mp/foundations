@@ -7,6 +7,13 @@ pre-`1.0.0` policy documented in [COMPATIBILITY.md](COMPATIBILITY.md#version-pol
 
 ### Fixed
 
+- `hmp-interact` skips seat placement, cooldowns, notifications, and `hmp:interact:used` when a
+  player disconnects or the resource stops while a handler runs. A character switch during a handler
+  still applies the cooldown, but skips seat placement, `hmp:interact:used`, and failure notices.
+  Exclusive locks now track the owning call, so an old call can no longer release a newer call's
+  lock. Failed character setups remove the spawned world object. Malformed client payloads are
+  ignored without consuming the trigger throttle, and `ready` requests are rate-limited. Calls after
+  stop are ignored, and failed nearby interaction updates retry on the next scan.
 - `hmp-progression` asks the game to undo a timed-out talent purchase and refresh the point
   count without removing a talent the character already owned.
 

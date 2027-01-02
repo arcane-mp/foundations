@@ -50,24 +50,46 @@ const interact = createInteractService<HmpInteractPlayer>({
 
 for (const name of ["register", "unregister", "get", "list", "trigger", "sync", "status"] as const) Exports.register(name, interact[name]);
 
+const readies = Hmp.rateLimit.create<number>({ limit: 3, windowMs: 10_000 });
+
 function payloadId(raw: unknown): string {
-    const payload = typeof raw === "string" ? (() => { try { return JSON.parse(raw) as Record<string, unknown>; } catch (_) { return {}; } })() : raw as Record<string, unknown>;
-    return String(payload?.id || "");
+    let payload: unknown = raw;
+    if (typeof raw === "string") {
+        if (raw.length > 512) return "";
+        try { payload = JSON.parse(raw); }
+        catch (_) { return ""; }
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+    const id = (payload as Record<string, unknown>).id;
+    return typeof id === "string" && id.trim().length > 0 && id.length <= 64 ? id.trim() : "";
 }
 
-Events.onClient("hmp-interact:ready", (player) => interact.sync(player));
-Events.onClient("hmp-interact:trigger", (player, raw: unknown) => {
-    interact.trigger(player, payloadId(raw)).catch((error) => logger.error("interaction trigger failed", error));
+Events.onClient("hmp-interact:ready", (player) => {
+    if (readies.allow(Number(player.id))) interact.sync(player);
 });
-Events.onClient("hmp-interact:stand", (player, raw: unknown) => interact.stand(player, payloadId(raw)));
+Events.onClient("hmp-interact:trigger", (player, raw: unknown) => {
+    const id = payloadId(raw);
+    if (!id) return;
+    interact.trigger(player, id).catch((error) => logger.error("interaction trigger failed", error));
+});
+Events.onClient("hmp-interact:stand", (player, raw: unknown) => {
+    const id = payloadId(raw);
+    if (!id) return;
+    interact.stand(player, id);
+});
 // ArcaneMP 1.17 or newer; an older host never raises it, and never seats a rider.
 Events.on("playerDetached", (player: HmpInteractPlayer, object: { id: number } | null) => interact.detached(player, Number(object?.id)));
 Events.on("playerConnect", (player: HmpInteractPlayer) => interact.sync(player));
-Events.on("playerDisconnect", (player: HmpInteractPlayer) => interact.disconnect(player));
+Events.on("playerDisconnect", (player: HmpInteractPlayer) => {
+    readies.reset(Number(player.id));
+    interact.disconnect(player);
+});
 Events.on("playerLocationChanged", (player: HmpInteractPlayer) => interact.relocated(player));
 Events.on("resourceStop", (name?: string) => {
-    if (!name || name === "hmp-interact") interact.stop();
-    else interact.unregisterResource(name);
+    if (!name || name === "hmp-interact") {
+        readies.clear();
+        interact.stop();
+    } else interact.unregisterResource(name);
 });
 
 if (config.enableCommands) {

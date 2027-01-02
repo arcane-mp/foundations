@@ -13,6 +13,7 @@ const { clean, normalizeInteraction, publicZone } = normalizeModule;
 const { DEFAULT_MESSAGES, fillMessage, normalizeMessages } = messagesModule;
 
 interface InteractionFlow {
+    session: number;
     handlerSince: number | null;
     characterId: number | undefined;
 }
@@ -68,7 +69,8 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     const entityPrompts = dependencies.entityPrompts !== false && Boolean(dependencies.entities);
     const interactions = new Map<string, HmpInteractionDefinition<P>>();
     const activePlayers = new Map<number, InteractionFlow>();
-    const lockedInteractions = new Set<string>();
+    const playerSessions = new Map<number, number>();
+    const lockedInteractions = new Map<string, InteractionFlow>();
     const cooldowns = new Map<string, number>();
     const lastTriggers = new Map<number, number>();
     /** Interaction id -> the player seated on it, until their client reports them standing. */
@@ -184,6 +186,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     }
 
     function sync(player: P): boolean {
+        if (stopped) return false;
         const owner = playerId(player);
         if (entityPrompts) resendNearby.add(owner);
         return sendSnapshot(player, false);
@@ -191,12 +194,14 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
 
     /** The player's area or region changed: sends their snapshot when that shows them other interactions. */
     function relocated(player: P): boolean {
+        if (stopped) return false;
         const sent = sendSnapshot(player, true);
         if (sent && entityPrompts) resendNearby.add(playerId(player));
         return sent;
     }
 
     function setOutlines(player: P, enabled?: boolean): boolean {
+        if (stopped) return false;
         const owner = playerId(player);
         const next = enabled ?? !outlined.has(owner);
         if (next) outlined.add(owner);
@@ -257,20 +262,25 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         const character = definition.character;
         const characters = dependencies.characters;
         if (character && characters) {
-            fits(characters, character, definition.id);
-            // The optional nameplate sits at player-nameplate height, independent of the chest-level prompt.
-            const created = characters.create(worldObjectKey(definition.id), character.characterId, {
-                ...at,
-                yaw: character.yaw,
-                scale: character.scale,
-                label: character.label,
-                promptHeight: CHARACTER_LABEL_HEIGHT,
-                ...(character.look === undefined ? {} : { look: character.look }),
-            });
-            if (!created) throw new Error(`character for '${definition.id}' was refused (id: ${character.characterId})`);
-            try { hold(created, character); }
-            catch (error) {
-                characters.destroy(worldObjectKey(definition.id));
+            try {
+                fits(characters, character, definition.id);
+                // The optional nameplate sits at player-nameplate height, independent of the chest-level prompt.
+                const created = characters.create(worldObjectKey(definition.id), character.characterId, {
+                    ...at,
+                    yaw: character.yaw,
+                    scale: character.scale,
+                    label: character.label,
+                    promptHeight: CHARACTER_LABEL_HEIGHT,
+                    ...(character.look === undefined ? {} : { look: character.look }),
+                });
+                if (!created) throw new Error(`character for '${definition.id}' was refused (id: ${character.characterId})`);
+                try { hold(created, character); }
+                catch (error) {
+                    characters.destroy(worldObjectKey(definition.id));
+                    throw error;
+                }
+            } catch (error) {
+                if (object && dependencies.worldObjects) dependencies.worldObjects.destroy(worldObjectKey(definition.id));
                 throw error;
             }
         }
@@ -533,9 +543,15 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
     }
 
     // A gate may finish after a disconnect, character change or replacement of the zone.
-    function currentFlow(player: P, definition: HmpInteractionDefinition<P>, flow: InteractionFlow): boolean {
-        return !stopped && activePlayers.get(Number(player.id)) === flow && interactions.get(definition.id) === definition
+    function stillPresent(player: P, owner: number, flow: InteractionFlow): boolean {
+        return !stopped && (playerSessions.get(owner) || 0) === flow.session
             && core.characters.active(player)?.id === flow.characterId;
+    }
+
+    function currentFlow(player: P, definition: HmpInteractionDefinition<P>, flow: InteractionFlow): boolean {
+        const owner = Number(player.id);
+        return stillPresent(player, owner, flow) && activePlayers.get(owner) === flow
+            && interactions.get(definition.id) === definition;
     }
 
     async function execute(player: P, definition: HmpInteractionDefinition<P>, option: HmpInteractionOption<P> | null, flow: InteractionFlow): Promise<boolean> {
@@ -564,7 +580,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             ui.notify(player, { description: messages.inUse, tone: "warning" });
             return false;
         }
-        if (definition.exclusive) lockedInteractions.add(definition.id);
+        if (definition.exclusive) lockedInteractions.set(definition.id, flow);
         try {
             const progress = option?.progress || definition.progress;
             if (progress) {
@@ -584,20 +600,25 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             if ((!handler && !definition.seat) || inRange(player, definition) === null) return false;
             flow.handlerSince = now();
             if (handler) await handler(contextFor(player, definition, option));
-            if (definition.seat && !sit(player, definition)) return false;
+            const sameConnection = !stopped && (playerSessions.get(owner) || 0) === flow.session;
+            if (!sameConnection) return false;
+            const sameCharacter = core.characters.active(player)?.id === flow.characterId;
+            if (sameCharacter && definition.seat && (!currentFlow(player, definition, flow) || !sit(player, definition))) return false;
             cooldowns.set(key, now() + (option?.cooldownMs ?? definition.cooldownMs ?? 0));
+            if (!sameCharacter) return false;
             void Promise.resolve(events.emit("hmp:interact:used", contextFor(player, definition, option))).catch((error: unknown) => logger.warn("[hmp-interact] a used listener failed", error));
             return true;
         } catch (error) {
             logger.error(`[hmp-interact] '${definition.id}' handler failed`, error);
-            ui.notify(player, { description: messages.failed, tone: "error" });
+            if (stillPresent(player, owner, flow)) ui.notify(player, { description: messages.failed, tone: "error" });
             return false;
         } finally {
-            if (definition.exclusive) lockedInteractions.delete(definition.id);
+            if (definition.exclusive && lockedInteractions.get(definition.id) === flow) lockedInteractions.delete(definition.id);
         }
     }
 
     async function trigger(player: P, rawId: string): Promise<boolean> {
+        if (stopped) return false;
         const owner = playerId(player);
         const triggeredAt = now();
         if (triggeredAt - (lastTriggers.get(owner) || 0) < 200) return false;
@@ -614,7 +635,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
             return false;
         }
         const initial = contextFor(player, definition, null);
-        const flow: InteractionFlow = { handlerSince: null, characterId: initial.character?.id };
+        const flow: InteractionFlow = { session: playerSessions.get(owner) || 0, handlerSince: null, characterId: initial.character?.id };
         activePlayers.set(owner, flow);
         try {
             const initialGate = await gate(definition.requirements, initial);
@@ -674,13 +695,15 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
                 if (Number.isFinite(measured) && measured <= (definition.promptDistance || definition.radius || 250)) current.set(definition.id, Math.round(measured));
             }
             const previous = nearby.get(owner) || new Map<string, number>();
-            const changed = resendNearby.delete(owner)
+            const changed = resendNearby.has(owner)
                 || current.size !== previous.size
                 || [...current].some(([id, measured]) => !previous.has(id) || Math.abs((previous.get(id) || 0) - measured) >= 50);
             if (!changed) continue;
+            if (!emit(player, "hmp-interact:near", { revision, near: [...current].map(([id, measured]) => ({ id, distance: measured })) })) continue;
+            resendNearby.delete(owner);
             if (current.size) nearby.set(owner, current);
             else nearby.delete(owner);
-            if (emit(player, "hmp-interact:near", { revision, near: [...current].map(([id, measured]) => ({ id, distance: measured })) })) sent++;
+            sent++;
         }
         return sent;
     }
@@ -701,6 +724,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
 
     function disconnect(player: P): boolean {
         const owner = playerId(player);
+        playerSessions.set(owner, (playerSessions.get(owner) || 0) + 1);
         activePlayers.delete(owner);
         lastTriggers.delete(owner);
         for (const key of [...cooldowns.keys()]) if (key.startsWith(`${owner}:`)) cooldowns.delete(key);
@@ -725,6 +749,7 @@ function createInteractService<P extends HmpInteractPlayer>(dependencies: Intera
         }
         interactions.clear();
         activePlayers.clear();
+        playerSessions.clear();
         lockedInteractions.clear();
         cooldowns.clear();
         lastTriggers.clear();

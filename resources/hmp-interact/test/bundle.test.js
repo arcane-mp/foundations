@@ -8,11 +8,27 @@ const core = { characters: { active: () => null }, groups: { has: async () => tr
 const inventory = { inventory: { has: async () => true } };
 const ui = { notify: () => true, context: async () => null, progress: async () => true };
 const commands = new Map();
+let rateLimitClears = 0;
 const lib = {
     logger: { create: () => logger },
     text: { clean: (value) => String(value).trim() },
     // As the example config ships it: the closed-test command on.
     config: { load: (_path, options) => ({ ...options.defaults, enableCommands: true }), env: { boolean: (_value, fallback) => fallback, number: (value, fallback) => value === undefined ? fallback : Number(value) } },
+    rateLimit: {
+        create: ({ limit }) => {
+            const counts = new Map();
+            return {
+                allow(key) {
+                    const count = counts.get(key) || 0;
+                    if (count >= limit) return false;
+                    counts.set(key, count + 1);
+                    return true;
+                },
+                reset(key) { counts.delete(key); },
+                clear() { rateLimitClears++; counts.clear(); },
+            };
+        },
+    },
     command: { createRouter: () => ({ register: (name, _spec, handler) => { commands.set(name, handler); return () => true; }, handle() {} }) },
 };
 global.Exports = { register: (name, value) => serverExports.set(name, value) };
@@ -50,6 +66,25 @@ assert.deepStrictEqual([...serverExports.keys()], ["register", "unregister", "ge
 assert.ok(serverHandlers.has("client:hmp-interact:ready"));
 assert.ok(serverHandlers.has("client:hmp-interact:trigger"));
 assert.ok(serverHandlers.has("client:hmp-interact:stand"));
+const sender = { id: 99, position: { x: 0, y: 0, z: 0 }, emit() {} };
+assert.doesNotThrow(() => serverHandlers.get("client:hmp-interact:stand")(sender, '{"id":{"toString":null}}'));
+let allowCalls = 0;
+serverExports.get("register")({ id: "smoke.oversize", resource: "smoke", label: "Oversize", position: { x: 0, y: 0, z: 0 }, requirements: { allow() { allowCalls++; return true; } }, handler() {} });
+serverHandlers.get("client:hmp-interact:trigger")(sender, JSON.stringify({ id: "smoke.oversize", pad: "x".repeat(600) }));
+assert.strictEqual(allowCalls, 0);
+serverHandlers.get("client:hmp-interact:trigger")(sender, JSON.stringify({ id: "a".repeat(65) }));
+assert.strictEqual(allowCalls, 0);
+serverHandlers.get("client:hmp-interact:trigger")(sender, JSON.stringify({ id: "   " }));
+assert.strictEqual(allowCalls, 0);
+serverHandlers.get("client:hmp-interact:trigger")(sender, JSON.stringify({ id: "smoke.oversize" }));
+assert.strictEqual(allowCalls, 1);
+const readyPlayer = { id: 98, position: { x: 0, y: 0, z: 0 }, messages: [], emit(name, payload) { this.messages.push({ name, payload }); } };
+for (let index = 0; index < 4; index++) serverHandlers.get("client:hmp-interact:ready")(readyPlayer);
+assert.strictEqual(readyPlayer.messages.length, 3);
+serverHandlers.get("playerDisconnect")(readyPlayer);
+serverHandlers.get("client:hmp-interact:ready")(readyPlayer);
+assert.strictEqual(readyPlayer.messages.length, 4);
+serverExports.get("unregister")("smoke.oversize");
 assert.ok(serverHandlers.has("playerDetached"), "the host reports a rider's stand-up");
 serverExports.get("register")({
     id: "smoke.prop", resource: "smoke", label: "Prop", position: { x: 0, y: 0, z: 0 }, handler() {},
@@ -82,6 +117,8 @@ serverExports.get("trigger")(tester, "smoke.cart").then((used) => {
     assert.deepStrictEqual([used, cartUses], [true, 1]);
     // The last moving interaction going away stops the scan timer, so this script can exit.
     assert.strictEqual(removeCart(), true);
+    serverHandlers.get("resourceStop")("hmp-interact");
+    assert.strictEqual(rateLimitClears, 1);
 });
 
 const clientExports = new Map();
